@@ -1,5 +1,4 @@
 import { timingSafeEqual } from "node:crypto";
-import { hasDatabase } from "@/db";
 import { getAuth } from "./auth";
 
 export interface Actor { id: string }
@@ -19,7 +18,7 @@ export async function getActor(req: Request): Promise<Actor | null> {
   if (!header.toLowerCase().startsWith("bearer ")) return null;
   const token = header.slice(7).trim();
   if (!token) return null;
-  if (hasDatabase() && process.env.FFC_LEADS_AUTH_SECRET) {
+  if (process.env.FFC_LEADS_AUTH_SECRET) {
     try {
       const s = await getAuth().api.getSession({ headers: req.headers });
       return s ? { id: s.user.id } : null;
