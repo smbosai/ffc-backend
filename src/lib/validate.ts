@@ -1,5 +1,5 @@
 import { consentText } from "./consent";
-import { LANGS, STATUSES, type Lang, type LeadStatus } from "./types";
+import { LANGS, REFERRAL_METHODS, REFERRAL_OUTCOMES, SHAREABLE_FIELDS, STATUSES, type Lang, type LeadStatus, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -10,6 +10,7 @@ const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T)
 export interface IntakeInput {
   name: string; phone: string; email: string; bestTime: "" | "morning" | "afternoon" | "evening";
   accidentType: string; date: string; where: string; description: string;
+  policeReport: "yes" | "no" | "";
   injured: "yes" | "no" | ""; treatment: "yes" | "notyet" | "no" | ""; fault: "no" | "partly" | "unsure" | ""; represented: "yes" | "no" | "";
   consentVersion: string; consentText: string;
   source: { url: string; state: string; city: string; practice: string; lang: Lang; utm: Record<string, string> };
@@ -48,6 +49,7 @@ export function parseIntake(data: unknown): Result<IntakeInput> {
       date: /^\d{4}-\d{2}-\d{2}$/.test(str(d.date, 10)) ? str(d.date, 10) : "",
       where: str(d.where, 200),
       description: str(d.desc ?? d.description, 4000),
+      policeReport: oneOf(d.policeReport, ["", "yes", "no"] as const, ""),
       injured: oneOf(d.injured, ["", "yes", "no"] as const, ""),
       treatment: oneOf(d.treatment, ["", "yes", "notyet", "no"] as const, ""),
       fault: oneOf(d.fault, ["", "no", "partly", "unsure"] as const, ""),
@@ -55,7 +57,7 @@ export function parseIntake(data: unknown): Result<IntakeInput> {
       consentVersion,
       consentText: text,
       source: {
-        url: str(s.url, 500), state: str(s.state, 2).toUpperCase(), city: str(s.city, 80),
+        url: str(s.url, 500), state: /^[A-Za-z]{2}$/.test(str(s.state, 20)) ? str(s.state, 2).toUpperCase() : "", city: str(s.city, 80),
         practice: str(s.practice, 80), lang: lang as "en" | "es", utm,
       },
     },
@@ -64,4 +66,63 @@ export function parseIntake(data: unknown): Result<IntakeInput> {
 
 export function parseStatus(v: unknown): LeadStatus | null {
   return typeof v === "string" && (STATUSES as readonly string[]).includes(v) ? (v as LeadStatus) : null;
+}
+
+const strList = (v: unknown, max = 100, len = 80): string[] | null =>
+  Array.isArray(v) && v.length <= max && v.every((x) => typeof x === "string") ? [...new Set((v as string[]).map((x) => x.trim().slice(0, len)).filter(Boolean))] : null;
+
+export interface AttorneyInput { firm: string; contactName: string; phone: string; email: string; states: string[]; cities: string[]; accidentTypes: string[]; languages: Lang[]; active: boolean; notes: string }
+
+/** `partial` = PATCH: only the keys present are validated and returned. */
+export function parseAttorney(data: unknown, partial = false): Result<Partial<AttorneyInput>> {
+  if (!data || typeof data !== "object") return { ok: false, error: "invalid_body" };
+  const d = data as Record<string, unknown>;
+  const o: Partial<AttorneyInput> = {};
+  const need = (k: string) => !partial || d[k] !== undefined;
+  if (need("firm")) { const v = str(d.firm, 160); if (!v) return { ok: false, error: "missing_firm" }; o.firm = v; }
+  for (const k of ["contactName", "phone", "email"] as const) if (d[k] !== undefined) o[k] = str(d[k], 200);
+  if (d.notes !== undefined) o.notes = str(d.notes, 4000);
+  if (d.active !== undefined) { if (typeof d.active !== "boolean") return { ok: false, error: "invalid_active" }; o.active = d.active; } else if (!partial) o.active = true;
+  if (need("states")) { const l = strList(d.states, 60, 20)?.map((x) => x.toUpperCase()); if (!l?.length || !l.every((x) => /^[A-Z]{2}$/.test(x))) return { ok: false, error: "invalid_states" }; o.states = l; }
+  if (d.cities !== undefined || !partial) { const l = strList(d.cities ?? []); if (!l) return { ok: false, error: "invalid_cities" }; o.cities = l; }
+  if (d.accidentTypes !== undefined || !partial) { const l = strList(d.accidentTypes ?? []); if (!l) return { ok: false, error: "invalid_accident_types" }; o.accidentTypes = l; }
+  if (need("languages")) { const l = strList(d.languages, 5, 20); if (!l?.length || !l.every((x) => (LANGS as readonly string[]).includes(x))) return { ok: false, error: "invalid_languages" }; o.languages = l as Lang[]; }
+  if (partial && Object.keys(o).length === 0) return { ok: false, error: "nothing_to_update" };
+  return { ok: true, value: o };
+}
+
+export interface ReferralInput { attorneyId: string; fields: ShareableField[] | null; method: ReferralMethod; note: string }
+export function parseReferral(data: unknown): Result<ReferralInput> {
+  if (!data || typeof data !== "object") return { ok: false, error: "invalid_body" };
+  const d = data as Record<string, unknown>;
+  const attorneyId = str(d.attorneyId, 60);
+  if (!attorneyId) return { ok: false, error: "missing_attorney" };
+  let fields: ShareableField[] | null = null;
+  if (d.fields !== undefined) {
+    const l = strList(d.fields, 40, 40);
+    if (!l?.length || !l.every((x) => (SHAREABLE_FIELDS as readonly string[]).includes(x))) return { ok: false, error: "invalid_fields" };
+    fields = l as ShareableField[];
+  }
+  return { ok: true, value: { attorneyId, fields, method: oneOf(d.method, REFERRAL_METHODS, "manual"), note: str(d.note, 2000) } };
+}
+
+export const parseOutcome = (v: unknown): ReferralOutcome | null =>
+  typeof v === "string" && (REFERRAL_OUTCOMES as readonly string[]).includes(v) ? (v as ReferralOutcome) : null;
+
+export interface QualifierPatch { accidentType?: string; accidentDate?: string; state?: string; city?: string; injured?: "yes" | "no" | ""; treatment?: "yes" | "notyet" | "no" | ""; fault?: "no" | "partly" | "unsure" | ""; represented?: "yes" | "no" | ""; policeReport?: "yes" | "no" | ""; language?: Lang }
+/** Staff/AI-entered answers to the basic NON-medical questions. No diagnoses, no records. */
+export function parseQualifier(d: Record<string, unknown>): Result<QualifierPatch> {
+  const o: QualifierPatch = {};
+  const yn = ["", "yes", "no"] as const;
+  const pick = <K extends keyof QualifierPatch>(k: K, allowed: readonly string[]) => {
+    if (d[k] === undefined) return true;
+    if (typeof d[k] !== "string" || !allowed.includes(d[k] as string)) return false;
+    (o as Record<string, unknown>)[k] = d[k]; return true;
+  };
+  if (d.accidentType !== undefined) o.accidentType = str(d.accidentType, 120);
+  if (d.city !== undefined) o.city = str(d.city, 80);
+  if (d.state !== undefined) { const v = str(d.state, 20).toUpperCase(); if (v && !/^[A-Z]{2}$/.test(v)) return { ok: false, error: "invalid_state" }; o.state = v; }
+  if (d.accidentDate !== undefined) { const v = str(d.accidentDate, 10); if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return { ok: false, error: "invalid_date" }; o.accidentDate = v; }
+  if (!pick("injured", yn) || !pick("represented", yn) || !pick("policeReport", yn) || !pick("treatment", ["", "yes", "notyet", "no"]) || !pick("fault", ["", "no", "partly", "unsure"]) || !pick("language", LANGS)) return { ok: false, error: "invalid_answer" };
+  return { ok: true, value: o };
 }

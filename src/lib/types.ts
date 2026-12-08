@@ -61,7 +61,10 @@ export interface Lead {
   injured: YesNo;
   treatment: Treatment;
   fault: Fault;
-  represented: YesNo;
+  represented: YesNo; // already has a lawyer
+  policeReport: YesNo;
+  qualifiedAt: string | null; // when the basic non-medical questions were completed
+  qualifiedBy: "" | "form" | "ai" | "staff";
   consent: Consent;
   source: Source;
 }
@@ -74,11 +77,11 @@ export interface Note {
   createdAt: string;
 }
 
-export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added";
+export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added" | "attorney.created" | "attorney.updated" | "referral.created" | "referral.outcome";
 
 export interface AuditEvent {
   id: string;
-  leadId: string | null; // null for list-level events
+  leadId: string | null; // null for list-level and attorney events
   actor: string; // staff user id, or "intake"
   action: AuditAction;
   detail: Record<string, string>; // field names / status values only, never PII values
@@ -90,4 +93,46 @@ export interface LeadFilters {
   state?: string;
   accidentType?: string;
   language?: Lang;
+}
+
+// ---- Attorney clients and referrals. We CONNECT/REFER leads; we are not a law firm.
+export const REFERRAL_METHODS = ["email", "phone", "portal", "manual"] as const;
+export type ReferralMethod = (typeof REFERRAL_METHODS)[number];
+export const REFERRAL_OUTCOMES = ["pending", "accepted", "declined", "signed", "no_response"] as const;
+export type ReferralOutcome = (typeof REFERRAL_OUTCOMES)[number];
+
+/** Lead fields that may be shared with an attorney firm. Anything else is never copied. */
+export const SHAREABLE_FIELDS = ["name", "phone", "email", "bestTime", "language", "accidentType", "state", "city", "accidentDate", "where", "description", "injured", "treatment", "fault", "represented", "policeReport"] as const;
+export type ShareableField = (typeof SHAREABLE_FIELDS)[number];
+/** Shared by default; free-text `description` must be ticked on purpose. */
+export const DEFAULT_SHARED: ShareableField[] = SHAREABLE_FIELDS.filter((f) => f !== "description");
+
+export interface Attorney {
+  id: string;
+  createdAt: string;
+  firm: string;
+  contactName: string;
+  phone: string;
+  email: string;
+  states: string[]; // 2-letter codes; required, at least one
+  cities: string[]; // city slugs; empty = every city in those states
+  accidentTypes: string[]; // empty = every type
+  languages: Lang[]; // at least one
+  active: boolean;
+  notes: string;
+}
+
+export interface Referral {
+  id: string;
+  leadId: string;
+  attorneyId: string;
+  firm: string;
+  sentAt: string;
+  sentBy: string;
+  method: ReferralMethod;
+  sharedFields: ShareableField[];
+  snapshot: Record<string, string>; // exactly what was shared, as of sentAt
+  outcome: ReferralOutcome;
+  outcomeAt: string | null;
+  note: string;
 }

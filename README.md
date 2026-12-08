@@ -30,6 +30,9 @@ Staff routes need `Authorization: Bearer <token>`; no token means 401.
 - `POST /api/v1/leads` — website intake (`x-ffc-intake-secret` header) or a signed-in staff member. Accepts the website's `/api/lead` payload; requires `consent: true`.
 - `GET /api/v1/leads/:id` — lead + notes + activity (records a `lead.viewed` audit event)
 - `PATCH /api/v1/leads/:id` — `{ status?, note? }`
+- `PATCH /api/v1/leads/:id` also takes the non-medical qualifier answers: `accidentType, accidentDate, state, city, injured, treatment, fault, represented` (already has a lawyer), `policeReport, language`. No diagnoses or records are stored.
+- Attorney clients: `GET/POST /api/v1/attorneys`, `GET/PATCH /api/v1/attorneys/:id` (states required; empty cities/accident types = all; languages required).
+- `GET /api/v1/leads/:id/matches` — active attorneys covering the lead. `GET/POST /api/v1/leads/:id/referrals` — "sent to attorney": records when, by whom, how, and a snapshot of exactly the fields shared (`description` is shared only if ticked); needs stored consent; moves the lead to `sent_to_attorney`. `PATCH /api/v1/referrals/:id` `{outcome}`: pending, accepted, declined, signed, no_response.
 - Real sign-in: Better Auth at `/api/auth/*` (`POST /api/auth/sign-in/email`; the bearer plugin returns the token in the `set-auth-token` header). Public sign-up is off.
 
 ## Staff accounts, tests, dev server
@@ -54,4 +57,4 @@ Drizzle schema in `src/db/`, SQL migrations in `drizzle/` (`npx drizzle-kit gene
 Hosting is not decided: it must run on Vercel but nothing is deployed.
 
 ## Status
-Milestone 1 scaffold. Not yet done: rate limiting on intake, audit of `lead.listed`, PNG icons, lawyer-client and "sent to attorney" model, qualifier fields.
+Milestone 1 scaffold. Not yet done: UI for attorneys/referrals, actually sending a referral (email/portal), admin role checks before any attorney-facing view, the AI qualifier itself, PNG icons.

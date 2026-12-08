@@ -1,0 +1,27 @@
+import { store } from "@/lib/store";
+import { getActor, json, unauthorized, unavailable } from "@/lib/session";
+import { parseReferral } from "@/lib/validate";
+
+export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/referrals">) {
+  const down = unavailable(); if (down) return down;
+  if (!(await getActor(req))) return unauthorized();
+  const { id } = await ctx.params;
+  if (!(await store.get(id))) return json({ ok: false, error: "not_found" }, 404);
+  return json({ ok: true, referrals: await store.referrals(id) });
+}
+
+// Body: { attorneyId, fields?: ShareableField[], method?, note? }. Records what was shared (snapshot),
+// when and by whom, and moves the lead to "sent_to_attorney". Sending itself (email etc.) is a later step.
+export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/referrals">) {
+  const down = unavailable(); if (down) return down;
+  const actor = await getActor(req);
+  if (!actor) return unauthorized();
+  let body: unknown;
+  try { body = await req.json(); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
+  const r = parseReferral(body);
+  if (!r.ok) return json({ ok: false, error: r.error }, 422);
+  const out = await store.refer((await ctx.params).id, r.value.attorneyId, actor.id, r.value);
+  if (out === "no_lead" || out === "no_attorney") return json({ ok: false, error: "not_found" }, 404);
+  if (out === "no_consent") return json({ ok: false, error: "consent_required" }, 409);
+  return json({ ok: true, referral: out }, 201);
+}

@@ -1,8 +1,9 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { auditEvents, intakeHits, leads, notes } from "@/db/schema";
-import type { AuditEvent, Lead, LeadFilters, LeadStatus, Note } from "./types";
-import type { IntakeInput } from "./validate";
+import { attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
+import { DEFAULT_SHARED, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
+import type { AttorneyInput, IntakeInput, QualifierPatch } from "./validate";
+import { matchAttorneys, snapshotOf } from "./referrals";
 import type { IntakeMeta, LeadStore } from "./store";
 
 type Row = typeof leads.$inferSelect;
@@ -15,6 +16,7 @@ function toLead(r: Row): Lead {
     accidentType: r.accidentType, state: r.state, city: r.city, accidentDate: r.accidentDate ?? "", where: r.where,
     description: r.description, injured: r.injured as Lead["injured"], treatment: r.treatment as Lead["treatment"],
     fault: r.fault as Lead["fault"], represented: r.represented as Lead["represented"],
+    policeReport: r.policeReport as Lead["policeReport"], qualifiedAt: r.qualifiedAt ? iso(r.qualifiedAt) : null, qualifiedBy: r.qualifiedBy as Lead["qualifiedBy"],
     consent: { given: r.consentGiven, version: r.consentVersion, text: r.consentText, ip: r.consentIp, userAgent: r.consentUserAgent, at: iso(r.consentAt), sourceUrl: r.consentSourceUrl },
     source: {
       url: r.sourceUrl, state: r.state, city: r.city, practice: r.sourcePractice, lang: r.language as Lead["language"],
@@ -22,6 +24,14 @@ function toLead(r: Row): Lead {
     },
   };
 }
+
+type ARow = typeof attorneys.$inferSelect;
+const toAttorney = (a: ARow): Attorney => ({ id: a.id, createdAt: iso(a.createdAt), firm: a.firm, contactName: a.contactName, phone: a.phone, email: a.email,
+  states: a.states, cities: a.cities, accidentTypes: a.accidentTypes, languages: a.languages as Attorney["languages"], active: a.active, notes: a.notes });
+type RRow = typeof referrals.$inferSelect;
+const toReferral = (r: RRow, firm: string): Referral => ({ id: r.id, leadId: r.leadId, attorneyId: r.attorneyId, firm, sentAt: iso(r.sentAt), sentBy: r.sentBy,
+  method: r.method as ReferralMethod, sharedFields: r.sharedFields as ShareableField[], snapshot: r.snapshot, outcome: r.outcome as ReferralOutcome,
+  outcomeAt: r.outcomeAt ? iso(r.outcomeAt) : null, note: r.note });
 
 const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -45,7 +55,7 @@ export class DbStore implements LeadStore {
       name: input.name, phone: input.phone, email: input.email, bestTime: input.bestTime, language: input.source.lang,
       accidentType: input.accidentType, state: input.source.state, city: input.source.city,
       accidentDate: input.date || null, where: input.where, description: input.description,
-      injured: input.injured, treatment: input.treatment, fault: input.fault, represented: input.represented,
+      injured: input.injured, treatment: input.treatment, fault: input.fault, represented: input.represented, policeReport: input.policeReport,
       consentGiven: true, consentVersion: input.consentVersion, consentText: input.consentText, consentIp: meta.ip, consentUserAgent: meta.userAgent, consentAt: t, consentSourceUrl: input.source.url,
       sourceUrl: input.source.url, sourceChannel: channel, sourcePractice: input.source.practice, utm: input.source.utm,
     }).returning();
@@ -89,5 +99,59 @@ export class DbStore implements LeadStore {
         },
       }).returning({ count: intakeHits.count });
     return r.count <= limit;
+  }
+  async updateQualifier(id: string, patch: QualifierPatch, actor: string) {
+    if (!uuidRe.test(id)) return null;
+    const { accidentDate, ...rest } = patch;
+    const [r] = await db().update(leads).set({
+      ...rest, ...(accidentDate !== undefined ? { accidentDate: accidentDate || null } : {}),
+      updatedAt: new Date(), qualifiedAt: new Date(), qualifiedBy: actor === "ai" ? "ai" : "staff",
+    }).where(eq(leads.id, id)).returning();
+    if (!r) return null;
+    await this.record({ leadId: id, actor, action: "lead.updated", detail: { fields: Object.keys(patch).join(",") } });
+    return toLead(r);
+  }
+  async attorneys() { return (await db().select().from(attorneys).orderBy(asc(attorneys.firm))).map(toAttorney); }
+  async attorney(id: string) {
+    if (!uuidRe.test(id)) return null;
+    const [a] = await db().select().from(attorneys).where(eq(attorneys.id, id));
+    return a ? toAttorney(a) : null;
+  }
+  async createAttorney(i: AttorneyInput, actor: string) {
+    const [a] = await db().insert(attorneys).values(i).returning();
+    await db().insert(auditEvents).values({ leadId: null, actor, action: "attorney.created", detail: { attorneyId: a.id } });
+    return toAttorney(a);
+  }
+  async updateAttorney(id: string, patch: Partial<AttorneyInput>, actor: string) {
+    if (!uuidRe.test(id)) return null;
+    const [a] = await db().update(attorneys).set(patch).where(eq(attorneys.id, id)).returning();
+    if (!a) return null;
+    await db().insert(auditEvents).values({ leadId: null, actor, action: "attorney.updated", detail: { attorneyId: id, fields: Object.keys(patch).join(",") } });
+    return toAttorney(a);
+  }
+  async matches(lead: Lead) { return matchAttorneys(await this.attorneys(), lead); }
+  async refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string }) {
+    const lead = await this.get(leadId); if (!lead) return "no_lead" as const;
+    const a = await this.attorney(attorneyId); if (!a) return "no_attorney" as const;
+    if (!lead.consent.given) return "no_consent" as const;
+    const fields = o.fields ?? DEFAULT_SHARED;
+    const [r] = await db().insert(referrals).values({ leadId, attorneyId, sentBy: actor, method: o.method, sharedFields: fields, snapshot: snapshotOf(lead, fields), note: o.note }).returning();
+    await db().update(leads).set({ status: "sent_to_attorney", updatedAt: new Date() }).where(eq(leads.id, leadId));
+    await this.record({ leadId, actor, action: "referral.created", detail: { attorneyId, method: o.method, fields: fields.join(",") } });
+    return toReferral(r, a.firm);
+  }
+  async referrals(leadId: string) {
+    if (!uuidRe.test(leadId)) return [];
+    const rows = await db().select({ r: referrals, firm: attorneys.firm }).from(referrals).innerJoin(attorneys, eq(attorneys.id, referrals.attorneyId))
+      .where(eq(referrals.leadId, leadId)).orderBy(asc(referrals.sentAt));
+    return rows.map((x) => toReferral(x.r, x.firm));
+  }
+  async setReferralOutcome(id: string, outcome: ReferralOutcome, actor: string, note?: string) {
+    if (!uuidRe.test(id)) return null;
+    const [r] = await db().update(referrals).set({ outcome, outcomeAt: new Date(), ...(note ? { note } : {}) }).where(eq(referrals.id, id)).returning();
+    if (!r) return null;
+    await this.record({ leadId: r.leadId, actor, action: "referral.outcome", detail: { referralId: id, outcome } });
+    const a = await this.attorney(r.attorneyId);
+    return toReferral(r, a?.firm ?? "");
   }
 }

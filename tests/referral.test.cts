@@ -1,0 +1,47 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+
+delete process.env.FFC_LEADS_DATABASE_URL;
+const H = { authorization: "Bearer dev-token", "content-type": "application/json" };
+const call = async (mod: string, method: string, url: string, body?: unknown, id?: string) => {
+  const route = require(mod);
+  const res = await route[method](new Request("http://x" + url, { method, headers: H, body: body ? JSON.stringify(body) : undefined }), { params: Promise.resolve({ id }) });
+  return { status: res.status, data: await res.json() };
+};
+
+test("attorney matching, referral snapshot, status move and outcome", async () => {
+  const A = "../src/app/api/v1/attorneys/route", L = "../src/app/api/v1/leads/[id]/route";
+  const bad = await call(A, "POST", "/api/v1/attorneys", { firm: "X", states: ["Florida"], languages: ["en"] });
+  assert.equal(bad.status, 422);
+  const fl = await call(A, "POST", "/api/v1/attorneys", { firm: "FAKE Firm FL", states: ["FL"], languages: ["en"], accidentTypes: ["Car accident"] });
+  const tx = await call(A, "POST", "/api/v1/attorneys", { firm: "FAKE Firm TX", states: ["TX"], languages: ["es", "en"] });
+  assert.equal(fl.status, 201);
+
+  // sample-0: FL / Miami / en / Car accident
+  const m = await call("../src/app/api/v1/leads/[id]/matches/route", "GET", "/", undefined, "sample-0");
+  assert.deepEqual(m.data.attorneys.map((a: { firm: string }) => a.firm), ["FAKE Firm FL"]);
+  const m2 = await call("../src/app/api/v1/leads/[id]/matches/route", "GET", "/", undefined, "sample-1"); // TX / es
+  assert.deepEqual(m2.data.attorneys.map((a: { firm: string }) => a.firm), ["FAKE Firm TX"]);
+
+  // qualifier answers: bad value rejected, good value stored
+  assert.equal((await call(L, "PATCH", "/", { injured: "maybe" }, "sample-0")).status, 422);
+  const q = await call(L, "PATCH", "/", { policeReport: "yes", fault: "no" }, "sample-0");
+  assert.equal(q.data.lead.policeReport, "yes");
+  assert.ok(q.data.lead.qualifiedAt);
+
+  const R = "../src/app/api/v1/leads/[id]/referrals/route";
+  const r = await call(R, "POST", "/", { attorneyId: fl.data.attorney.id, method: "email" }, "sample-0");
+  assert.equal(r.status, 201);
+  assert.equal(r.data.referral.snapshot.description, undefined); // free text is opt-in
+  assert.equal(r.data.referral.snapshot.policeReport, "yes");
+  assert.equal(r.data.referral.snapshot.name, "Test Person One");
+  assert.equal((await call(L, "GET", "/", undefined, "sample-0")).data.lead.status, "sent_to_attorney");
+  assert.equal((await call(R, "POST", "/", { attorneyId: fl.data.attorney.id, fields: ["ssn"] }, "sample-0")).status, 422);
+  assert.equal((await call(R, "POST", "/", { attorneyId: "nope" }, "sample-0")).status, 404);
+
+  const o = await call("../src/app/api/v1/referrals/[id]/route", "PATCH", "/", { outcome: "signed" }, r.data.referral.id);
+  assert.equal(o.data.referral.outcome, "signed");
+  assert.equal((await call("../src/app/api/v1/referrals/[id]/route", "PATCH", "/", { outcome: "x" }, r.data.referral.id)).status, 422);
+  void tx;
+});

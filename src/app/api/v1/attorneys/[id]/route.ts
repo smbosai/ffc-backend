@@ -1,0 +1,22 @@
+import { store } from "@/lib/store";
+import { getActor, json, unauthorized, unavailable } from "@/lib/session";
+import { parseAttorney } from "@/lib/validate";
+
+export async function GET(req: Request, ctx: RouteContext<"/api/v1/attorneys/[id]">) {
+  const down = unavailable(); if (down) return down;
+  if (!(await getActor(req))) return unauthorized();
+  const a = await store.attorney((await ctx.params).id);
+  return a ? json({ ok: true, attorney: a }) : json({ ok: false, error: "not_found" }, 404);
+}
+
+export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/attorneys/[id]">) {
+  const down = unavailable(); if (down) return down;
+  const actor = await getActor(req);
+  if (!actor) return unauthorized();
+  let body: unknown;
+  try { body = await req.json(); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
+  const r = parseAttorney(body, true);
+  if (!r.ok) return json({ ok: false, error: r.error }, 422);
+  const a = await store.updateAttorney((await ctx.params).id, r.value, actor.id);
+  return a ? json({ ok: true, attorney: a }) : json({ ok: false, error: "not_found" }, 404);
+}

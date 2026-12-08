@@ -1,6 +1,6 @@
 import { store } from "@/lib/store";
 import { getActor, json, unauthorized, unavailable } from "@/lib/session";
-import { parseStatus } from "@/lib/validate";
+import { parseQualifier, parseStatus } from "@/lib/validate";
 
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]">) {
   const down = unavailable(); if (down) return down;
@@ -13,20 +13,25 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]">)
   return json({ ok: true, lead, notes: await store.notes(id), audit: await store.audit(id) });
 }
 
-// PATCH body: { status?: LeadStatus, note?: string }
+// PATCH body: { status?, note?, ...qualifier answers (accidentType, accidentDate, state, city, injured, treatment, fault, represented, policeReport, language) }
 export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/leads/[id]">) {
   const down = unavailable(); if (down) return down;
   const actor = await getActor(req);
   if (!actor) return unauthorized();
   const { id } = await ctx.params;
-  let b: { status?: unknown; note?: unknown };
+  let b: Record<string, unknown>;
   try { b = await req.json(); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
-  if (b.status === undefined && b.note === undefined) return json({ ok: false, error: "nothing_to_update" }, 422);
+  if (!b || typeof b !== "object") return json({ ok: false, error: "invalid_body" }, 400);
+  const q = parseQualifier(b);
+  if (!q.ok) return json({ ok: false, error: q.error }, 422);
+  const hasQ = Object.keys(q.value).length > 0;
+  if (b.status === undefined && b.note === undefined && !hasQ) return json({ ok: false, error: "nothing_to_update" }, 422);
   if (b.status !== undefined) {
     const s = parseStatus(b.status);
     if (!s) return json({ ok: false, error: "invalid_status" }, 422);
     if (!(await store.setStatus(id, s, actor.id))) return json({ ok: false, error: "not_found" }, 404);
   }
+  if (hasQ && !(await store.updateQualifier(id, q.value, actor.id))) return json({ ok: false, error: "not_found" }, 404);
   if (typeof b.note === "string" && b.note.trim()) {
     if (!(await store.addNote(id, actor.id, b.note.trim().slice(0, 4000)))) return json({ ok: false, error: "not_found" }, 404);
   }

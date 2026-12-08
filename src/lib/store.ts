@@ -1,9 +1,10 @@
 // Repository interface + in-memory implementation with FAKE sample data.
 // Nothing outside this file knows where leads live.
-import type { AuditEvent, Lead, LeadFilters, LeadStatus, Note } from "./types";
-import type { IntakeInput } from "./validate";
+import { DEFAULT_SHARED, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralOutcome, type ReferralMethod, type ShareableField } from "./types";
+import type { AttorneyInput, IntakeInput, QualifierPatch } from "./validate";
 import { usingDatabase } from "./mode";
 import { DbStore } from "./store-db";
+import { matchAttorneys, snapshotOf } from "./referrals";
 
 export interface IntakeMeta { ip: string; userAgent: string }
 
@@ -16,6 +17,17 @@ export interface LeadStore {
   addNote(leadId: string, author: string, body: string): Promise<Note | null>;
   audit(leadId: string): Promise<AuditEvent[]>;
   record(e: Omit<AuditEvent, "id" | "at">): Promise<void>;
+  updateQualifier(id: string, patch: QualifierPatch, actor: string): Promise<Lead | null>;
+  attorneys(): Promise<Attorney[]>;
+  attorney(id: string): Promise<Attorney | null>;
+  createAttorney(input: AttorneyInput, actor: string): Promise<Attorney>;
+  updateAttorney(id: string, patch: Partial<AttorneyInput>, actor: string): Promise<Attorney | null>;
+  /** Active attorneys whose states/cities/types/languages cover this lead. */
+  matches(lead: Lead): Promise<Attorney[]>;
+  /** Snapshots the chosen fields, records the referral, moves the lead to sent_to_attorney. */
+  refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string }): Promise<Referral | "no_lead" | "no_attorney" | "no_consent">;
+  referrals(leadId: string): Promise<Referral[]>;
+  setReferralOutcome(id: string, outcome: ReferralOutcome, actor: string, note?: string): Promise<Referral | null>;
   /** Fixed-window rate limit. Returns false when `key` has used up `limit` hits in the current window. */
   allow(key: string, limit: number, windowSec: number): Promise<boolean>;
 }
@@ -30,7 +42,7 @@ function sample(i: number, p: Partial<Lead> & { name: string }): Lead {
     id: `sample-${i}`, createdAt: created, updatedAt: created, status: "new",
     phone: "(555) 010-01" + String(10 + i), email: "", bestTime: "", language: "en",
     accidentType: "Car accident", state: "FL", city: "Miami", accidentDate: "", where: "", description: "",
-    injured: "yes", treatment: "yes", fault: "no", represented: "no",
+    injured: "yes", treatment: "yes", fault: "no", represented: "no", policeReport: "", qualifiedAt: null, qualifiedBy: "",
     consent: { given: true, version: "2026-12-v1", text: "FAKE SAMPLE consent text.", ip: "", userAgent: "", at: created, sourceUrl: "https://faultfreeclaims.com/get-started" },
     source: { url: "https://faultfreeclaims.com/get-started", state: "FL", city: "miami", practice: "car-accident", lang: "en", utm: {}, channel: "website" },
     ...p,
@@ -67,6 +79,7 @@ class MemoryStore implements LeadStore {
       name: input.name, phone: input.phone, email: input.email, bestTime: input.bestTime, language: input.source.lang,
       accidentType: input.accidentType, state: place, city: input.source.city, accidentDate: input.date, where: input.where,
       description: input.description, injured: input.injured, treatment: input.treatment, fault: input.fault, represented: input.represented,
+      policeReport: input.policeReport, qualifiedAt: null, qualifiedBy: "",
       consent: { given: true, version: input.consentVersion, text: input.consentText, ip: meta.ip, userAgent: meta.userAgent, at: t, sourceUrl: input.source.url },
       source: { url: input.source.url, state: input.source.state, city: input.source.city, practice: input.source.practice, lang: input.source.lang, utm: input.source.utm, channel },
     };
@@ -92,6 +105,47 @@ class MemoryStore implements LeadStore {
   }
   async audit(leadId: string) { return this._audit.filter((e) => e.leadId === leadId); }
   async record(e: Omit<AuditEvent, "id" | "at">) { this._audit.push({ ...e, id: uid(), at: now() }); }
+  private _attorneys = new Map<string, Attorney>();
+  private _referrals: Referral[] = [];
+  async updateQualifier(id: string, patch: QualifierPatch, actor: string) {
+    const l = this.leads.get(id); if (!l) return null;
+    Object.assign(l, patch); l.updatedAt = now(); l.qualifiedAt = now(); l.qualifiedBy = actor === "ai" ? "ai" : "staff";
+    await this.record({ leadId: id, actor, action: "lead.updated", detail: { fields: Object.keys(patch).join(",") } });
+    return l;
+  }
+  async attorneys() { return [...this._attorneys.values()]; }
+  async attorney(id: string) { return this._attorneys.get(id) ?? null; }
+  async createAttorney(i: AttorneyInput, actor: string) {
+    const a: Attorney = { id: uid(), createdAt: now(), ...i };
+    this._attorneys.set(a.id, a);
+    await this.record({ leadId: null, actor, action: "attorney.created", detail: { attorneyId: a.id } });
+    return a;
+  }
+  async updateAttorney(id: string, patch: Partial<AttorneyInput>, actor: string) {
+    const a = this._attorneys.get(id); if (!a) return null;
+    Object.assign(a, patch);
+    await this.record({ leadId: null, actor, action: "attorney.updated", detail: { attorneyId: id, fields: Object.keys(patch).join(",") } });
+    return a;
+  }
+  async matches(l: Lead) { return matchAttorneys([...this._attorneys.values()], l); }
+  async refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string }) {
+    const l = this.leads.get(leadId); if (!l) return "no_lead" as const;
+    const a = this._attorneys.get(attorneyId); if (!a) return "no_attorney" as const;
+    if (!l.consent.given) return "no_consent" as const;
+    const fields = o.fields ?? DEFAULT_SHARED;
+    const r: Referral = { id: uid(), leadId, attorneyId, firm: a.firm, sentAt: now(), sentBy: actor, method: o.method, sharedFields: fields, snapshot: snapshotOf(l, fields), outcome: "pending", outcomeAt: null, note: o.note };
+    this._referrals.push(r);
+    l.status = "sent_to_attorney"; l.updatedAt = r.sentAt;
+    await this.record({ leadId, actor, action: "referral.created", detail: { attorneyId, method: o.method, fields: fields.join(",") } });
+    return r;
+  }
+  async referrals(leadId: string) { return this._referrals.filter((r) => r.leadId === leadId); }
+  async setReferralOutcome(id: string, outcome: ReferralOutcome, actor: string, note?: string) {
+    const r = this._referrals.find((x) => x.id === id); if (!r) return null;
+    r.outcome = outcome; r.outcomeAt = now(); if (note) r.note = note;
+    await this.record({ leadId: r.leadId, actor, action: "referral.outcome", detail: { referralId: id, outcome } });
+    return r;
+  }
   private hits = new Map<string, { start: number; n: number }>();
   async allow(key: string, limit: number, windowSec: number) {
     const t = Date.now(), h = this.hits.get(key);
