@@ -11,10 +11,10 @@ if (n > 0) { console.log(`leads table has ${n} rows; not seeding.`); process.exi
 const consentText = "FAKE SAMPLE: I agree to be contacted by FaultFreeClaims. Not a law firm.";
 const base = { consentGiven: true, consentText, consentSourceUrl: "https://example.test/get-started", sourceUrl: "https://example.test/get-started" };
 const rows = [
-  { name: "FAKE Test One", phone: "(555) 010-0101", email: "one@example.test", accidentType: "Car accident", state: "FL", city: "Miami", language: "en", description: "FAKE: rear-ended at a red light." },
-  { name: "FAKE Prueba Dos", phone: "(555) 010-0102", email: "dos@example.test", accidentType: "Truck accident", state: "TX", city: "Houston", language: "es", description: "FAKE: choque en la autopista." },
-  { name: "FAKE Test Three", phone: "(555) 010-0103", accidentType: "Motorcycle accident", state: "GA", city: "Atlanta", language: "en", status: "contacted" as const },
-  { name: "FAKE Test Four", phone: "(555) 010-0104", accidentType: "Slip and fall", state: "FL", city: "Tampa", language: "en", status: "qualified" as const },
+  { name: "FAKE Test One", phone: "(555) 010-0101", email: "one@example.test", accidentType: "Car Accidents", sourcePractice: "car-accidents", state: "FL", city: "miami", language: "en", description: "FAKE: rear-ended at a red light." },
+  { name: "FAKE Prueba Dos", phone: "(555) 010-0102", email: "dos@example.test", accidentType: "Truck Accidents", sourcePractice: "truck-accidents", state: "MS", city: "jackson", language: "es", description: "FAKE: choque en la autopista." },
+  { name: "FAKE Test Three", phone: "(555) 010-0103", accidentType: "Motorcycle Accidents", sourcePractice: "motorcycle-accidents", state: "GA", city: "atlanta", language: "en", status: "contacted" as const },
+  { name: "FAKE Test Four", phone: "(555) 010-0104", accidentType: "Slip & Fall", sourcePractice: "slip-and-fall", state: "FL", city: "tampa", language: "en", status: "qualified" as const },
 ];
 const now = new Date();
 await db().insert(leads).values(rows.map((r) => ({ ...base, consentAt: now, ...r })));

@@ -1,4 +1,5 @@
 import { consentText } from "./consent";
+import { PRACTICE_SLUGS, STATES, practiceSlug } from "./practices";
 import { LANGS, REFERRAL_METHODS, REFERRAL_OUTCOMES, SHAREABLE_FIELDS, STATUSES, type Lang, type LeadStatus, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -58,7 +59,7 @@ export function parseIntake(data: unknown): Result<IntakeInput> {
       consentText: text,
       source: {
         url: str(s.url, 500), state: /^[A-Za-z]{2}$/.test(str(s.state, 20)) ? str(s.state, 2).toUpperCase() : "", city: str(s.city, 80),
-        practice: str(s.practice, 80), lang: lang as "en" | "es", utm,
+        practice: practiceSlug(str(s.practice, 80), str(d.accidentType, 120) || str(d.type, 120)), lang: lang as "en" | "es", utm,
       },
     },
   };
@@ -83,9 +84,9 @@ export function parseAttorney(data: unknown, partial = false): Result<Partial<At
   for (const k of ["contactName", "phone", "email"] as const) if (d[k] !== undefined) o[k] = str(d[k], 200);
   if (d.notes !== undefined) o.notes = str(d.notes, 4000);
   if (d.active !== undefined) { if (typeof d.active !== "boolean") return { ok: false, error: "invalid_active" }; o.active = d.active; } else if (!partial) o.active = true;
-  if (need("states")) { const l = strList(d.states, 60, 20)?.map((x) => x.toUpperCase()); if (!l?.length || !l.every((x) => /^[A-Z]{2}$/.test(x))) return { ok: false, error: "invalid_states" }; o.states = l; }
+  if (need("states")) { const l = strList(d.states, 60, 20)?.map((x) => x.toUpperCase()); if (!l?.length || !l.every((x) => (STATES as readonly string[]).includes(x))) return { ok: false, error: "invalid_states" }; o.states = l; }
   if (d.cities !== undefined || !partial) { const l = strList(d.cities ?? []); if (!l) return { ok: false, error: "invalid_cities" }; o.cities = l; }
-  if (d.accidentTypes !== undefined || !partial) { const l = strList(d.accidentTypes ?? []); if (!l) return { ok: false, error: "invalid_accident_types" }; o.accidentTypes = l; }
+  if (d.accidentTypes !== undefined || !partial) { const l = strList(d.accidentTypes ?? []); if (!l || !l.every((x) => PRACTICE_SLUGS.includes(x))) return { ok: false, error: "invalid_accident_types" }; o.accidentTypes = l; }
   if (need("languages")) { const l = strList(d.languages, 5, 20); if (!l?.length || !l.every((x) => (LANGS as readonly string[]).includes(x))) return { ok: false, error: "invalid_languages" }; o.languages = l as Lang[]; }
   if (partial && Object.keys(o).length === 0) return { ok: false, error: "nothing_to_update" };
   return { ok: true, value: o };
@@ -121,7 +122,7 @@ export function parseQualifier(d: Record<string, unknown>): Result<QualifierPatc
   };
   if (d.accidentType !== undefined) o.accidentType = str(d.accidentType, 120);
   if (d.city !== undefined) o.city = str(d.city, 80);
-  if (d.state !== undefined) { const v = str(d.state, 20).toUpperCase(); if (v && !/^[A-Z]{2}$/.test(v)) return { ok: false, error: "invalid_state" }; o.state = v; }
+  if (d.state !== undefined) { const v = str(d.state, 20).toUpperCase(); if (v && !(STATES as readonly string[]).includes(v)) return { ok: false, error: "invalid_state" }; o.state = v; }
   if (d.accidentDate !== undefined) { const v = str(d.accidentDate, 10); if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return { ok: false, error: "invalid_date" }; o.accidentDate = v; }
   if (!pick("injured", yn) || !pick("represented", yn) || !pick("policeReport", yn) || !pick("treatment", ["", "yes", "notyet", "no"]) || !pick("fault", ["", "no", "partly", "unsure"]) || !pick("language", LANGS)) return { ok: false, error: "invalid_answer" };
   return { ok: true, value: o };

@@ -4,6 +4,7 @@ import { DEFAULT_SHARED, type Attorney, type AuditEvent, type Lead, type LeadFil
 import type { AttorneyInput, IntakeInput, QualifierPatch } from "./validate";
 import { usingDatabase } from "./mode";
 import { DbStore } from "./store-db";
+import { practiceSlug } from "./practices";
 import { matchAttorneys, snapshotOf } from "./referrals";
 
 export interface IntakeMeta { ip: string; userAgent: string }
@@ -38,23 +39,25 @@ const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 
 function sample(i: number, p: Partial<Lead> & { name: string }): Lead {
   const created = ago(i * 7 + 1);
-  return {
+  const lead: Lead = {
     id: `sample-${i}`, createdAt: created, updatedAt: created, status: "new",
     phone: "(555) 010-01" + String(10 + i), email: "", bestTime: "", language: "en",
-    accidentType: "Car accident", state: "FL", city: "Miami", accidentDate: "", where: "", description: "",
+    accidentType: "Car Accidents", state: "FL", city: "Miami", accidentDate: "", where: "", description: "",
     injured: "yes", treatment: "yes", fault: "no", represented: "no", policeReport: "", qualifiedAt: null, qualifiedBy: "",
     consent: { given: true, version: "2026-12-v1", text: "FAKE SAMPLE consent text.", ip: "", userAgent: "", at: created, sourceUrl: "https://faultfreeclaims.com/get-started" },
-    source: { url: "https://faultfreeclaims.com/get-started", state: "FL", city: "miami", practice: "car-accident", lang: "en", utm: {}, channel: "website" },
+    source: { url: "https://faultfreeclaims.com/get-started", state: "FL", city: "miami", practice: "car-accidents", lang: "en", utm: {}, channel: "website" },
     ...p,
   };
+  lead.source = { ...lead.source, state: lead.state, practice: practiceSlug("", lead.accidentType) };
+  return lead;
 }
 
 // FAKE people and 555 numbers only.
 const seed: Lead[] = [
   sample(0, { name: "Test Person One", description: "Rear-ended at a red light, neck pain.", accidentDate: "2026-12-05" }),
-  sample(1, { name: "Prueba Dos", language: "es", state: "TX", city: "Houston", accidentType: "Truck accident", fault: "unsure", description: "Choque con camión en la autopista.", source: { url: "https://faultfreeclaims.com/es/get-started", state: "TX", city: "houston", practice: "truck-accident", lang: "es", utm: { utm_source: "google" }, channel: "website" } }),
-  sample(2, { name: "Test Person Three", status: "contacted", state: "GA", city: "Atlanta", accidentType: "Motorcycle accident", treatment: "notyet" }),
-  sample(3, { name: "Test Person Four", status: "qualified", state: "FL", city: "Tampa", accidentType: "Slip and fall", fault: "partly" }),
+  sample(1, { name: "Prueba Dos", language: "es", state: "MS", city: "Jackson", accidentType: "Truck Accidents", fault: "unsure", description: "Choque con camión en la autopista.", source: { url: "https://faultfreeclaims.com/es/get-started", state: "MS", city: "jackson", practice: "truck-accidents", lang: "es", utm: { utm_source: "google" }, channel: "website" } }),
+  sample(2, { name: "Test Person Three", status: "contacted", state: "GA", city: "Atlanta", accidentType: "Motorcycle Accidents", treatment: "notyet" }),
+  sample(3, { name: "Test Person Four", status: "qualified", state: "FL", city: "Tampa", accidentType: "Slip & Fall", fault: "partly" }),
   sample(4, { name: "Test Person Five", status: "sent_to_attorney", state: "NC", city: "Charlotte", represented: "no" }),
   sample(5, { name: "Test Person Six", status: "closed_lost", state: "FL", city: "Orlando", represented: "yes" }),
 ];
@@ -67,7 +70,7 @@ class MemoryStore implements LeadStore {
   async list(f: LeadFilters) {
     return [...this.leads.values()]
       .filter((l) => (!f.status || l.status === f.status) && (!f.state || l.state === f.state) &&
-        (!f.accidentType || l.accidentType === f.accidentType) && (!f.language || l.language === f.language))
+        (!f.practice || l.source.practice === f.practice) && (!f.language || l.language === f.language))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
   async get(id: string) { return this.leads.get(id) ?? null; }
@@ -109,7 +112,7 @@ class MemoryStore implements LeadStore {
   private _referrals: Referral[] = [];
   async updateQualifier(id: string, patch: QualifierPatch, actor: string) {
     const l = this.leads.get(id); if (!l) return null;
-    Object.assign(l, patch); l.updatedAt = now(); l.qualifiedAt = now(); l.qualifiedBy = actor === "ai" ? "ai" : "staff";
+    Object.assign(l, patch); if (patch.accidentType !== undefined) l.source.practice = practiceSlug("", patch.accidentType); l.updatedAt = now(); l.qualifiedAt = now(); l.qualifiedBy = actor === "ai" ? "ai" : "staff";
     await this.record({ leadId: id, actor, action: "lead.updated", detail: { fields: Object.keys(patch).join(",") } });
     return l;
   }

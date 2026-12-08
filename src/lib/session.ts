@@ -50,7 +50,11 @@ export const unavailable = () => {
 };
 
 /** Best-effort client address and agent for the consent record (Vercel sets x-forwarded-for). */
-export const clientMeta = (req: Request) => ({
-  ip: (req.headers.get("x-forwarded-for")?.split(",")[0] ?? req.headers.get("x-real-ip") ?? "").trim().slice(0, 64),
-  userAgent: (req.headers.get("user-agent") ?? "").slice(0, 300),
-});
+export const clientMeta = (req: Request, trustForwarded = false) => {
+  const h = req.headers;
+  // Intake is server-to-server: the website forwards the claimant's address and agent in
+  // x-ffc-client-ip / x-ffc-client-ua. Trusted ONLY after the intake secret has been verified.
+  const ip = trustForwarded && h.get("x-ffc-client-ip") ? h.get("x-ffc-client-ip") : (h.get("x-forwarded-for")?.split(",")[0] ?? h.get("x-real-ip") ?? "");
+  const ua = trustForwarded && h.get("x-ffc-client-ua") ? h.get("x-ffc-client-ua") : (h.get("user-agent") ?? "");
+  return { ip: (ip ?? "").trim().slice(0, 64), userAgent: (ua ?? "").slice(0, 300) };
+};

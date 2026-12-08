@@ -91,7 +91,7 @@ export interface AuditEvent {
 export interface LeadFilters {
   status?: LeadStatus;
   state?: string;
-  accidentType?: string;
+  practice?: string; // practice slug, e.g. "car-accidents"
   language?: Lang;
 }
 

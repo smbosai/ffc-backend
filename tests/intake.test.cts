@@ -20,3 +20,12 @@ test("consent, lang and contact are required", () => {
   assert.equal(parseIntake({ ...base, lang: "fr" }).error, "invalid_lang");
   assert.equal(parseIntake({ ...base, phone: "" }).error, "missing_contact");
 });
+
+test("accident type is normalised to the canonical practice slug (EN name, ES name, slug, unknown)", () => {
+  const slug = (accidentType: string, practice = "") => parseIntake({ ...base, accidentType, source: { url: "u", practice } }).value.source.practice;
+  assert.equal(slug("Slip & Fall"), "slip-and-fall");
+  assert.equal(slug("Accidentes de Camión"), "truck-accidents");
+  assert.equal(slug("whatever", "car-accidents"), "car-accidents");
+  assert.equal(slug("Boat Accident"), "boat-accident"); // unknown: slugified, raw label kept in accidentType
+  assert.equal(parseIntake({ ...base, accidentType: "Slip & Fall" }).value.accidentType, "Slip & Fall");
+});

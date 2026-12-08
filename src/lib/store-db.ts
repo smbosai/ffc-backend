@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
 import { DEFAULT_SHARED, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
 import type { AttorneyInput, IntakeInput, QualifierPatch } from "./validate";
+import { practiceSlug } from "./practices";
 import { matchAttorneys, snapshotOf } from "./referrals";
 import type { IntakeMeta, LeadStore } from "./store";
 
@@ -39,7 +40,7 @@ export class DbStore implements LeadStore {
   async list(f: LeadFilters) {
     const c = [
       f.status && eq(leads.status, f.status), f.state && eq(leads.state, f.state),
-      f.accidentType && eq(leads.accidentType, f.accidentType), f.language && eq(leads.language, f.language),
+      f.practice && eq(leads.sourcePractice, f.practice), f.language && eq(leads.language, f.language),
     ].filter(Boolean) as ReturnType<typeof eq>[];
     const rows = await db().select().from(leads).where(c.length ? and(...c) : undefined).orderBy(desc(leads.createdAt)).limit(500);
     return rows.map(toLead);
@@ -104,7 +105,7 @@ export class DbStore implements LeadStore {
     if (!uuidRe.test(id)) return null;
     const { accidentDate, ...rest } = patch;
     const [r] = await db().update(leads).set({
-      ...rest, ...(accidentDate !== undefined ? { accidentDate: accidentDate || null } : {}),
+      ...rest, ...(rest.accidentType !== undefined ? { sourcePractice: practiceSlug("", rest.accidentType) } : {}), ...(accidentDate !== undefined ? { accidentDate: accidentDate || null } : {}),
       updatedAt: new Date(), qualifiedAt: new Date(), qualifiedBy: actor === "ai" ? "ai" : "staff",
     }).where(eq(leads.id, id)).returning();
     if (!r) return null;

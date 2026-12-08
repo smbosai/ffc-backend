@@ -14,7 +14,7 @@ export async function GET(req: Request) {
   const leads = await store.list({
     status: parseStatus(q.get("status")) ?? undefined,
     state: q.get("state")?.toUpperCase() || undefined,
-    accidentType: q.get("accidentType") || undefined,
+    practice: q.get("practice") || undefined,
     language: lang && (LANGS as readonly string[]).includes(lang) ? (lang as Lang) : undefined,
   });
   // Audit who listed what (counts and filter names only, never lead data).
@@ -28,7 +28,7 @@ export async function POST(req: Request) {
   if (!actor && !isIntake(req)) return unauthorized();
   // Flood guard for intake (the website forwards the claimant IP in x-forwarded-for): per-IP and global.
   if (!actor) {
-    const { ip } = clientMeta(req);
+    const { ip } = clientMeta(req, isIntake(req));
     const okIp = await store.allow(`intake:ip:${ip || "unknown"}`, 10, 600);
     const okAll = await store.allow("intake:all", 300, 600);
     if (!okIp || !okAll) return Response.json({ ok: false, error: "rate_limited" }, { status: 429, headers: { "retry-after": "600", "cache-control": "no-store" } });
@@ -38,6 +38,6 @@ export async function POST(req: Request) {
   const r = parseIntake(body);
   if (!r.ok) return json({ ok: false, error: r.error }, 422);
   // Save first, alert second: persist before anything else (notifications, forwarding) can fail.
-  const lead = await store.create(r.value, actor ? "manual" : "website", clientMeta(req));
+  const lead = await store.create(r.value, actor ? "manual" : "website", clientMeta(req, !actor && isIntake(req)));
   return json({ ok: true, id: lead.id }, 201);
 }

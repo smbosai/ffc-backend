@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, clearToken, getToken } from "@/lib/client";
 import { STATUSES, STATUS_LABEL, type Lead } from "@/lib/types";
+import { PRACTICES, STATES } from "@/lib/practices";
 import { StatusBadge } from "@/components/StatusBadge";
 
 const sel = "min-h-11 rounded-lg border border-slate-300 bg-white px-2 text-sm";
@@ -11,7 +12,7 @@ const sel = "min-h-11 rounded-lg border border-slate-300 bg-white px-2 text-sm";
 export default function Inbox() {
   const router = useRouter();
   const [leads, setLeads] = useState<Lead[] | null>(null);
-  const [f, setF] = useState({ status: "", state: "", accidentType: "", language: "" });
+  const [f, setF] = useState({ status: "", state: "", practice: "", language: "" });
 
   const load = useCallback(async () => {
     const q = new URLSearchParams(Object.entries(f).filter(([, v]) => v));
@@ -42,11 +43,11 @@ export default function Inbox() {
         </select>
         <select aria-label="State" value={f.state} onChange={set("state")} className={sel}>
           <option value="">All states</option>
-          {["FL", "GA", "NC", "SC", "TX", "AL", "TN", "VA"].map((s) => <option key={s}>{s}</option>)}
+          {STATES.map((s) => <option key={s}>{s}</option>)}
         </select>
-        <select aria-label="Accident type" value={f.accidentType} onChange={set("accidentType")} className={sel}>
+        <select aria-label="Accident type" value={f.practice} onChange={set("practice")} className={sel}>
           <option value="">All types</option>
-          {["Car accident", "Truck accident", "Motorcycle accident", "Slip and fall"].map((s) => <option key={s}>{s}</option>)}
+          {PRACTICES.map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
         </select>
         <select aria-label="Language" value={f.language} onChange={set("language")} className={sel}>
           <option value="">Any language</option>
@@ -64,7 +65,7 @@ export default function Inbox() {
                 <span className="font-semibold">{l.name}</span>
                 <StatusBadge status={l.status} />
               </div>
-              <span className="text-sm text-slate-600">{l.accidentType} · {l.city || "—"}, {l.state || "—"} · {l.language.toUpperCase()}</span>
+              <span className="text-sm text-slate-600">{l.accidentType} · {[l.city, l.state].filter(Boolean).join(", ") || "—"} · {l.language.toUpperCase()}</span>
               <span className="text-xs text-slate-500">{new Date(l.createdAt).toLocaleString()}</span>
             </Link>
           </li>

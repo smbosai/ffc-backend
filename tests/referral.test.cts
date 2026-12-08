@@ -12,17 +12,18 @@ const call = async (mod: string, method: string, url: string, body?: unknown, id
 
 test("attorney matching, referral snapshot, status move and outcome", async () => {
   const A = "../src/app/api/v1/attorneys/route", L = "../src/app/api/v1/leads/[id]/route";
-  const bad = await call(A, "POST", "/api/v1/attorneys", { firm: "X", states: ["Florida"], languages: ["en"] });
-  assert.equal(bad.status, 422);
-  const fl = await call(A, "POST", "/api/v1/attorneys", { firm: "FAKE Firm FL", states: ["FL"], languages: ["en"], accidentTypes: ["Car accident"] });
-  const tx = await call(A, "POST", "/api/v1/attorneys", { firm: "FAKE Firm TX", states: ["TX"], languages: ["es", "en"] });
+  assert.equal((await call(A, "POST", "/api/v1/attorneys", { firm: "X", states: ["Florida"], languages: ["en"] })).status, 422);
+  assert.equal((await call(A, "POST", "/api/v1/attorneys", { firm: "X", states: ["TX"], languages: ["en"] })).status, 422); // not a served state
+  assert.equal((await call(A, "POST", "/api/v1/attorneys", { firm: "X", states: ["FL"], languages: ["en"], accidentTypes: ["Car accident"] })).status, 422); // must be a slug
+  const fl = await call(A, "POST", "/api/v1/attorneys", { firm: "FAKE Firm FL", states: ["FL"], languages: ["en"], accidentTypes: ["car-accidents"] });
+  const tx = await call(A, "POST", "/api/v1/attorneys", { firm: "FAKE Firm MS", states: ["MS"], languages: ["es", "en"] });
   assert.equal(fl.status, 201);
 
   // sample-0: FL / Miami / en / Car accident
   const m = await call("../src/app/api/v1/leads/[id]/matches/route", "GET", "/", undefined, "sample-0");
   assert.deepEqual(m.data.attorneys.map((a: { firm: string }) => a.firm), ["FAKE Firm FL"]);
-  const m2 = await call("../src/app/api/v1/leads/[id]/matches/route", "GET", "/", undefined, "sample-1"); // TX / es
-  assert.deepEqual(m2.data.attorneys.map((a: { firm: string }) => a.firm), ["FAKE Firm TX"]);
+  const m2 = await call("../src/app/api/v1/leads/[id]/matches/route", "GET", "/", undefined, "sample-1"); // now MS / es
+  assert.deepEqual(m2.data.attorneys.map((a: { firm: string }) => a.firm), ["FAKE Firm MS"]);
 
   // qualifier answers: bad value rejected, good value stored
   assert.equal((await call(L, "PATCH", "/", { injured: "maybe" }, "sample-0")).status, 422);

@@ -70,7 +70,7 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
         <section className="rounded-xl bg-white p-3 shadow-sm"><h2 className="font-semibold">Contact</h2><dl>
           <Row k="Phone" v={l.phone} /><Row k="Email" v={l.email} /><Row k="Best time" v={l.bestTime} /><Row k="Language" v={l.language.toUpperCase()} /></dl></section>
         <section className="rounded-xl bg-white p-3 shadow-sm"><h2 className="font-semibold">Accident</h2><dl>
-          <Row k="Type" v={l.accidentType} /><Row k="Where" v={`${l.city} ${l.state}`.trim()} /><Row k="Date" v={l.accidentDate} />
+          <Row k="Type" v={l.accidentType} /><Row k="Where" v={[l.city, l.state].filter(Boolean).join(", ")} /><Row k="Date" v={l.accidentDate} />
           <Row k="Injured" v={l.injured} /><Row k="Treatment" v={l.treatment} /><Row k="Fault" v={l.fault} /><Row k="Has attorney" v={l.represented} /></dl>
           {l.description && <p className="mt-2 text-sm">{l.description}</p>}</section>
         <section className="rounded-xl bg-white p-3 shadow-sm"><h2 className="font-semibold">Consent &amp; source</h2><dl>
