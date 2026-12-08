@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
-import { DEFAULT_SHARED, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
+import { aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
+import { DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
 import type { AttorneyInput, IntakeInput, QualifierPatch } from "./validate";
 import { practiceSlug } from "./practices";
 import { matchAttorneys, snapshotOf } from "./referrals";
@@ -33,6 +33,10 @@ type RRow = typeof referrals.$inferSelect;
 const toReferral = (r: RRow, firm: string): Referral => ({ id: r.id, leadId: r.leadId, attorneyId: r.attorneyId, firm, sentAt: iso(r.sentAt), sentBy: r.sentBy,
   method: r.method as ReferralMethod, sharedFields: r.sharedFields as ShareableField[], snapshot: r.snapshot, outcome: r.outcome as ReferralOutcome,
   outcomeAt: r.outcomeAt ? iso(r.outcomeAt) : null, note: r.note });
+
+type SRow = typeof aiSuggestions.$inferSelect;
+const toSuggestion = (r: SRow): AiSuggestion => ({ id: r.id, leadId: r.leadId, createdAt: iso(r.createdAt), source: r.source, fields: r.fields as AiSuggestion["fields"], unmapped: r.unmapped,
+  transcript: r.transcript, status: r.status as AiSuggestion["status"], reviewedBy: r.reviewedBy, reviewedAt: r.reviewedAt ? iso(r.reviewedAt) : null });
 
 const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -99,6 +103,26 @@ export class DbStore implements LeadStore {
   async record(e: Omit<AuditEvent, "id" | "at">) {
     await db().insert(auditEvents).values({ leadId: e.leadId, actor: e.actor, action: e.action, detail: e.detail });
   }
+  async addSuggestion(leadId: string, x: { source: string; fields: AiSuggestion["fields"]; unmapped: Record<string, string>; transcript: AiSuggestion["transcript"] }) {
+    if (!(await this.get(leadId))) return null;
+    const [r] = await db().insert(aiSuggestions).values({ leadId, source: x.source, fields: x.fields as Record<string, string>, unmapped: x.unmapped, transcript: x.transcript }).returning();
+    await this.record({ leadId, actor: x.source, action: "ai.suggestion_created", detail: { fields: Object.keys(x.fields).join(",") } });
+    return toSuggestion(r);
+  }
+  async suggestions(leadId: string) {
+    if (!uuidRe.test(leadId)) return [];
+    return (await db().select().from(aiSuggestions).where(eq(aiSuggestions.leadId, leadId)).orderBy(asc(aiSuggestions.createdAt))).map(toSuggestion);
+  }
+  async reviewSuggestion(id: string, decision: "accept" | "reject", actor: string, edits?: AiSuggestion["fields"]) {
+    if (!uuidRe.test(id)) return "not_found" as const;
+    // Claim the review atomically so two staff members cannot both apply it.
+    const [r] = await db().update(aiSuggestions).set({ status: decision === "accept" ? "accepted" : "rejected", reviewedBy: actor, reviewedAt: new Date() })
+      .where(and(eq(aiSuggestions.id, id), eq(aiSuggestions.status, "pending"))).returning();
+    if (!r) { const [e] = await db().select().from(aiSuggestions).where(eq(aiSuggestions.id, id)); return e ? ("already_reviewed" as const) : ("not_found" as const); }
+    if (decision === "accept") { const patch = edits ?? (r.fields as AiSuggestion["fields"]); if (Object.keys(patch).length) await this.updateQualifier(r.leadId, patch, actor); }
+    await this.record({ leadId: r.leadId, actor, action: decision === "accept" ? "ai.review_approved" : "ai.review_rejected", detail: { suggestionId: id } });
+    return toSuggestion(r);
+  }
   async allow(key: string, limit: number, windowSec: number) {
     // One atomic upsert: start a new window if the old one expired, else increment.
     const [r] = await db().insert(intakeHits).values({ key, windowStart: new Date(), count: 1 })
@@ -145,6 +169,8 @@ export class DbStore implements LeadStore {
     const lead = await this.get(leadId); if (!lead) return "no_lead" as const;
     const a = await this.attorney(attorneyId); if (!a) return "no_attorney" as const;
     if (!lead.consent.given) return "no_consent" as const;
+    const [pending] = await db().select({ id: aiSuggestions.id }).from(aiSuggestions).where(and(eq(aiSuggestions.leadId, leadId), eq(aiSuggestions.status, "pending"))).limit(1);
+    if (pending) return "needs_review" as const; // AI answers not yet reviewed by staff
     if (lead.represented === "yes") return "represented" as const;
     if (!a.active) return "inactive" as const;
     if (!matchAttorneys([a], lead).length) return "not_a_match" as const;

@@ -94,6 +94,23 @@ export const attorneys = pgTable("attorneys", {
 });
 
 // "Sent to attorney" record: when, by whom, how, and exactly what was shared (snapshot of the values).
+export const aiSuggestions = pgTable(
+  "ai_suggestions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id").notNull().references(() => leads.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    source: text("source").notNull(),
+    fields: jsonb("fields").$type<Record<string, string>>().notNull(),
+    unmapped: jsonb("unmapped").$type<Record<string, string>>().notNull(),
+    transcript: jsonb("transcript").$type<{ role: "ai" | "lead"; template?: string; text: string }[]>().notNull(),
+    status: text("status").notNull().default("pending"),
+    reviewedBy: text("reviewed_by").notNull().default(""),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  },
+  (t) => [index("ai_suggestions_lead_idx").on(t.leadId)],
+);
+
 export const referrals = pgTable(
   "referrals",
   {

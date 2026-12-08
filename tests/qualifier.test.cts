@@ -67,3 +67,27 @@ test("scripted EN/ES set passes against the mock model with zero hard-rule failu
   assert.deepEqual(res.filter((r: { ok: boolean }) => !r.ok), []);
   assert.ok(cases.filter((c: { lang: string }) => c.lang === "es").length >= 10);
 });
+
+test("suggestions: staff accept applies (with edits), reject changes nothing, refer() waits for review", async () => {
+  const { store } = require("../src/lib/store");
+  const { ACTOR, start: st, step: sp, buildProposal } = require("../src/lib/qualifier/orchestrator");
+  const l = await store.create({ name: "FAKE Review", phone: "5550100077", email: "", bestTime: "", accidentType: "Car Accidents", date: "", where: "", description: "", policeReport: "", injured: "", treatment: "", fault: "", represented: "", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state: "FL", city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
+  const att = await store.createAttorney({ firm: "FAKE Firm", contactName: "x", phone: "5550100078", email: "a@example.test", states: ["FL"], cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t");
+  const lead = await store.get(l.id);
+  let r = st(lead); let s = r.state; const replies = ["no", "2026-11-20", "Miami", "yes", "yes", "the other driver", "yes", "yes", "morning", "yes"]; let prop = null;
+  for (const t of replies) { r = await sp(s, t, mockModel); s = r.state; prop = r.proposal ?? prop; }
+  assert.ok(prop && prop.fields.injured === "yes", JSON.stringify(prop));
+  const sug = await store.addSuggestion(l.id, { source: ACTOR, fields: prop.fields, unmapped: prop.unmapped, transcript: s.transcript });
+  assert.equal((await store.get(l.id)).injured, ""); // nothing auto-applied
+  assert.equal(await store.refer(l.id, att.id, "staff", { fields: null, method: "manual", note: "" }), "needs_review");
+  const done = await store.reviewSuggestion(sug.id, "accept", "staff-1", { ...prop.fields, city: "Hialeah" });
+  assert.equal(done.status, "accepted");
+  const after = await store.get(l.id); assert.equal(after.injured, "yes"); assert.equal(after.city, "Hialeah"); assert.equal(after.qualifiedBy, "staff");
+  assert.equal(await store.reviewSuggestion(sug.id, "reject", "staff-2"), "already_reviewed");
+  assert.notEqual(await store.refer(l.id, att.id, "staff", { fields: null, method: "manual", note: "" }), "needs_review");
+  assert.ok((await store.audit(l.id)).some((e: { action: string; actor: string }) => e.action === "ai.review_approved" && e.actor === "staff-1"));
+  const l2 = await store.create({ ...{ name: "FAKE Rej", phone: "5550100079", email: "", bestTime: "", accidentType: "", date: "", where: "", description: "", policeReport: "", injured: "", treatment: "", fault: "", represented: "", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state: "FL", city: "", practice: "", lang: "en", utm: {} } } }, "website", { ip: "", userAgent: "" });
+  const s2 = await store.addSuggestion(l2.id, { source: ACTOR, fields: { injured: "yes" }, unmapped: {}, transcript: [] });
+  await store.reviewSuggestion(s2.id, "reject", "staff-1"); assert.equal((await store.get(l2.id)).injured, "");
+  void buildProposal;
+});

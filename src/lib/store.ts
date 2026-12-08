@@ -1,7 +1,7 @@
 // Repository interface + in-memory implementation with FAKE sample data.
 // Nothing outside this file knows where leads live.
-import { DEFAULT_SHARED, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralOutcome, type ReferralMethod, type ShareableField } from "./types";
-import type { AttorneyInput, IntakeInput, QualifierPatch } from "./validate";
+import { DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralOutcome, type ReferralMethod, type ShareableField } from "./types";
+import { type AttorneyInput, type IntakeInput, type QualifierPatch } from "./validate";
 import { usingDatabase } from "./mode";
 import { DbStore } from "./store-db";
 import { practiceSlug } from "./practices";
@@ -26,9 +26,13 @@ export interface LeadStore {
   /** Active attorneys whose states/cities/types/languages cover this lead. */
   matches(lead: Lead): Promise<Attorney[]>;
   /** Snapshots the chosen fields, records the referral, moves the lead to sent_to_attorney. */
-  refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string }): Promise<Referral | "no_lead" | "no_attorney" | "no_consent" | "represented" | "inactive" | "not_a_match">;
+  refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string }): Promise<Referral | "no_lead" | "no_attorney" | "no_consent" | "represented" | "inactive" | "not_a_match" | "needs_review">;
   referrals(leadId: string): Promise<Referral[]>;
   setReferralOutcome(id: string, outcome: ReferralOutcome, actor: string, note?: string): Promise<Referral | null>;
+  /** AI proposals. The AI never edits the lead: staff accept (optionally with edits) or reject. */
+  addSuggestion(leadId: string, s: { source: string; fields: QualifierPatch; unmapped: Record<string, string>; transcript: AiSuggestion["transcript"] }): Promise<AiSuggestion | null>;
+  suggestions(leadId: string): Promise<AiSuggestion[]>;
+  reviewSuggestion(id: string, decision: "accept" | "reject", actor: string, edits?: QualifierPatch): Promise<AiSuggestion | "not_found" | "already_reviewed">;
   /** Fixed-window rate limit. Returns false when `key` has used up `limit` hits in the current window. */
   allow(key: string, limit: number, windowSec: number): Promise<boolean>;
 }
@@ -139,6 +143,7 @@ class MemoryStore implements LeadStore {
     const l = this.leads.get(leadId); if (!l) return "no_lead" as const;
     const a = this._attorneys.get(attorneyId); if (!a) return "no_attorney" as const;
     if (!l.consent.given) return "no_consent" as const;
+    if (this._suggestions.some((x) => x.leadId === leadId && x.status === "pending")) return "needs_review" as const; // AI answers not yet reviewed by staff
     if (l.represented === "yes") return "represented" as const; // already has a lawyer: do not refer
     if (!a.active) return "inactive" as const;
     if (!matchAttorneys([a], l).length) return "not_a_match" as const; // must cover the lead's state, language, type, city
@@ -155,6 +160,26 @@ class MemoryStore implements LeadStore {
     r.outcome = outcome; r.outcomeAt = now(); if (note) r.note = note;
     await this.record({ leadId: r.leadId, actor, action: "referral.outcome", detail: { referralId: id, outcome } });
     return r;
+  }
+  private _suggestions: AiSuggestion[] = [];
+  async addSuggestion(leadId: string, s: { source: string; fields: QualifierPatch; unmapped: Record<string, string>; transcript: AiSuggestion["transcript"] }) {
+    if (!this.leads.has(leadId)) return null;
+    const x: AiSuggestion = { id: uid(), leadId, createdAt: now(), ...s, status: "pending", reviewedBy: "", reviewedAt: null };
+    this._suggestions.push(x);
+    await this.record({ leadId, actor: s.source, action: "ai.suggestion_created", detail: { fields: Object.keys(s.fields).join(",") } });
+    return x;
+  }
+  async suggestions(leadId: string) { return this._suggestions.filter((x) => x.leadId === leadId); }
+  async reviewSuggestion(id: string, decision: "accept" | "reject", actor: string, edits?: QualifierPatch) {
+    const x = this._suggestions.find((y) => y.id === id); if (!x) return "not_found" as const;
+    if (x.status !== "pending") return "already_reviewed" as const;
+    if (decision === "accept") {
+      const patch = edits ?? x.fields;
+      if (Object.keys(patch).length) await this.updateQualifier(x.leadId, patch, actor);
+    }
+    x.status = decision === "accept" ? "accepted" : "rejected"; x.reviewedBy = actor; x.reviewedAt = now();
+    await this.record({ leadId: x.leadId, actor, action: decision === "accept" ? "ai.review_approved" : "ai.review_rejected", detail: { suggestionId: id } });
+    return x;
   }
   private hits = new Map<string, { start: number; n: number }>();
   async allow(key: string, limit: number, windowSec: number) {

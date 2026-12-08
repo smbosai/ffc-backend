@@ -77,7 +77,7 @@ export interface Note {
   createdAt: string;
 }
 
-export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added" | "staff.created" | "staff.role_changed" | "staff.password_changed" | "staff.password_reset" | "staff.deactivated" | "staff.reactivated" | "attorney.created" | "attorney.updated" | "referral.created" | "referral.outcome";
+export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added" | "staff.created" | "staff.role_changed" | "staff.password_changed" | "staff.password_reset" | "staff.deactivated" | "staff.reactivated" | "attorney.created" | "attorney.updated" | "referral.created" | "referral.outcome" | "ai.suggestion_created" | "ai.review_approved" | "ai.review_rejected";
 
 export interface AuditEvent {
   id: string;
@@ -135,4 +135,15 @@ export interface Referral {
   outcome: ReferralOutcome;
   outcomeAt: string | null;
   note: string;
+}
+
+// ---- AI qualifier suggestions. The AI never writes to the lead: it proposes, staff accept or edit.
+export type SuggestionStatus = "pending" | "accepted" | "rejected";
+export interface AiSuggestion {
+  id: string; leadId: string; createdAt: string;
+  source: string; // audit actor / prompt version, e.g. "ai:qualifier-v1"
+  fields: import("./validate").QualifierPatch; // proposed values, already validated
+  unmapped: Record<string, string>; // heard but no field exists yet (e.g. fault "mostly"); read-only for staff
+  transcript: { role: "ai" | "lead"; template?: string; text: string }[]; // REDACTED, sensitive: staff only
+  status: SuggestionStatus; reviewedBy: string; reviewedAt: string | null;
 }
