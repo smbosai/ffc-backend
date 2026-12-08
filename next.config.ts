@@ -1,8 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // Dev server only: lets Carlos follow along over Tailscale. No effect on production.
-  allowedDevOrigins: ["100.67.202.65", "localhost-0.tail013862.ts.net", "*.tail013862.ts.net"],
+  // Dev server only: extra origins allowed to load dev assets (e.g. a Tailscale address).
+  // Set FFC_DEV_ORIGINS in .env.development.local (gitignored), comma-separated. No effect in production.
+  allowedDevOrigins: (process.env.FFC_DEV_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
 };
 
 export default nextConfig;
