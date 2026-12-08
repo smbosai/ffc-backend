@@ -1,4 +1,4 @@
-import { boolean, date, index, jsonb, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { STATUSES } from "@/lib/types";
 
 export const leadStatus = pgEnum("lead_status", STATUSES);
@@ -57,7 +57,7 @@ export const auditEvents = pgTable(
   "audit_events",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    leadId: uuid("lead_id").notNull().references(() => leads.id),
+    leadId: uuid("lead_id").references(() => leads.id), // null for list-level events (lead.listed)
     actor: text("actor").notNull(),
     action: text("action").notNull(),
     detail: jsonb("detail").$type<Record<string, string>>().notNull().default({}),
@@ -65,3 +65,10 @@ export const auditEvents = pgTable(
   },
   (t) => [index("audit_lead_idx").on(t.leadId)],
 );
+
+// Fixed-window counters for intake rate limiting (serverless-safe: state lives in Postgres).
+export const intakeHits = pgTable("intake_hits", {
+  key: text("key").primaryKey(),
+  windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+  count: integer("count").notNull(),
+});

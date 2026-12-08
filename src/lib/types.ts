@@ -74,11 +74,11 @@ export interface Note {
   createdAt: string;
 }
 
-export type AuditAction = "lead.created" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added";
+export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added";
 
 export interface AuditEvent {
   id: string;
-  leadId: string;
+  leadId: string | null; // null for list-level events
   actor: string; // staff user id, or "intake"
   action: AuditAction;
   detail: Record<string, string>; // field names / status values only, never PII values

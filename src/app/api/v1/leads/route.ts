@@ -17,6 +17,8 @@ export async function GET(req: Request) {
     accidentType: q.get("accidentType") || undefined,
     language: lang && (LANGS as readonly string[]).includes(lang) ? (lang as Lang) : undefined,
   });
+  // Audit who listed what (counts and filter names only, never lead data).
+  await store.record({ leadId: null, actor: actor.id, action: "lead.listed", detail: { count: String(leads.length), filters: [...q.keys()].join(",") } });
   return json({ ok: true, leads });
 }
 
@@ -24,6 +26,13 @@ export async function POST(req: Request) {
   const down = unavailable(); if (down) return down;
   const actor = await getActor(req);
   if (!actor && !isIntake(req)) return unauthorized();
+  // Flood guard for intake (the website forwards the claimant IP in x-forwarded-for): per-IP and global.
+  if (!actor) {
+    const { ip } = clientMeta(req);
+    const okIp = await store.allow(`intake:ip:${ip || "unknown"}`, 10, 600);
+    const okAll = await store.allow("intake:all", 300, 600);
+    if (!okIp || !okAll) return Response.json({ ok: false, error: "rate_limited" }, { status: 429, headers: { "retry-after": "600", "cache-control": "no-store" } });
+  }
   let body: unknown;
   try { body = await req.json(); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
   const r = parseIntake(body);

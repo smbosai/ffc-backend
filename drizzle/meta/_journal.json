@@ -15,6 +15,13 @@
       "when": 1796746786362,
       "tag": "0001_dry_scalphunter",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796747027414,
+      "tag": "0002_black_vision",
+      "breakpoints": true
     }
   ]
 }

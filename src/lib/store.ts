@@ -16,6 +16,8 @@ export interface LeadStore {
   addNote(leadId: string, author: string, body: string): Promise<Note | null>;
   audit(leadId: string): Promise<AuditEvent[]>;
   record(e: Omit<AuditEvent, "id" | "at">): Promise<void>;
+  /** Fixed-window rate limit. Returns false when `key` has used up `limit` hits in the current window. */
+  allow(key: string, limit: number, windowSec: number): Promise<boolean>;
 }
 
 const uid = () => crypto.randomUUID();
@@ -90,6 +92,13 @@ class MemoryStore implements LeadStore {
   }
   async audit(leadId: string) { return this._audit.filter((e) => e.leadId === leadId); }
   async record(e: Omit<AuditEvent, "id" | "at">) { this._audit.push({ ...e, id: uid(), at: now() }); }
+  private hits = new Map<string, { start: number; n: number }>();
+  async allow(key: string, limit: number, windowSec: number) {
+    const t = Date.now(), h = this.hits.get(key);
+    if (!h || t - h.start >= windowSec * 1000) { this.hits.set(key, { start: t, n: 1 }); return true; }
+    h.n += 1;
+    return h.n <= limit;
+  }
 }
 
 const g = globalThis as unknown as { __ffcStore?: LeadStore };

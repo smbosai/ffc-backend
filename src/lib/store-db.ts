@@ -1,6 +1,6 @@
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { auditEvents, leads, notes } from "@/db/schema";
+import { auditEvents, intakeHits, leads, notes } from "@/db/schema";
 import type { AuditEvent, Lead, LeadFilters, LeadStatus, Note } from "./types";
 import type { IntakeInput } from "./validate";
 import type { IntakeMeta, LeadStore } from "./store";
@@ -77,5 +77,17 @@ export class DbStore implements LeadStore {
   }
   async record(e: Omit<AuditEvent, "id" | "at">) {
     await db().insert(auditEvents).values({ leadId: e.leadId, actor: e.actor, action: e.action, detail: e.detail });
+  }
+  async allow(key: string, limit: number, windowSec: number) {
+    // One atomic upsert: start a new window if the old one expired, else increment.
+    const [r] = await db().insert(intakeHits).values({ key, windowStart: new Date(), count: 1 })
+      .onConflictDoUpdate({
+        target: intakeHits.key,
+        set: {
+          windowStart: sql`CASE WHEN ${intakeHits.windowStart} < now() - make_interval(secs => ${windowSec}) THEN now() ELSE ${intakeHits.windowStart} END`,
+          count: sql`CASE WHEN ${intakeHits.windowStart} < now() - make_interval(secs => ${windowSec}) THEN 1 ELSE ${intakeHits.count} + 1 END`,
+        },
+      }).returning({ count: intakeHits.count });
+    return r.count <= limit;
   }
 }
