@@ -11,12 +11,13 @@ npm run build && npm run lint
 ```
 With no env vars the app runs on **fake in-memory sample data** with a dev-only login
 (password `dev-password`, token `dev-token`). That stub is disabled when `NODE_ENV=production`
-or when `FFC_LEADS_DATABASE_URL` is set.
+or whenever `FFC_LEADS_DATABASE_URL` is set (real auth only; tested in `tests/auth-mode.test.cts`).
 
 ## Env var names (values live only in `~/Projects/fault-free-claims/.env`)
 | Name | Purpose |
 |---|---|
-| `FFC_LEADS_DATABASE_URL` | Neon Postgres connection string |
+| `FFC_LEADS_DATABASE_URL` | Neon Postgres, pooled (app) |
+| `FFC_LEADS_DATABASE_URL_UNPOOLED` | Neon Postgres, direct (drizzle-kit migrations) |
 | `FFC_LEADS_AUTH_SECRET` | Better Auth signing secret (32+ random bytes) |
 | `FFC_LEADS_INTAKE_SECRET` | shared secret the website sends as `x-ffc-intake-secret` |
 

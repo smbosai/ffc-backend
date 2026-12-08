@@ -2,6 +2,7 @@
 // Nothing outside this file knows where leads live.
 import type { AuditEvent, Lead, LeadFilters, LeadStatus, Note } from "./types";
 import type { IntakeInput } from "./validate";
+import { usingDatabase } from "./mode";
 import { DbStore } from "./store-db";
 
 export interface LeadStore {
@@ -90,5 +91,5 @@ class MemoryStore implements LeadStore {
 }
 
 const g = globalThis as unknown as { __ffcStore?: LeadStore };
-// DATABASE_URL set -> Postgres (Neon); otherwise fake in-memory sample data.
-export const store: LeadStore = (g.__ffcStore ??= process.env.DATABASE_URL ? new DbStore() : new MemoryStore());
+// FFC_LEADS_DATABASE_URL set -> Postgres (Neon); otherwise fake in-memory sample data.
+export const store: LeadStore = (g.__ffcStore ??= usingDatabase() ? new DbStore() : new MemoryStore());

@@ -1,9 +1,9 @@
 import { timingSafeEqual } from "node:crypto";
 import { getAuth } from "./auth";
+import { devStubAllowed, realAuthConfigured, usingDatabase } from "./mode";
 
 export interface Actor { id: string }
 
-const isProd = () => process.env.NODE_ENV === "production";
 // Dev-only stub (sample data only). Never active in production: fails closed there.
 export const DEV_TOKEN = "dev-token";
 
@@ -18,7 +18,9 @@ export async function getActor(req: Request): Promise<Actor | null> {
   if (!header.toLowerCase().startsWith("bearer ")) return null;
   const token = header.slice(7).trim();
   if (!token) return null;
-  if (process.env.FFC_LEADS_AUTH_SECRET) {
+  if (usingDatabase()) {
+    // Database connected: real auth only, no fallback. Fails closed if the secret is missing.
+    if (!realAuthConfigured()) return null;
     try {
       const s = await getAuth().api.getSession({ headers: req.headers });
       return s ? { id: s.user.id } : null;
@@ -26,7 +28,7 @@ export async function getActor(req: Request): Promise<Actor | null> {
       return null;
     }
   }
-  if (!isProd() && same(token, DEV_TOKEN)) return { id: "dev" };
+  if (devStubAllowed() && same(token, DEV_TOKEN)) return { id: "dev" };
   return null;
 }
 

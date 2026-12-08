@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "tsx --test tests/*.test.cts",
+    "dev:env": "node scripts/dev.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
