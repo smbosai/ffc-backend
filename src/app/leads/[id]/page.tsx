@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { api, clearToken, getToken } from "@/lib/client";
 import { STATUSES, STATUS_LABEL, type AuditEvent, type Lead, type LeadStatus, type Note } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
+import { QualifierCard } from "@/components/QualifierCard";
+import { ReferralCard } from "@/components/ReferralCard";
 
 type Detail = { lead: Lead; notes: Note[]; audit: AuditEvent[] };
 
@@ -67,6 +69,8 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
             ))}
           </div>
         </section>
+        <QualifierCard key={l.updatedAt} lead={l} onSaved={load} />
+        <ReferralCard lead={l} onChanged={load} />
         <section className="rounded-xl bg-white p-3 shadow-sm"><h2 className="font-semibold">Contact</h2><dl>
           <Row k="Phone" v={l.phone} /><Row k="Email" v={l.email} /><Row k="Best time" v={l.bestTime} /><Row k="Language" v={l.language.toUpperCase()} /></dl></section>
         <section className="rounded-xl bg-white p-3 shadow-sm"><h2 className="font-semibold">Accident</h2><dl>

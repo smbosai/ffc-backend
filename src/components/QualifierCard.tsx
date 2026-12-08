@@ -1,0 +1,57 @@
+"use client";
+import { useState } from "react";
+import { api } from "@/lib/client";
+import { PRACTICES, STATES } from "@/lib/practices";
+import type { Lead } from "@/lib/types";
+import { btn, card, field } from "./ui";
+
+// The basic NON-medical questions only. No diagnoses, no records.
+const YN = [["", "Unknown"], ["yes", "Yes"], ["no", "No"]] as const;
+
+type Opts = readonly (readonly [string, string])[];
+function Sel({ value, onChange, label, opts }: { value: string; onChange: (e: React.ChangeEvent<HTMLSelectElement>) => void; label: string; opts: Opts }) {
+  return (
+    <label className="flex flex-col gap-1 text-sm"><span className="text-slate-500">{label}</span>
+      <select value={value} onChange={onChange} className={field}>{opts.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
+  );
+}
+
+export function QualifierCard({ lead, onSaved }: { lead: Lead; onSaved: () => void }) {
+  const [f, setF] = useState({
+    accidentType: lead.accidentType, accidentDate: lead.accidentDate, state: lead.state, city: lead.city,
+    injured: lead.injured, treatment: lead.treatment, fault: lead.fault, represented: lead.represented, policeReport: lead.policeReport, language: lead.language,
+  });
+  const [msg, setMsg] = useState("");
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF((s) => ({ ...s, [k]: e.target.value }));
+
+  async function save() {
+    setMsg("Saving…");
+    const { status } = await api(`/api/v1/leads/${lead.id}`, { method: "PATCH", body: JSON.stringify(f) });
+    setMsg(status === 200 ? "Saved." : "Could not save.");
+    if (status === 200) onSaved();
+  }
+  // Keep a raw label the website sent even if it is not one of the 10 canonical types.
+  const typeOpts: [string, string][] = [["", "—"], ...PRACTICES.map((p) => [p.name, p.name] as [string, string])];
+  if (f.accidentType && !typeOpts.some(([v]) => v === f.accidentType)) typeOpts.push([f.accidentType, f.accidentType]);
+
+  return (
+    <section className={card}>
+      <h2 className="font-semibold">Qualifier answers</h2>
+      <p className="mb-2 text-xs text-slate-500">Basic, non-medical. {lead.qualifiedAt ? `Last updated by ${lead.qualifiedBy || "staff"}.` : "Not reviewed yet."}</p>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="col-span-2"><Sel value={f.accidentType} onChange={set("accidentType")} label="Accident type" opts={typeOpts} /></div>
+        <label className="flex flex-col gap-1 text-sm"><span className="text-slate-500">Accident date</span><input type="date" value={f.accidentDate} onChange={set("accidentDate")} className={field} /></label>
+        <Sel value={f.language} onChange={set("language")}  label="Language" opts={[["en", "English"], ["es", "Español"]]} />
+        <Sel value={f.state} onChange={set("state")}  label="State" opts={[["", "—"], ...STATES.map((s) => [s, s] as [string, string])]} />
+        <label className="flex flex-col gap-1 text-sm"><span className="text-slate-500">City</span><input value={f.city} onChange={set("city")} className={field} /></label>
+        <Sel value={f.injured} onChange={set("injured")}  label="Injured" opts={YN} />
+        <Sel value={f.treatment} onChange={set("treatment")}  label="Got treatment" opts={[["", "Unknown"], ["yes", "Yes"], ["notyet", "Not yet"], ["no", "No"]]} />
+        <Sel value={f.fault} onChange={set("fault")}  label="At fault" opts={[["", "Unknown"], ["no", "No"], ["partly", "Partly"], ["unsure", "Not sure"]]} />
+        <Sel value={f.represented} onChange={set("represented")}  label="Already has a lawyer" opts={YN} />
+        <Sel value={f.policeReport} onChange={set("policeReport")}  label="Police report" opts={YN} />
+      </div>
+      <button onClick={save} className={`${btn} mt-3`}>Save answers</button>
+      {msg && <span role="status" className="ml-3 text-sm text-slate-600">{msg}</span>}
+    </section>
+  );
+}

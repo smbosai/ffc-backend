@@ -33,7 +33,8 @@ export default function Inbox() {
       <header className="pt-safe sticky top-0 z-10 bg-[#0f3d5e] text-white">
         <div className="flex min-h-14 items-center justify-between px-4">
           <h1 className="text-lg font-bold">Lead inbox</h1>
-          <button onClick={() => { clearToken(); router.replace("/sign-in"); }} className="min-h-11 px-2 text-sm underline">Sign out</button>
+          <div className="flex items-center"><Link href="/attorneys" className="flex min-h-11 items-center px-2 text-sm underline">Attorneys</Link>
+            <button onClick={() => { clearToken(); router.replace("/sign-in"); }} className="min-h-11 px-2 text-sm underline">Sign out</button></div>
         </div>
       </header>
       <div className="grid grid-cols-2 gap-2 p-3">
