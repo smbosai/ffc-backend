@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { getAuth } from "./auth";
-import { devStubAllowed, realAuthConfigured, usingDatabase } from "./mode";
+import { backendProblem, devStubAllowed, realAuthConfigured, usingDatabase } from "./mode";
 
 export interface Actor { id: string }
 
@@ -42,3 +42,15 @@ export function isIntake(req: Request): boolean {
 export const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "cache-control": "no-store" } });
 export const unauthorized = () => json({ ok: false, error: "unauthorized" }, 401);
+
+/** 503 if the backend is misconfigured (fail closed). Call first in every /api/v1 handler. */
+export const unavailable = () => {
+  const p = backendProblem();
+  return p ? json({ ok: false, error: "service_unavailable" }, 503) : null;
+};
+
+/** Best-effort client address and agent for the consent record (Vercel sets x-forwarded-for). */
+export const clientMeta = (req: Request) => ({
+  ip: (req.headers.get("x-forwarded-for")?.split(",")[0] ?? req.headers.get("x-real-ip") ?? "").trim().slice(0, 64),
+  userAgent: (req.headers.get("user-agent") ?? "").slice(0, 300),
+});

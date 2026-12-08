@@ -23,7 +23,7 @@ test("memory store, non-production: dev token and login stub work", () => withEn
 
 test("database URL set, auth secret MISSING: dev token rejected, stub off", () => withEnv({ NODE_ENV: "development", FFC_LEADS_DATABASE_URL: URL_ }, async () => {
   assert.equal(await getActor(devReq()), null);
-  assert.equal((await login.POST(loginReq())).status, 404);
+  assert.equal((await login.POST(loginReq())).status, 503); // fails closed
 }));
 
 test("database URL set, auth secret set: dev token still rejected, stub off", () => withEnv({ NODE_ENV: "development", FFC_LEADS_DATABASE_URL: URL_, FFC_LEADS_AUTH_SECRET: "x".repeat(40) }, async () => {
@@ -31,7 +31,10 @@ test("database URL set, auth secret set: dev token still rejected, stub off", ()
   assert.equal((await login.POST(loginReq())).status, 404);
 }));
 
-test("production without database: dev token rejected, stub off", () => withEnv({ NODE_ENV: "production" }, async () => {
+test("production without database: dev token rejected, stub off, API returns 503 (no in-memory fallback)", () => withEnv({ NODE_ENV: "production" }, async () => {
   assert.equal(await getActor(devReq()), null);
-  assert.equal((await login.POST(loginReq())).status, 404);
+  assert.equal((await login.POST(loginReq())).status, 503);
+  const leads = require("../src/app/api/v1/leads/route");
+  assert.equal((await leads.POST(new Request("http://x/api/v1/leads", { method: "POST", body: "{}" }))).status, 503);
+  assert.equal((await leads.GET(devReq())).status, 503);
 }));

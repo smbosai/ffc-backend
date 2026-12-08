@@ -15,7 +15,15 @@ export function makeAuth(opts: { allowSignUp?: boolean } = {}) {
   return betterAuth({
     database: drizzleAdapter(db(), { provider: "pg", schema }),
     secret,
+    // Explicit origin settings: FFC_LEADS_BASE_URL (this app's public URL) and, comma-separated,
+    // FFC_LEADS_TRUSTED_ORIGINS (e.g. the Capacitor shell origins). Never derive trust from the request.
+    baseURL: process.env.FFC_LEADS_BASE_URL || undefined,
+    trustedOrigins: (process.env.FFC_LEADS_TRUSTED_ORIGINS ?? "").split(",").map((o) => o.trim()).filter(Boolean),
     emailAndPassword: { enabled: true, disableSignUp: !opts.allowSignUp, minPasswordLength: 12 },
+    // PII app: 1-day sessions (default is 7), re-extended at most hourly.
+    session: { expiresIn: 60 * 60 * 24, updateAge: 60 * 60 },
+    // Memory storage is per-instance on serverless; store counters in Postgres so brute force is limited globally.
+    rateLimit: { enabled: true, storage: "database", window: 60, max: 30, customRules: { "/sign-in/email": { window: 60, max: 5 } } },
     plugins: [bearer()],
   });
 }

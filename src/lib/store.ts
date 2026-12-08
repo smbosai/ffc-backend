@@ -5,10 +5,12 @@ import type { IntakeInput } from "./validate";
 import { usingDatabase } from "./mode";
 import { DbStore } from "./store-db";
 
+export interface IntakeMeta { ip: string; userAgent: string }
+
 export interface LeadStore {
   list(f: LeadFilters): Promise<Lead[]>;
   get(id: string): Promise<Lead | null>;
-  create(input: IntakeInput, channel?: Lead["source"]["channel"]): Promise<Lead>;
+  create(input: IntakeInput, channel: Lead["source"]["channel"], meta: IntakeMeta): Promise<Lead>;
   setStatus(id: string, status: LeadStatus, actor: string): Promise<Lead | null>;
   notes(leadId: string): Promise<Note[]>;
   addNote(leadId: string, author: string, body: string): Promise<Note | null>;
@@ -27,7 +29,7 @@ function sample(i: number, p: Partial<Lead> & { name: string }): Lead {
     phone: "(555) 010-01" + String(10 + i), email: "", bestTime: "", language: "en",
     accidentType: "Car accident", state: "FL", city: "Miami", accidentDate: "", where: "", description: "",
     injured: "yes", treatment: "yes", fault: "no", represented: "no",
-    consent: { given: true, text: "I agree to be contacted by FaultFreeClaims and its attorney network… Not a law firm.", at: created, sourceUrl: "https://faultfreeclaims.com/get-started" },
+    consent: { given: true, version: "2026-12-v1", text: "FAKE SAMPLE consent text.", ip: "", userAgent: "", at: created, sourceUrl: "https://faultfreeclaims.com/get-started" },
     source: { url: "https://faultfreeclaims.com/get-started", state: "FL", city: "miami", practice: "car-accident", lang: "en", utm: {}, channel: "website" },
     ...p,
   };
@@ -55,7 +57,7 @@ class MemoryStore implements LeadStore {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
   async get(id: string) { return this.leads.get(id) ?? null; }
-  async create(input: IntakeInput, channel: Lead["source"]["channel"] = "website") {
+  async create(input: IntakeInput, channel: Lead["source"]["channel"], meta: IntakeMeta) {
     const t = now();
     const place = input.source.state || "";
     const lead: Lead = {
@@ -63,7 +65,7 @@ class MemoryStore implements LeadStore {
       name: input.name, phone: input.phone, email: input.email, bestTime: input.bestTime, language: input.source.lang,
       accidentType: input.accidentType, state: place, city: input.source.city, accidentDate: input.date, where: input.where,
       description: input.description, injured: input.injured, treatment: input.treatment, fault: input.fault, represented: input.represented,
-      consent: { given: true, text: input.consentText, at: t, sourceUrl: input.source.url },
+      consent: { given: true, version: input.consentVersion, text: input.consentText, ip: meta.ip, userAgent: meta.userAgent, at: t, sourceUrl: input.source.url },
       source: { url: input.source.url, state: input.source.state, city: input.source.city, practice: input.source.practice, lang: input.source.lang, utm: input.source.utm, channel },
     };
     this.leads.set(lead.id, lead);

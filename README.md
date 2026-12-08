@@ -19,6 +19,9 @@ or whenever `FFC_LEADS_DATABASE_URL` is set (real auth only; tested in `tests/au
 | `FFC_LEADS_DATABASE_URL` | Neon Postgres, pooled (app) |
 | `FFC_LEADS_DATABASE_URL_UNPOOLED` | Neon Postgres, direct (drizzle-kit migrations) |
 | `FFC_LEADS_AUTH_SECRET` | Better Auth signing secret (32+ random bytes) |
+| `FFC_LEADS_BASE_URL` | this app's public URL (required in production; Better Auth trusts only this origin) |
+| `FFC_LEADS_TRUSTED_ORIGINS` | optional, comma-separated extra origins (e.g. the Capacitor shell) |
+| `FFC_DEV_ORIGINS` | dev only, extra origins for the dev server (`.env.development.local`) |
 | `FFC_LEADS_INTAKE_SECRET` | shared secret the website sends as `x-ffc-intake-secret` |
 
 ## API (all JSON, `src/app/api/v1`)
@@ -29,6 +32,16 @@ Staff routes need `Authorization: Bearer <token>`; no token means 401.
 - `PATCH /api/v1/leads/:id` — `{ status?, note? }`
 - Real sign-in: Better Auth at `/api/auth/*` (`POST /api/auth/sign-in/email`; the bearer plugin returns the token in the `set-auth-token` header). Public sign-up is off.
 
+## Staff accounts, tests, dev server
+- Create a staff user (prompts, hidden password; or `STAFF_EMAIL`/`STAFF_NAME`/`STAFF_PASSWORD`):
+  `node --env-file=<workspace .env> node_modules/tsx/dist/cli.mjs scripts/create-staff.cts`
+- Fake dev data: `scripts/seed-fake.cts` (skips if leads exist). Tests: `npm test` (dev-token gating, consent, intake validation).
+- Dev server with the workspace `.env`: `node scripts/dev.mjs -p 3220`. `FFC_SAMPLE_DATA=1` skips the `.env`: in-memory fake data and the dev login (password `dev-password`), no database. Do not `source` the `.env` in bash (the URLs contain `&`); use `node --env-file`.
+- **Production fails closed:** with no `FFC_LEADS_DATABASE_URL` (or a database but no `FFC_LEADS_AUTH_SECRET`) every `/api/v1` route returns 503. The in-memory store and dev token exist only in dev with no database configured.
+
+## Consent
+Intake sends `consentVersion` + `consent: true` + `lang`. The exact EN/ES text lives in `src/lib/consent.ts` (versions are append-only) and is copied into the lead with a server timestamp, IP and user agent. `consentText` in a request body is ignored.
+
 ## Data
 Drizzle schema in `src/db/`, SQL migrations in `drizzle/` (`npx drizzle-kit generate`, `npx drizzle-kit migrate`).
 `src/lib/store.ts` is the repository interface; the in-memory store is swapped for a Drizzle one once a Neon URL exists.
@@ -36,9 +49,9 @@ Drizzle schema in `src/db/`, SQL migrations in `drizzle/` (`npx drizzle-kit gene
 
 ## Mobile plan
 1. **PWA now:** `src/app/manifest.ts`, viewport-fit=cover, safe-area padding, 44px touch targets. Add PNG icons (192/512 and a 180 apple-touch icon) before launch.
-2. **Capacitor shell:** wraps the hosted web app (`server.url` in `capacitor.config`), same `/api/v1` calls and bearer token. Move the token from `localStorage` to Keychain/Keystore secure storage.
+2. **Capacitor shell:** wraps the hosted web app (`server.url` in `capacitor.config`), same `/api/v1` calls and bearer token. **TODO (before the store build):** the bearer token is in `localStorage` (`src/lib/client.ts`); move it to Keychain/Keystore secure storage (Capacitor plugin). Until then a strict CSP (`src/proxy.ts`) is the XSS mitigation.
 3. **Push:** "new lead" notifications via FCM/APNs through a Capacitor plugin; the server stores device tokens per user.
 Hosting is not decided: it must run on Vercel but nothing is deployed.
 
 ## Status
-Milestone 1 scaffold. Not yet done: Drizzle-backed store, staff-account admin script, rate limiting on intake, PNG icons.
+Milestone 1 scaffold. Not yet done: rate limiting on intake, audit of `lead.listed`, PNG icons, lawyer-client and "sent to attorney" model, qualifier fields.

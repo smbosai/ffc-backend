@@ -29,7 +29,10 @@ export const leads = pgTable(
     represented: text("represented").notNull().default(""),
     // consent (TCPA): exact text + time + page
     consentGiven: boolean("consent_given").notNull(),
+    consentVersion: text("consent_version").notNull().default(""),
     consentText: text("consent_text").notNull(),
+    consentIp: text("consent_ip").notNull().default(""),
+    consentUserAgent: text("consent_user_agent").notNull().default(""),
     consentAt: timestamp("consent_at", { withTimezone: true }).notNull(),
     consentSourceUrl: text("consent_source_url").notNull().default(""),
     // source

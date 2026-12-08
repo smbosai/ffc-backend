@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { auditEvents, leads, notes } from "@/db/schema";
 import type { AuditEvent, Lead, LeadFilters, LeadStatus, Note } from "./types";
 import type { IntakeInput } from "./validate";
-import type { LeadStore } from "./store";
+import type { IntakeMeta, LeadStore } from "./store";
 
 type Row = typeof leads.$inferSelect;
 const iso = (d: Date) => d.toISOString();
@@ -15,7 +15,7 @@ function toLead(r: Row): Lead {
     accidentType: r.accidentType, state: r.state, city: r.city, accidentDate: r.accidentDate ?? "", where: r.where,
     description: r.description, injured: r.injured as Lead["injured"], treatment: r.treatment as Lead["treatment"],
     fault: r.fault as Lead["fault"], represented: r.represented as Lead["represented"],
-    consent: { given: r.consentGiven, text: r.consentText, at: iso(r.consentAt), sourceUrl: r.consentSourceUrl },
+    consent: { given: r.consentGiven, version: r.consentVersion, text: r.consentText, ip: r.consentIp, userAgent: r.consentUserAgent, at: iso(r.consentAt), sourceUrl: r.consentSourceUrl },
     source: {
       url: r.sourceUrl, state: r.state, city: r.city, practice: r.sourcePractice, lang: r.language as Lead["language"],
       utm: r.utm as Lead["source"]["utm"], channel: r.sourceChannel as Lead["source"]["channel"],
@@ -39,14 +39,14 @@ export class DbStore implements LeadStore {
     const [r] = await db().select().from(leads).where(eq(leads.id, id));
     return r ? toLead(r) : null;
   }
-  async create(input: IntakeInput, channel: Lead["source"]["channel"] = "website") {
+  async create(input: IntakeInput, channel: Lead["source"]["channel"], meta: IntakeMeta) {
     const t = new Date();
     const [r] = await db().insert(leads).values({
       name: input.name, phone: input.phone, email: input.email, bestTime: input.bestTime, language: input.source.lang,
       accidentType: input.accidentType, state: input.source.state, city: input.source.city,
       accidentDate: input.date || null, where: input.where, description: input.description,
       injured: input.injured, treatment: input.treatment, fault: input.fault, represented: input.represented,
-      consentGiven: true, consentText: input.consentText, consentAt: t, consentSourceUrl: input.source.url,
+      consentGiven: true, consentVersion: input.consentVersion, consentText: input.consentText, consentIp: meta.ip, consentUserAgent: meta.userAgent, consentAt: t, consentSourceUrl: input.source.url,
       sourceUrl: input.source.url, sourceChannel: channel, sourcePractice: input.source.practice, utm: input.source.utm,
     }).returning();
     await this.record({ leadId: r.id, actor: "intake", action: "lead.created", detail: { channel } });

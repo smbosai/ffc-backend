@@ -1,8 +1,9 @@
 import { store } from "@/lib/store";
-import { getActor, json, unauthorized } from "@/lib/session";
+import { getActor, json, unauthorized, unavailable } from "@/lib/session";
 import { parseStatus } from "@/lib/validate";
 
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]">) {
+  const down = unavailable(); if (down) return down;
   const actor = await getActor(req);
   if (!actor) return unauthorized();
   const { id } = await ctx.params;
@@ -14,6 +15,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]">)
 
 // PATCH body: { status?: LeadStatus, note?: string }
 export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/leads/[id]">) {
+  const down = unavailable(); if (down) return down;
   const actor = await getActor(req);
   if (!actor) return unauthorized();
   const { id } = await ctx.params;

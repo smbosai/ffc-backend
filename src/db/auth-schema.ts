@@ -1,7 +1,7 @@
 // Mirrors Better Auth 1.7.30 core schema, read from node_modules/@better-auth/core/dist/db/get-tables.mjs
 // and schema/{user,session,account,verification}.mjs. The bearer plugin adds no tables.
 // Docs: https://www.better-auth.com/docs/concepts/database
-import { boolean, index, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { bigint, boolean, index, integer, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 
 export const user = pgTable("user", {
   id: text("id").primaryKey(),
@@ -48,3 +48,11 @@ export const verification = pgTable("verification", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, (t) => [index("verification_identifier_idx").on(t.identifier)]);
+
+// Better Auth rate-limit storage (rateLimit.storage = "database"): per-instance memory is useless on serverless.
+export const rateLimit = pgTable("rate_limit", {
+  id: text("id").primaryKey(),
+  key: text("key").notNull().unique(),
+  count: integer("count").notNull(),
+  lastRequest: bigint("last_request", { mode: "number" }).notNull(),
+});

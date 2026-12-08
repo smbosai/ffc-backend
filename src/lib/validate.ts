@@ -1,3 +1,4 @@
+import { consentText } from "./consent";
 import { LANGS, STATUSES, type Lang, type LeadStatus } from "./types";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -10,7 +11,7 @@ export interface IntakeInput {
   name: string; phone: string; email: string; bestTime: "" | "morning" | "afternoon" | "evening";
   accidentType: string; date: string; where: string; description: string;
   injured: "yes" | "no" | ""; treatment: "yes" | "notyet" | "no" | ""; fault: "no" | "partly" | "unsure" | ""; represented: "yes" | "no" | "";
-  consent: boolean; consentText: string;
+  consentVersion: string; consentText: string;
   source: { url: string; state: string; city: string; practice: string; lang: Lang; utm: Record<string, string> };
 }
 
@@ -25,6 +26,13 @@ export function parseIntake(data: unknown): Result<IntakeInput> {
   const email = str(d.email, 200);
   if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false, error: "invalid_email" };
   if (d.consent !== true) return { ok: false, error: "consent_required" };
+  const s0 = (d.source && typeof d.source === "object" ? d.source : {}) as Record<string, unknown>;
+  const lang = d.lang ?? s0.lang;
+  if (typeof lang !== "string" || !(LANGS as readonly string[]).includes(lang)) return { ok: false, error: "invalid_lang" };
+  // consentText in the body is ignored on purpose: the stored wording comes from the server's version table.
+  const consentVersion = str(d.consentVersion, 40);
+  const text = consentText(consentVersion, lang as "en" | "es");
+  if (!text) return { ok: false, error: "unknown_consent_version" };
   const s = (d.source && typeof d.source === "object" ? d.source : {}) as Record<string, unknown>;
   const utm: Record<string, string> = {};
   for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "gclid", "fbclid"]) {
@@ -44,11 +52,11 @@ export function parseIntake(data: unknown): Result<IntakeInput> {
       treatment: oneOf(d.treatment, ["", "yes", "notyet", "no"] as const, ""),
       fault: oneOf(d.fault, ["", "no", "partly", "unsure"] as const, ""),
       represented: oneOf(d.represented, ["", "yes", "no"] as const, ""),
-      consent: true,
-      consentText: str(d.consentText, 2000),
+      consentVersion,
+      consentText: text,
       source: {
         url: str(s.url, 500), state: str(s.state, 2).toUpperCase(), city: str(s.city, 80),
-        practice: str(s.practice, 80), lang: oneOf(s.lang, LANGS, "en"), utm,
+        practice: str(s.practice, 80), lang: lang as "en" | "es", utm,
       },
     },
   };

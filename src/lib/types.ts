@@ -22,8 +22,11 @@ export type Fault = "no" | "partly" | "unsure" | "";
 
 export interface Consent {
   given: boolean;
-  text: string; // exact wording shown to the claimant (TCPA)
-  at: string; // ISO timestamp
+  version: string; // id in src/lib/consent.ts
+  text: string; // exact wording of that version, copied at intake (TCPA)
+  ip: string;
+  userAgent: string;
+  at: string; // ISO timestamp (server time)
   sourceUrl: string; // page it was given on
 }
 
