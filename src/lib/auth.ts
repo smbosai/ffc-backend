@@ -19,6 +19,8 @@ export function makeAuth(opts: { allowSignUp?: boolean } = {}) {
     // FFC_LEADS_TRUSTED_ORIGINS (e.g. the Capacitor shell origins). Never derive trust from the request.
     baseURL: process.env.FFC_LEADS_BASE_URL || undefined,
     trustedOrigins: (process.env.FFC_LEADS_TRUSTED_ORIGINS ?? "").split(",").map((o) => o.trim()).filter(Boolean),
+    // App role. input:false = a client can never set it, not even at sign-up; only our scripts/admin routes write it.
+    user: { additionalFields: { role: { type: "string", required: false, defaultValue: "agent", input: false } } },
     emailAndPassword: { enabled: true, disableSignUp: !opts.allowSignUp, minPasswordLength: 12 },
     // PII app: 1-day sessions (default is 7), re-extended at most hourly.
     session: { expiresIn: 60 * 60 * 24, updateAge: 60 * 60 },

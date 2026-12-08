@@ -15,12 +15,15 @@ export default function Attorneys() {
   const [list, setList] = useState<Attorney[] | null>(null);
   const [f, setF] = useState(empty);
   const [open, setOpen] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [err, setErr] = useState("");
 
   const load = useCallback(async () => {
     const { status, data } = await api<{ attorneys: Attorney[] }>("/api/v1/attorneys");
     if (status === 401) { clearToken(); router.replace("/sign-in"); return; }
     setList(data.attorneys ?? []);
+    const me = await api<{ role?: string }>("/api/v1/me");
+    setIsAdmin(me.data.role === "admin");
   }, [router]);
   useEffect(() => {
     if (!getToken()) { router.replace("/sign-in"); return; }
@@ -51,8 +54,8 @@ export default function Attorneys() {
         </div>
       </header>
       <main className="pb-safe flex flex-col gap-3 p-3 pb-8">
-        {!open && <button onClick={() => setOpen(true)} className={btn}>Add attorney client</button>}
-        {open && (
+        {!open && isAdmin && <button onClick={() => setOpen(true)} className={btn}>Add attorney client</button>}
+        {open && isAdmin && (
           <form onSubmit={create} className={`${card} flex flex-col gap-3`}>
             {text("firm", "Firm name")}{text("contactName", "Contact name")}{text("phone", "Phone", "tel")}{text("email", "Email", "email")}
             <fieldset><legend className="text-sm text-slate-500">States covered (required)</legend>
@@ -70,12 +73,13 @@ export default function Attorneys() {
               <button type="button" onClick={() => setOpen(false)} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">Cancel</button></div>
           </form>
         )}
+        {!isAdmin && list !== null && <p className="text-xs text-slate-500">Only admins can add or pause attorney clients.</p>}
         {list === null && <p className="text-sm text-slate-500">Loading…</p>}
         {list?.length === 0 && <p className="text-sm text-slate-500">No attorney clients yet.</p>}
         <ul className="flex flex-col gap-2">{list?.map((a) => (
           <li key={a.id} className={card}>
             <div className="flex items-center justify-between gap-2"><b>{a.firm}</b>
-              <button onClick={() => setActive(a, !a.active)} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">{a.active ? "Active" : "Paused"}</button></div>
+              {isAdmin ? <button onClick={() => setActive(a, !a.active)} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">{a.active ? "Active" : "Paused"}</button> : <span className="text-sm text-slate-500">{a.active ? "Active" : "Paused"}</span>}</div>
             <div className="text-xs text-slate-500">{a.states.join(" ")} · {a.languages.join("/").toUpperCase()} · {a.accidentTypes.length ? a.accidentTypes.join(", ") : "all types"}{a.cities.length ? ` · ${a.cities.join(", ")}` : ""}</div>
             {(a.contactName || a.phone || a.email) && <div className="mt-1 text-sm">{[a.contactName, a.phone, a.email].filter(Boolean).join(" · ")}</div>}
           </li>))}</ul>

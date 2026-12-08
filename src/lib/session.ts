@@ -2,10 +2,12 @@ import { timingSafeEqual } from "node:crypto";
 import { getAuth } from "./auth";
 import { backendProblem, devStubAllowed, realAuthConfigured, usingDatabase } from "./mode";
 
-export interface Actor { id: string }
+export type Role = "admin" | "agent";
+export interface Actor { id: string; role: Role }
 
 // Dev-only stub (sample data only). Never active in production: fails closed there.
-export const DEV_TOKEN = "dev-token";
+export const DEV_TOKEN = "dev-token"; // acts as admin
+export const DEV_AGENT_TOKEN = "dev-agent-token"; // acts as agent (to exercise role checks)
 
 const same = (a: string, b: string) => {
   const x = Buffer.from(a), y = Buffer.from(b);
@@ -23,12 +25,13 @@ export async function getActor(req: Request): Promise<Actor | null> {
     if (!realAuthConfigured()) return null;
     try {
       const s = await getAuth().api.getSession({ headers: req.headers });
-      return s ? { id: s.user.id } : null;
+      return s ? { id: s.user.id, role: (s.user as { role?: string }).role === "admin" ? "admin" : "agent" } : null;
     } catch {
       return null;
     }
   }
-  if (devStubAllowed() && same(token, DEV_TOKEN)) return { id: "dev" };
+  if (devStubAllowed() && same(token, DEV_TOKEN)) return { id: "dev", role: "admin" };
+  if (devStubAllowed() && same(token, DEV_AGENT_TOKEN)) return { id: "dev-agent", role: "agent" };
   return null;
 }
 
@@ -42,6 +45,7 @@ export function isIntake(req: Request): boolean {
 export const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "cache-control": "no-store" } });
 export const unauthorized = () => json({ ok: false, error: "unauthorized" }, 401);
+export const forbidden = () => json({ ok: false, error: "forbidden" }, 403);
 
 /** 503 if the backend is misconfigured (fail closed). Call first in every /api/v1 handler. */
 export const unavailable = () => {

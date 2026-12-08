@@ -17,7 +17,7 @@ const loginReq = () => new Request("http://x/api/v1/auth/login", { method: "POST
 const URL_ = "postgres://u:p@localhost/none";
 
 test("memory store, non-production: dev token and login stub work", () => withEnv({ NODE_ENV: "development" }, async () => {
-  assert.deepEqual(await getActor(devReq()), { id: "dev" });
+  assert.deepEqual(await getActor(devReq()), { id: "dev", role: "admin" });
   assert.equal((await login.POST(loginReq())).status, 200);
 }));
 

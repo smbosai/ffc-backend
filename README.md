@@ -42,6 +42,12 @@ Staff routes need `Authorization: Bearer <token>`; no token means 401.
 - Dev server with the workspace `.env`: `node scripts/dev.mjs -p 3220`. `FFC_SAMPLE_DATA=1` skips the `.env`: in-memory fake data and the dev login (password `dev-password`), no database. Do not `source` the `.env` in bash (the URLs contain `&`); use `node --env-file`.
 - **Production fails closed:** with no `FFC_LEADS_DATABASE_URL` (or a database but no `FFC_LEADS_AUTH_SECRET`) every `/api/v1` route returns 503. The in-memory store and dev token exist only in dev with no database configured.
 
+## Roles
+`admin` (manage attorney clients and staff) and `agent` (work leads, send referrals). Server-enforced; the role lives on the Better Auth user (`role`, default `agent`, never settable by a client). `GET /api/v1/me` returns the caller's role.
+- New staff: `STAFF_ROLE=admin node --env-file=<.env> node_modules/tsx/dist/cli.mjs scripts/create-staff.cts` (default agent).
+- Change a role: `node --env-file=<.env> node_modules/tsx/dist/cli.mjs scripts/set-role.cts <email> <admin|agent>`. The last admin cannot be demoted; every change is audited (`staff.role_changed`: who, whom, from, to). After migration 0004 everyone is an agent, so promote the first admin with this command.
+- Dev stub tokens: `dev-token` acts as admin, `dev-agent-token` as agent (in-memory mode only).
+
 ## Consent
 Intake sends `consentVersion` + `consent: true` + `lang`. The exact EN/ES text lives in `src/lib/consent.ts` (versions are append-only) and is copied into the lead with a server timestamp, IP and user agent. `consentText` in a request body is ignored.
 

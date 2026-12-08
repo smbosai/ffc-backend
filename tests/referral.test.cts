@@ -46,3 +46,17 @@ test("attorney matching, referral snapshot, status move and outcome", async () =
   assert.equal((await call("../src/app/api/v1/referrals/[id]/route", "PATCH", "/", { outcome: "x" }, r.data.referral.id)).status, 422);
   void tx;
 });
+
+test("agents cannot create or change attorney clients; admins can; /me reports the role", async () => {
+  const as = async (token: string, mod: string, method: string, url: string, body?: unknown, id?: string) => {
+    const res = await require(mod)[method](new Request("http://x" + url, { method, headers: { authorization: `Bearer ${token}` }, body: body ? JSON.stringify(body) : undefined }), { params: Promise.resolve({ id }) });
+    return res.status;
+  };
+  const A = "../src/app/api/v1/attorneys/route", AI = "../src/app/api/v1/attorneys/[id]/route";
+  const firm = { firm: "FAKE Role Firm", states: ["FL"], languages: ["en"] };
+  assert.equal(await as("dev-agent-token", A, "POST", "/", firm), 403);
+  assert.equal(await as("dev-agent-token", A, "GET", "/"), 200);
+  assert.equal(await as("dev-agent-token", AI, "PATCH", "/", { active: false }, "x"), 403);
+  assert.equal(await as("dev-token", A, "POST", "/", firm), 201);
+  assert.equal(await as("dev-agent-token", "../src/app/api/v1/me/route", "GET", "/"), 200);
+});
