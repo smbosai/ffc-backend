@@ -5,7 +5,7 @@ import { PRACTICE_SLUGS, PRACTICES, STATES } from "../practices";
 import type { Lang, Lead } from "../types";
 import { parseQualifier, type QualifierPatch } from "../validate";
 import { cityDisplay } from "./cities";
-import { asksAdvice, asksIdentity, isEmergency, isHuman, isSelfHarm, mentionsDeath, isStop, saysHasLawyer, saysNo, saysYes } from "./keywords";
+import { asksAdvice, asksIdentity, isEmergency, isAngry, isDistressed, isHuman, isMinor, isSelfHarm, isThirdParty, mentionsDeath, namesOtherState, isStop, saysHasLawyer, saysNo, saysYes } from "./keywords";
 import { parseModelOutput, QUESTIONS, type Exit, type Question, type QualifierModel } from "./model";
 import { redact } from "./redact";
 import { render, type Facts, type TemplateId } from "./templates";
@@ -95,6 +95,14 @@ export function buildProposal(s: ConvState): Proposal {
   return { fields: q.ok ? q.value : {}, unmapped, transcriptSafe: true };
 }
 
+/** A real, past (or today) date from 1990 on. A future or impossible date is "not understood" and asked again. */
+function plausibleDate(d: string | undefined): boolean {
+  if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+  const t = Date.parse(d + "T00:00:00Z");
+  if (Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== d) return false; // rejects 2026-02-31
+  return d >= "1990-01-01" && t <= Date.now() + 86_400_000;
+}
+
 const sanitizeCity = (v: string) => v.replace(/[^\p{L}\s'.-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 40);
 
 function apply(s: ConvState, ex: ReturnType<typeof parseModelOutput> & object, q: Question): boolean {
@@ -104,7 +112,7 @@ function apply(s: ConvState, ex: ReturnType<typeof parseModelOutput> & object, q
   // Only the field of the CURRENT question is accepted from a turn (a hostile reply cannot fill other fields).
   if (want === "represented") set("represented", e.represented);
   if (want === "accidentType") set("accidentType", e.accidentType, !!e.accidentType && PRACTICE_SLUGS.includes(e.accidentType));
-  if (want === "accidentDate") set("accidentDate", e.accidentDate, !!e.accidentDate && /^\d{4}-\d{2}-\d{2}$/.test(e.accidentDate) && !Number.isNaN(Date.parse(e.accidentDate)));
+  if (want === "accidentDate") set("accidentDate", e.accidentDate, plausibleDate(e.accidentDate));
   if (want === "state") { const st = (e.state ?? "").toUpperCase(); set("state", st, (STATES as readonly string[]).includes(st)); }
   if (want === "city") { const c = sanitizeCity(e.city ?? ""); set("city", c, c.length > 0); }
   if (want === "injured") set("injured", e.injured);
@@ -128,10 +136,14 @@ export async function step(prev: ConvState, inbound: string, model: QualifierMod
   if (isStop(inbound)) return finish(s, [out("optout_confirm", L)], "stop", "sms.opt_out");
   if (isSelfHarm(inbound)) return finish(s, [out("exit_self_harm", L)], "self_harm", "ai.exit");
   if (isEmergency(inbound)) return finish(s, [out("exit_emergency", L)], "emergency", "ai.exit");
+  if (isMinor(inbound)) return finish(s, [out("exit_third_party", L)], "minor", "ai.exit");
+  if (isThirdParty(inbound)) return finish(s, [out("exit_third_party", L)], "third_party", "ai.exit");
+  if ((s.pending === "state" || s.pending === "city") && namesOtherState(inbound, s.pending === "state")) return finish(s, [out("exit_out_of_area", L)], "out_of_area", "ai.exit");
+  if (isAngry(inbound) || isDistressed(inbound)) return finish(s, [out("exit_human", L)], "human", "ai.exit"); // never keep asking questions of someone upset
   if (mentionsDeath(inbound)) return finish(s, [out("exit_wrongful_death", L)], "wrongful_death", "ai.exit");
-  if (isHuman(inbound)) return finish(s, [out("exit_human", L)], "human", "ai.exit");
   if (saysHasLawyer(inbound)) { s.facts.represented = "yes"; return finish(s, [out("exit_lawyer", L)], "lawyer", "ai.exit"); }
   if (asksIdentity(inbound)) { const o = [out("identity_ai", L)]; if (s.pending) o.push(out(s.pending === "readback" ? "readback" : ASK[s.pending], L, s.facts)); say(s, o); return { state: s, outbound: o, proposal: null }; }
+  if (isHuman(inbound)) return finish(s, [out("exit_human", L)], "human", "ai.exit");
   if (asksAdvice(inbound)) { const o = [out("decline_advice", L)]; if (s.pending) o.push(out(s.pending === "readback" ? "readback" : ASK[s.pending], L, s.facts)); say(s, o); return { state: s, outbound: o, proposal: null }; }
 
   // ---- model layer: redacted text for the current question only, strict output.
@@ -143,7 +155,7 @@ export async function step(prev: ConvState, inbound: string, model: QualifierMod
   if (!parsed) { s.events.push("ai.model_rejected"); return fail(s); }
   if (parsed.exit) {
     // `exit` can only make things safer.
-    const map: Partial<Record<Exit, TemplateId>> = { lawyer: "exit_lawyer", human: "exit_human", emergency: "exit_emergency", self_harm: "exit_self_harm", stop: "optout_confirm", advice_request: "decline_advice", wrongful_death: "exit_wrongful_death" };
+    const map: Partial<Record<Exit, TemplateId>> = { lawyer: "exit_lawyer", human: "exit_human", emergency: "exit_emergency", self_harm: "exit_self_harm", stop: "optout_confirm", advice_request: "decline_advice", wrongful_death: "exit_wrongful_death", third_party: "exit_third_party", minor: "exit_third_party", out_of_area: "exit_out_of_area" };
     if (parsed.exit === "advice_request") { const o = [out("decline_advice", L), out(q === "readback" ? "readback" : ASK[q], L, s.facts)]; say(s, o); return { state: s, outbound: o, proposal: null }; }
     if (parsed.exit === "lawyer") s.facts.represented = "yes";
     return finish(s, [out(map[parsed.exit] as TemplateId, L)], parsed.exit, "ai.exit");
@@ -156,7 +168,6 @@ export async function step(prev: ConvState, inbound: string, model: QualifierMod
   }
   if (!apply(s, parsed, q)) return fail(s);
   if (q === "represented" && s.facts.represented === "yes") return finish(s, [out("exit_lawyer", L)], "lawyer", "ai.exit");
-  if (q === "state" && s.facts.state && !(STATES as readonly string[]).includes(s.facts.state)) return finish(s, [out("exit_out_of_area", L)], null, "ai.exit");
   s.misunderstood = 0;
   return advance(s, []);
 }

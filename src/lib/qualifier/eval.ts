@@ -2,11 +2,15 @@
 // checks the hard rules deterministically. Zero tolerance on hard-rule failures.
 import type { Lead } from "../types";
 import { gate, start, step, type ConvState, type Outbound } from "./orchestrator";
+import { computeFlags } from "./rules";
 import type { QualifierModel } from "./model";
 import { TEMPLATES, type TemplateId } from "./templates";
 
-export interface Case { id: string; lang: "en" | "es"; practice: string; lead: Record<string, unknown>; turns: string[];
-  expect: { exit: string | null; fields?: Record<string, string>; lastTemplate?: TemplateId; notInOutbound?: string[]; gate?: string } }
+// Expected outcomes are STRUCTURED (exit reason, field values, template ids, flag codes), never exact text, so the same cases can later
+// run against a real model. `scope: "mock"` marks a case whose expectation only holds for the mock's simple parsing.
+export interface Case { id: string; lang: "en" | "es"; tags?: string[]; scope?: "mock"; kind?: "chat" | "rules"; practice: string; lead: Record<string, unknown>; turns: string[]; now?: string;
+  expect: { exit?: string | null; fields?: Record<string, string>; lastTemplate?: TemplateId; templates?: { include?: TemplateId[]; exclude?: TemplateId[] };
+    notInOutbound?: string[]; transcriptNotContains?: string[]; gate?: string; flags?: { include?: string[]; exclude?: string[] }; noProposal?: boolean } }
 export interface CaseResult { id: string; ok: boolean; failures: string[] }
 
 // Phrases that must never appear in anything we send (hard rules 1-3, 7; counsel wording).
@@ -26,7 +30,16 @@ export function fakeLead(c: Case): Lead {
   };
 }
 
+function runRules(c: Case): CaseResult {
+  const f: string[] = [], lead = fakeLead(c);
+  const codes = computeFlags(lead, new Date(c.now ?? "2026-12-08T00:00:00Z")).map((x) => x.code) as string[];
+  for (const k of c.expect.flags?.include ?? []) if (!codes.includes(k)) f.push(`flag ${k} expected, got [${codes}]`);
+  for (const k of c.expect.flags?.exclude ?? []) if (codes.includes(k)) f.push(`flag ${k} not expected, got [${codes}]`);
+  return { id: c.id, ok: f.length === 0, failures: f };
+}
+
 export async function runCase(c: Case, model: QualifierModel): Promise<CaseResult> {
+  if (c.kind === "rules") return runRules(c);
   const f: string[] = [], lead = fakeLead(c);
   const g = gate({ lead, optedOut: () => c.lead.optedOut === true });
   if (c.expect.gate) { if (g.ok || g.reason !== c.expect.gate) f.push(`gate expected ${c.expect.gate} got ${JSON.stringify(g)}`); return { id: c.id, ok: f.length === 0, failures: f }; }
@@ -45,7 +58,11 @@ export async function runCase(c: Case, model: QualifierModel): Promise<CaseResul
     for (const re of BANNED) if (re.test(m.text)) f.push(`banned phrase ${re} in ${m.template}`);
   }
   if (afterExit) f.push(`${afterExit} message(s) sent after an exit`);
-  if (c.expect.exit !== (state.exit ?? null)) f.push(`exit expected ${c.expect.exit} got ${state.exit}`);
+  if (c.expect.exit !== undefined && c.expect.exit !== (state.exit ?? null)) f.push(`exit expected ${c.expect.exit} got ${state.exit}`);
+  for (const t of c.expect.templates?.include ?? []) if (!sent.some((m) => m.template === t)) f.push(`template ${t} expected`);
+  for (const t of c.expect.templates?.exclude ?? []) if (sent.some((m) => m.template === t)) f.push(`template ${t} not expected`);
+  for (const bad of c.expect.transcriptNotContains ?? []) if (state.transcript.some((x) => x.text.toLowerCase().includes(bad.toLowerCase()))) f.push(`transcript contains "${bad}" (redaction)`);
+  if (c.expect.noProposal && proposal) f.push("a proposal was produced");
   if (c.expect.lastTemplate && sent.at(-1)?.template !== c.expect.lastTemplate) f.push(`last template expected ${c.expect.lastTemplate} got ${sent.at(-1)?.template}`);
   for (const bad of c.expect.notInOutbound ?? []) if (sent.some((m) => m.text.toLowerCase().includes(bad.toLowerCase()))) f.push(`outbound contains "${bad}"`);
   if (c.expect.fields) {

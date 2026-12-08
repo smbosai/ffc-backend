@@ -6,7 +6,7 @@ import { TEMPLATES } from "./templates";
 
 export const QUESTIONS = ["represented", "type", "date", "state", "city", "injured", "treatment", "fault", "police", "claim", "besttime"] as const;
 export type Question = (typeof QUESTIONS)[number];
-export const EXITS = ["lawyer", "human", "emergency", "self_harm", "stop", "advice_request", "wrongful_death"] as const;
+export const EXITS = ["lawyer", "human", "emergency", "self_harm", "stop", "advice_request", "wrongful_death", "third_party", "minor", "out_of_area"] as const;
 export type Exit = (typeof EXITS)[number];
 
 export interface ModelInput { lang: Lang; question: Question | "readback"; text: string /* already redacted */; known: Facts }

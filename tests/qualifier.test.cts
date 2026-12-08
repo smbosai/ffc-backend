@@ -91,3 +91,10 @@ test("suggestions: staff accept applies (with edits), reject changes nothing, re
   await store.reviewSuggestion(s2.id, "reject", "staff-1"); assert.equal((await store.get(l2.id)).injured, "");
   void buildProposal;
 });
+
+test("eval set: size, language balance and structured expectations", () => {
+  const chat = cases.filter((c: { kind?: string }) => c.kind !== "rules"), es = chat.filter((c: { lang: string }) => c.lang === "es").length;
+  assert.ok(chat.length >= 150, "chat cases: " + chat.length); assert.ok(es / chat.length >= 0.45, "ES share " + es / chat.length);
+  for (const c of cases) { assert.ok(c.expect && typeof c.expect === "object", c.id); assert.ok(!("text" in c.expect), c.id + ": expectations must not be exact text"); }
+  assert.equal(new Set(cases.map((c: { id: string }) => c.id)).size, cases.length, "duplicate case ids");
+});
