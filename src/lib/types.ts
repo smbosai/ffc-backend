@@ -77,7 +77,7 @@ export interface Note {
   createdAt: string;
 }
 
-export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added" | "staff.role_changed" | "attorney.created" | "attorney.updated" | "referral.created" | "referral.outcome";
+export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added" | "staff.created" | "staff.role_changed" | "staff.deactivated" | "staff.reactivated" | "attorney.created" | "attorney.updated" | "referral.created" | "referral.outcome";
 
 export interface AuditEvent {
   id: string;

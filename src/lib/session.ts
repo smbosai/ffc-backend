@@ -25,7 +25,8 @@ export async function getActor(req: Request): Promise<Actor | null> {
     if (!realAuthConfigured()) return null;
     try {
       const s = await getAuth().api.getSession({ headers: req.headers });
-      return s ? { id: s.user.id, role: (s.user as { role?: string }).role === "admin" ? "admin" : "agent" } : null;
+      const u = s?.user as { id: string; role?: string; active?: boolean } | undefined;
+      return u && u.active !== false ? { id: u.id, role: u.role === "admin" ? "admin" : "agent" } : null;
     } catch {
       return null;
     }

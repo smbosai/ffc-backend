@@ -13,12 +13,14 @@ export default function Inbox() {
   const router = useRouter();
   const [leads, setLeads] = useState<Lead[] | null>(null);
   const [f, setF] = useState({ status: "", state: "", practice: "", language: "" });
+  const [isAdmin, setIsAdmin] = useState(false);
 
   const load = useCallback(async () => {
     const q = new URLSearchParams(Object.entries(f).filter(([, v]) => v));
     const { status, data } = await api<{ leads: Lead[] }>(`/api/v1/leads?${q}`);
     if (status === 401) { clearToken(); router.replace("/sign-in"); return; }
     setLeads(data.leads ?? []);
+    setIsAdmin((await api<{ role?: string }>("/api/v1/me")).data.role === "admin");
   }, [f, router]);
 
   useEffect(() => {
@@ -34,6 +36,7 @@ export default function Inbox() {
         <div className="flex min-h-14 items-center justify-between px-4">
           <h1 className="text-lg font-bold">Lead inbox</h1>
           <div className="flex items-center"><Link href="/attorneys" className="flex min-h-11 items-center px-2 text-sm underline">Attorneys</Link>
+            {isAdmin && <Link href="/staff" className="flex min-h-11 items-center px-2 text-sm underline">Staff</Link>}
             <button onClick={() => { clearToken(); router.replace("/sign-in"); }} className="min-h-11 px-2 text-sm underline">Sign out</button></div>
         </div>
       </header>

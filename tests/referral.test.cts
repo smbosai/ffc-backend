@@ -79,3 +79,14 @@ test("referral refused (409) when the lead already has a lawyer, or the firm is 
   assert.equal((await call(R, "GET", "/", undefined, "sample-3")).data.referrals.length, 0); // nothing was recorded
   assert.equal((await call(R, "POST", "/", { attorneyId: live.data.attorney.id }, "sample-3")).status, 201);
 });
+
+test("staff management is admin only, and needs the database", async () => {
+  const call2 = async (token: string, mod: string, method: string, body?: unknown) =>
+    (await require(mod)[method](new Request("http://x/", { method, headers: { authorization: `Bearer ${token}` }, body: body ? JSON.stringify(body) : undefined }), { params: Promise.resolve({ id: "x" }) })).status;
+  const S = "../src/app/api/v1/staff/route", SI = "../src/app/api/v1/staff/[id]/route";
+  assert.equal(await call2("dev-agent-token", S, "GET"), 403);
+  assert.equal(await call2("dev-agent-token", S, "POST", { email: "a@b.test", name: "A" }), 403);
+  assert.equal(await call2("dev-agent-token", SI, "PATCH", { role: "admin" }), 403);
+  assert.equal(await call2("nope", S, "GET"), 401);
+  assert.equal(await call2("dev-token", S, "GET"), 501); // admin, but no database in in-memory mode
+});

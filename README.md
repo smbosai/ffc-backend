@@ -19,7 +19,7 @@ or whenever `FFC_LEADS_DATABASE_URL` is set (real auth only; tested in `tests/au
 | `FFC_LEADS_DATABASE_URL` | Neon Postgres, pooled (app) |
 | `FFC_LEADS_DATABASE_URL_UNPOOLED` | Neon Postgres, direct (drizzle-kit migrations) |
 | `FFC_LEADS_AUTH_SECRET` | Better Auth signing secret (32+ random bytes) |
-| `FFC_LEADS_BASE_URL` | this app's public URL (required in production; Better Auth trusts only this origin) |
+| `FFC_LEADS_AUTH_URL` | this app's public URL (required in production; dev default http://localhost:3220; `BETTER_AUTH_URL` is a fallback) |
 | `FFC_LEADS_TRUSTED_ORIGINS` | optional, comma-separated extra origins (e.g. the Capacitor shell) |
 | `FFC_DEV_ORIGINS` | dev only, extra origins for the dev server (`.env.development.local`) |
 | `FFC_LEADS_INTAKE_SECRET` | shared secret the website sends as `x-ffc-intake-secret` |
@@ -47,6 +47,9 @@ Staff routes need `Authorization: Bearer <token>`; no token means 401.
 - New staff: `STAFF_ROLE=admin node --env-file=<.env> node_modules/tsx/dist/cli.mjs scripts/create-staff.cts` (default agent).
 - Change a role: `node --env-file=<.env> node_modules/tsx/dist/cli.mjs scripts/set-role.cts <email> <admin|agent>`. The last admin cannot be demoted; every change is audited (`staff.role_changed`: who, whom, from, to). After migration 0004 everyone is an agent, so promote the first admin with this command.
 - Dev stub tokens: `dev-token` acts as admin, `dev-agent-token` as agent (in-memory mode only).
+
+## Staff management (admin only, needs the database)
+`GET/POST /api/v1/staff`, `PATCH /api/v1/staff/:id` `{role?, active?}`, and a **Staff** screen. A new user gets a random one-time password shown once in the response (never logged or stored); deactivating revokes all sessions and keeps the row for audit; the last active admin cannot be demoted or deactivated; you cannot deactivate yourself. Audit: `staff.created / role_changed / deactivated / reactivated` (ids and roles only). TODO: a change-password screen for new users. See `DEPLOY.md` for deployment.
 
 ## Consent
 Intake sends `consentVersion` + `consent: true` + `lang`. The exact EN/ES text lives in `src/lib/consent.ts` (versions are append-only) and is copied into the lead with a server timestamp, IP and user agent. `consentText` in a request body is ignored.

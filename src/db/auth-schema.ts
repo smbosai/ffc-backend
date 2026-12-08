@@ -9,6 +9,7 @@ export const user = pgTable("user", {
   email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text("image"),
+  active: boolean("active").notNull().default(true), // false = deactivated: cannot sign in, kept for audit
   role: text("role").notNull().default("agent"), // app role: "admin" | "agent" (additionalField, not settable by clients)
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),

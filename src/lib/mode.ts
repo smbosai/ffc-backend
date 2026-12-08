@@ -8,6 +8,16 @@ export const realAuthConfigured = () => usingDatabase() && Boolean(process.env.F
 
 /** Why the backend must refuse to serve, or null. Production never falls back to fake in-memory data. */
 export function backendProblem(): string | null {
-  if (usingDatabase()) return process.env.FFC_LEADS_AUTH_SECRET ? null : "auth_secret_missing";
+  if (usingDatabase()) {
+    if (!process.env.FFC_LEADS_AUTH_SECRET) return "auth_secret_missing";
+    return authBaseUrl() ? null : "auth_url_missing";
+  }
   return process.env.NODE_ENV === "production" ? "database_not_configured" : null;
 }
+
+/**
+ * Public URL of this app, used by Better Auth (cookies, redirects, origin checks).
+ * FFC_LEADS_AUTH_URL, else BETTER_AUTH_URL. Dev default is localhost; production has no default (see backendProblem).
+ */
+export const authBaseUrl = () =>
+  process.env.FFC_LEADS_AUTH_URL || process.env.BETTER_AUTH_URL || (process.env.NODE_ENV === "production" ? "" : "http://localhost:3220");
