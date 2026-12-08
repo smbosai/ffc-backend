@@ -1,65 +1,75 @@
-import Image from "next/image";
+"use client";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { api, clearToken, getToken } from "@/lib/client";
+import { STATUSES, STATUS_LABEL, type Lead } from "@/lib/types";
+import { StatusBadge } from "@/components/StatusBadge";
 
-export default function Home() {
+const sel = "min-h-11 rounded-lg border border-slate-300 bg-white px-2 text-sm";
+
+export default function Inbox() {
+  const router = useRouter();
+  const [leads, setLeads] = useState<Lead[] | null>(null);
+  const [f, setF] = useState({ status: "", state: "", accidentType: "", language: "" });
+
+  const load = useCallback(async () => {
+    const q = new URLSearchParams(Object.entries(f).filter(([, v]) => v));
+    const { status, data } = await api<{ leads: Lead[] }>(`/api/v1/leads?${q}`);
+    if (status === 401) { clearToken(); router.replace("/sign-in"); return; }
+    setLeads(data.leads ?? []);
+  }, [f, router]);
+
+  useEffect(() => {
+    if (!getToken()) { router.replace("/sign-in"); return; }
+    void load(); // eslint-disable-line react-hooks/set-state-in-effect -- fetch on mount; state is set after the await
+  }, [load, router]);
+
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLSelectElement>) => setF((s) => ({ ...s, [k]: e.target.value }));
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <div className="flex flex-1 flex-col">
+      <header className="pt-safe sticky top-0 z-10 bg-[#0f3d5e] text-white">
+        <div className="flex min-h-14 items-center justify-between px-4">
+          <h1 className="text-lg font-bold">Lead inbox</h1>
+          <button onClick={() => { clearToken(); router.replace("/sign-in"); }} className="min-h-11 px-2 text-sm underline">Sign out</button>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+      </header>
+      <div className="grid grid-cols-2 gap-2 p-3">
+        <select aria-label="Status" value={f.status} onChange={set("status")} className={sel}>
+          <option value="">All statuses</option>
+          {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+        </select>
+        <select aria-label="State" value={f.state} onChange={set("state")} className={sel}>
+          <option value="">All states</option>
+          {["FL", "GA", "NC", "SC", "TX", "AL", "TN", "VA"].map((s) => <option key={s}>{s}</option>)}
+        </select>
+        <select aria-label="Accident type" value={f.accidentType} onChange={set("accidentType")} className={sel}>
+          <option value="">All types</option>
+          {["Car accident", "Truck accident", "Motorcycle accident", "Slip and fall"].map((s) => <option key={s}>{s}</option>)}
+        </select>
+        <select aria-label="Language" value={f.language} onChange={set("language")} className={sel}>
+          <option value="">Any language</option>
+          <option value="en">English</option>
+          <option value="es">Español</option>
+        </select>
+      </div>
+      <ul className="flex flex-col gap-2 px-3 pb-safe pb-6">
+        {leads === null && <li className="p-4 text-sm text-slate-500">Loading…</li>}
+        {leads?.length === 0 && <li className="p-4 text-sm text-slate-500">No leads match.</li>}
+        {leads?.map((l) => (
+          <li key={l.id}>
+            <Link href={`/leads/${l.id}`} className="flex min-h-16 flex-col gap-1 rounded-xl bg-white p-3 shadow-sm active:bg-slate-100">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold">{l.name}</span>
+                <StatusBadge status={l.status} />
+              </div>
+              <span className="text-sm text-slate-600">{l.accidentType} · {l.city || "—"}, {l.state || "—"} · {l.language.toUpperCase()}</span>
+              <span className="text-xs text-slate-500">{new Date(l.createdAt).toLocaleString()}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

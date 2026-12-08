@@ -1,36 +1,43 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# FaultFreeClaims Leads App
 
-## Getting Started
+Staff lead inbox. Holds claimant PII: never log lead bodies, never commit `.env`.
+Brief: `memory/coderc/leads-app-brief.md`. Built by ffc-coderc; ffc-main merges and publishes.
 
-First, run the development server:
-
+## Run
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm ci
+npx next dev -H 0.0.0.0 -p 3220     # http://localhost:3220
+npm run build && npm run lint
 ```
+With no env vars the app runs on **fake in-memory sample data** with a dev-only login
+(password `dev-password`, token `dev-token`). That stub is disabled when `NODE_ENV=production`
+or when `FFC_LEADS_DATABASE_URL` is set.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Env var names (values live only in `~/Projects/fault-free-claims/.env`)
+| Name | Purpose |
+|---|---|
+| `FFC_LEADS_DATABASE_URL` | Neon Postgres connection string |
+| `FFC_LEADS_AUTH_SECRET` | Better Auth signing secret (32+ random bytes) |
+| `FFC_LEADS_INTAKE_SECRET` | shared secret the website sends as `x-ffc-intake-secret` |
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## API (all JSON, `src/app/api/v1`)
+Staff routes need `Authorization: Bearer <token>`; no token means 401.
+- `GET /api/v1/leads?status=&state=&accidentType=&language=`
+- `POST /api/v1/leads` — website intake (`x-ffc-intake-secret` header) or a signed-in staff member. Accepts the website's `/api/lead` payload; requires `consent: true`.
+- `GET /api/v1/leads/:id` — lead + notes + activity (records a `lead.viewed` audit event)
+- `PATCH /api/v1/leads/:id` — `{ status?, note? }`
+- Real sign-in: Better Auth at `/api/auth/*` (`POST /api/auth/sign-in/email`; the bearer plugin returns the token in the `set-auth-token` header). Public sign-up is off.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Data
+Drizzle schema in `src/db/`, SQL migrations in `drizzle/` (`npx drizzle-kit generate`, `npx drizzle-kit migrate`).
+`src/lib/store.ts` is the repository interface; the in-memory store is swapped for a Drizzle one once a Neon URL exists.
+`src/db/auth-schema.ts` was hand-written from Better Auth's documented tables: compare it with the Better Auth generator before the first migration runs.
 
-## Learn More
+## Mobile plan
+1. **PWA now:** `src/app/manifest.ts`, viewport-fit=cover, safe-area padding, 44px touch targets. Add PNG icons (192/512 and a 180 apple-touch icon) before launch.
+2. **Capacitor shell:** wraps the hosted web app (`server.url` in `capacitor.config`), same `/api/v1` calls and bearer token. Move the token from `localStorage` to Keychain/Keystore secure storage.
+3. **Push:** "new lead" notifications via FCM/APNs through a Capacitor plugin; the server stores device tokens per user.
+Hosting is not decided: it must run on Vercel but nothing is deployed.
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Status
+Milestone 1 scaffold. Not yet done: Drizzle-backed store, staff-account admin script, rate limiting on intake, PNG icons.
