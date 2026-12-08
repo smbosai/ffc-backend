@@ -8,17 +8,28 @@
     "start": "next start",
     "lint": "eslint",
     "test": "tsx --test tests/*.test.cts",
-    "dev:env": "node scripts/dev.mjs"
+    "dev:env": "node scripts/dev.mjs",
+    "cap:sync": "cap sync",
+    "cap:add:ios": "cap add ios",
+    "cap:add:android": "cap add android",
+    "cap:assets": "capacitor-assets generate --iosProject mobile/ios --androidProject mobile/android"
   },
   "dependencies": {
+    "@capacitor/core": "9.1.1",
+    "@capacitor/splash-screen": "9.0.2",
     "@neondatabase/serverless": "1.2.2",
     "better-auth": "1.7.30",
+    "capacitor-secure-storage-plugin": "0.15.0",
     "drizzle-orm": "0.45.4",
     "next": "16.5.1",
     "react": "19.2.4",
     "react-dom": "19.2.4"
   },
   "devDependencies": {
+    "@capacitor/android": "9.1.1",
+    "@capacitor/assets": "4.0.0",
+    "@capacitor/cli": "9.1.1",
+    "@capacitor/ios": "9.1.1",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",

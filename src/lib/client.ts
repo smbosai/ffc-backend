@@ -1,10 +1,8 @@
 "use client";
-// Thin API client. Same calls a native app makes. The token is kept in localStorage for
-// now (TODO: secure storage before the store build); in the Capacitor shell move it to secure storage (Keychain/Keystore).
-const KEY = "ffc-token";
-export const getToken = () => (typeof window === "undefined" ? null : localStorage.getItem(KEY));
-export const setToken = (t: string) => localStorage.setItem(KEY, t);
-export const clearToken = () => localStorage.removeItem(KEY);
+// Thin API client. Same calls a native app makes. The bearer token lives in ./token-store (Keychain/Keystore in the
+// Capacitor shell, localStorage in a normal browser).
+import { clearToken, getToken, setToken } from "./token-store";
+export { clearToken, getToken, setToken };
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<{ status: number; data: T }> {
   const res = await fetch(path, {

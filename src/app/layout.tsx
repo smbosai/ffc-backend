@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { connection } from "next/server";
 import "./globals.css";
+import TokenBoot from "@/components/TokenBoot";
 
 export const metadata: Metadata = {
   title: "FFC Leads",
@@ -17,7 +18,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   await connection();
   return (
     <html lang="en" className="h-full antialiased">
-      <body className="min-h-full flex flex-col bg-slate-50 text-slate-900">{children}</body>
+      <body className="min-h-full flex flex-col bg-slate-50 text-slate-900"><TokenBoot>{children}</TokenBoot></body>
     </html>
   );
 }
