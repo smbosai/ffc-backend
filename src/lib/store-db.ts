@@ -52,14 +52,24 @@ export class DbStore implements LeadStore {
   }
   async create(input: IntakeInput, channel: Lead["source"]["channel"], meta: IntakeMeta) {
     const t = new Date();
+    const key = meta.key || null;
+    if (key) {
+      const [dup] = await db().select().from(leads).where(eq(leads.intakeKey, key));
+      if (dup) return { ...toLead(dup), duplicate: true };
+    }
     const [r] = await db().insert(leads).values({
+      intakeKey: key,
       name: input.name, phone: input.phone, email: input.email, bestTime: input.bestTime, language: input.source.lang,
       accidentType: input.accidentType, state: input.source.state, city: input.source.city,
       accidentDate: input.date || null, where: input.where, description: input.description,
       injured: input.injured, treatment: input.treatment, fault: input.fault, represented: input.represented, policeReport: input.policeReport,
       consentGiven: true, consentVersion: input.consentVersion, consentText: input.consentText, consentIp: meta.ip, consentUserAgent: meta.userAgent, consentAt: t, consentSourceUrl: input.source.url,
       sourceUrl: input.source.url, sourceChannel: channel, sourcePractice: input.source.practice, utm: input.source.utm,
-    }).returning();
+    }).onConflictDoNothing({ target: leads.intakeKey }).returning();
+    if (!r) { // lost a race with a concurrent retry of the same submission: return the lead that won
+      const [won] = await db().select().from(leads).where(eq(leads.intakeKey, key as string));
+      return { ...toLead(won), duplicate: true };
+    }
     await this.record({ leadId: r.id, actor: "intake", action: "lead.created", detail: { channel } });
     return toLead(r);
   }

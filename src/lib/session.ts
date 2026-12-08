@@ -61,6 +61,12 @@ export const unavailable = () => {
 };
 
 /** Best-effort client address and agent for the consent record (Vercel sets x-forwarded-for). */
+/** Idempotency-Key header (website retries): 8-100 chars of [A-Za-z0-9-], else ignored. */
+export const idempotencyKey = (req: Request): string | undefined => {
+  const k = req.headers.get("idempotency-key") ?? "";
+  return /^[A-Za-z0-9-]{8,100}$/.test(k) ? k : undefined;
+};
+
 export const clientMeta = (req: Request, trustForwarded = false) => {
   const h = req.headers;
   // Intake is server-to-server: the website forwards the claimant's address and agent in

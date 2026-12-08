@@ -1,5 +1,5 @@
 import { store } from "@/lib/store";
-import { clientMeta, getActor, isIntake, json, unauthorized, unavailable } from "@/lib/session";
+import { clientMeta, getActor, idempotencyKey, isIntake, json, unauthorized, unavailable } from "@/lib/session";
 import { parseIntake, parseStatus } from "@/lib/validate";
 import { LANGS, type Lang } from "@/lib/types";
 
@@ -40,6 +40,7 @@ export async function POST(req: Request) {
   const r = parseIntake(body);
   if (!r.ok) return json({ ok: false, error: r.error }, 422);
   // Save first, alert second: persist before anything else (notifications, forwarding) can fail.
-  const lead = await store.create(r.value, actor ? "manual" : "website", clientMeta(req, !actor && isIntake(req)));
-  return json({ ok: true, id: lead.id }, 201);
+  const lead = await store.create(r.value, actor ? "manual" : "website", { ...clientMeta(req, !actor && isIntake(req)), key: idempotencyKey(req) });
+  // A retried submission (same Idempotency-Key) returns the lead already saved: 200, not a second row.
+  return lead.duplicate ? json({ ok: true, id: lead.id, duplicate: true }, 200) : json({ ok: true, id: lead.id }, 201);
 }

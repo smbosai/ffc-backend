@@ -42,6 +42,7 @@ export const leads = pgTable(
     sourceUrl: text("source_url").notNull().default(""),
     sourceChannel: text("source_channel").notNull().default("website"),
     sourcePractice: text("source_practice").notNull().default(""),
+    intakeKey: text("intake_key").unique(), // Idempotency-Key from the website: a retried submission returns the same lead
     utm: jsonb("utm").$type<Record<string, string>>().notNull().default({}),
   },
   (t) => [index("leads_status_idx").on(t.status), index("leads_state_idx").on(t.state), index("leads_created_idx").on(t.createdAt)],

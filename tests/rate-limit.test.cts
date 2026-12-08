@@ -45,3 +45,19 @@ test("sign-in is limited per email (hashed), independent of IP; other emails una
   assert.equal(await attempt("other@example.test", "203.0.113.1"), null);
   assert.equal(await signInGuard(new Request("http://x/api/auth/get-session")), null); // only sign-in is counted
 });
+
+test("a retried submission with the same Idempotency-Key returns the saved lead (200), not a second row", async () => {
+  const route = require("../src/app/api/v1/leads/route");
+  const { store } = require("../src/lib/store");
+  const body = JSON.stringify({ name: "FAKE Idem", phone: "5550100001", consent: true, consentVersion: "2026-12-v1", lang: "en" });
+  const send = (key: string | null, ip: string) => route.POST(new Request("http://x/api/v1/leads", { method: "POST", body, headers: { "x-ffc-intake-secret": process.env.FFC_LEADS_INTAKE_SECRET!, "x-ffc-client-ip": ip, ...(key ? { "idempotency-key": key } : {}) } }));
+  const before = (await store.list({})).length;
+  const a = await send("submission-key-0001", "198.51.100.50");
+  const b = await send("submission-key-0001", "198.51.100.50"); // the retry
+  assert.equal(a.status, 201); assert.equal(b.status, 200);
+  const [ja, jb] = [await a.json(), await b.json()];
+  assert.equal(jb.id, ja.id); assert.equal(jb.duplicate, true);
+  assert.equal((await store.list({})).length, before + 1);
+  assert.equal((await send("submission-key-0002", "198.51.100.51")).status, 201); // a different submission is a new lead
+  assert.equal((await send("bad key!", "198.51.100.52")).status, 201); // invalid key is ignored, not an error
+});

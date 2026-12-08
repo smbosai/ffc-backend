@@ -7,12 +7,12 @@ import { DbStore } from "./store-db";
 import { practiceSlug } from "./practices";
 import { matchAttorneys, snapshotOf } from "./referrals";
 
-export interface IntakeMeta { ip: string; userAgent: string }
+export interface IntakeMeta { ip: string; userAgent: string; key?: string }
 
 export interface LeadStore {
   list(f: LeadFilters): Promise<Lead[]>;
   get(id: string): Promise<Lead | null>;
-  create(input: IntakeInput, channel: Lead["source"]["channel"], meta: IntakeMeta): Promise<Lead>;
+  create(input: IntakeInput, channel: Lead["source"]["channel"], meta: IntakeMeta): Promise<Lead & { duplicate?: boolean }>;
   setStatus(id: string, status: LeadStatus, actor: string): Promise<Lead | null>;
   notes(leadId: string): Promise<Note[]>;
   addNote(leadId: string, author: string, body: string): Promise<Note | null>;
@@ -64,6 +64,7 @@ const seed: Lead[] = [
 
 class MemoryStore implements LeadStore {
   private leads = new Map<string, Lead>(seed.map((l) => [l.id, l]));
+  private keys = new Map<string, string>(); // Idempotency-Key -> lead id
   private _notes: Note[] = [];
   private _audit: AuditEvent[] = [];
 
@@ -75,6 +76,8 @@ class MemoryStore implements LeadStore {
   }
   async get(id: string) { return this.leads.get(id) ?? null; }
   async create(input: IntakeInput, channel: Lead["source"]["channel"], meta: IntakeMeta) {
+    const dupId = meta.key ? this.keys.get(meta.key) : undefined;
+    if (dupId) return { ...(this.leads.get(dupId) as Lead), duplicate: true };
     const t = now();
     const place = input.source.state || "";
     const lead: Lead = {
@@ -87,6 +90,7 @@ class MemoryStore implements LeadStore {
       source: { url: input.source.url, state: input.source.state, city: input.source.city, practice: input.source.practice, lang: input.source.lang, utm: input.source.utm, channel },
     };
     this.leads.set(lead.id, lead);
+    if (meta.key) this.keys.set(meta.key, lead.id);
     await this.record({ leadId: lead.id, actor: "intake", action: "lead.created", detail: { channel } });
     return lead;
   }
