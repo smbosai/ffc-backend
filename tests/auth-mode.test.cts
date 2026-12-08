@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
 // Proves: the dev token and the dev login stub work only while the in-memory store is active.
 // Run: npm test
 const { test } = require("node:test");
