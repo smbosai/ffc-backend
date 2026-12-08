@@ -60,3 +60,22 @@ test("agents cannot create or change attorney clients; admins can; /me reports t
   assert.equal(await as("dev-token", A, "POST", "/", firm), 201);
   assert.equal(await as("dev-agent-token", "../src/app/api/v1/me/route", "GET", "/"), 200);
 });
+
+test("referral refused (409) when the lead already has a lawyer, or the firm is paused or does not cover the lead", async () => {
+  const A = "../src/app/api/v1/attorneys/route", AI = "../src/app/api/v1/attorneys/[id]/route", R = "../src/app/api/v1/leads/[id]/referrals/route";
+  const live = await call(A, "POST", "/api/v1/attorneys", { firm: "FAKE Live FL", states: ["FL"], languages: ["en"] });
+  const paused = await call(A, "POST", "/api/v1/attorneys", { firm: "FAKE Paused FL", states: ["FL"], languages: ["en"] });
+  await call(AI, "PATCH", "/", { active: false }, paused.data.attorney.id);
+  const far = await call(A, "POST", "/api/v1/attorneys", { firm: "FAKE LA only", states: ["LA"], languages: ["en"] });
+
+  // sample-5: FL / en but already represented
+  const rep = await call(R, "POST", "/", { attorneyId: live.data.attorney.id }, "sample-5");
+  assert.deepEqual([rep.status, rep.data.error], [409, "already_represented"]);
+  // sample-3: FL / en / not represented
+  const p = await call(R, "POST", "/", { attorneyId: paused.data.attorney.id }, "sample-3");
+  assert.deepEqual([p.status, p.data.error], [409, "attorney_inactive"]);
+  const f = await call(R, "POST", "/", { attorneyId: far.data.attorney.id }, "sample-3");
+  assert.deepEqual([f.status, f.data.error], [409, "attorney_not_a_match"]);
+  assert.equal((await call(R, "GET", "/", undefined, "sample-3")).data.referrals.length, 0); // nothing was recorded
+  assert.equal((await call(R, "POST", "/", { attorneyId: live.data.attorney.id }, "sample-3")).status, 201);
+});

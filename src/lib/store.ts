@@ -26,7 +26,7 @@ export interface LeadStore {
   /** Active attorneys whose states/cities/types/languages cover this lead. */
   matches(lead: Lead): Promise<Attorney[]>;
   /** Snapshots the chosen fields, records the referral, moves the lead to sent_to_attorney. */
-  refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string }): Promise<Referral | "no_lead" | "no_attorney" | "no_consent">;
+  refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string }): Promise<Referral | "no_lead" | "no_attorney" | "no_consent" | "represented" | "inactive" | "not_a_match">;
   referrals(leadId: string): Promise<Referral[]>;
   setReferralOutcome(id: string, outcome: ReferralOutcome, actor: string, note?: string): Promise<Referral | null>;
   /** Fixed-window rate limit. Returns false when `key` has used up `limit` hits in the current window. */
@@ -135,6 +135,9 @@ class MemoryStore implements LeadStore {
     const l = this.leads.get(leadId); if (!l) return "no_lead" as const;
     const a = this._attorneys.get(attorneyId); if (!a) return "no_attorney" as const;
     if (!l.consent.given) return "no_consent" as const;
+    if (l.represented === "yes") return "represented" as const; // already has a lawyer: do not refer
+    if (!a.active) return "inactive" as const;
+    if (!matchAttorneys([a], l).length) return "not_a_match" as const; // must cover the lead's state, language, type, city
     const fields = o.fields ?? DEFAULT_SHARED;
     const r: Referral = { id: uid(), leadId, attorneyId, firm: a.firm, sentAt: now(), sentBy: actor, method: o.method, sharedFields: fields, snapshot: snapshotOf(l, fields), outcome: "pending", outcomeAt: null, note: o.note };
     this._referrals.push(r);

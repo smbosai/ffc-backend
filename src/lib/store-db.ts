@@ -135,6 +135,9 @@ export class DbStore implements LeadStore {
     const lead = await this.get(leadId); if (!lead) return "no_lead" as const;
     const a = await this.attorney(attorneyId); if (!a) return "no_attorney" as const;
     if (!lead.consent.given) return "no_consent" as const;
+    if (lead.represented === "yes") return "represented" as const;
+    if (!a.active) return "inactive" as const;
+    if (!matchAttorneys([a], lead).length) return "not_a_match" as const;
     const fields = o.fields ?? DEFAULT_SHARED;
     const [r] = await db().insert(referrals).values({ leadId, attorneyId, sentBy: actor, method: o.method, sharedFields: fields, snapshot: snapshotOf(lead, fields), note: o.note }).returning();
     await db().update(leads).set({ status: "sent_to_attorney", updatedAt: new Date() }).where(eq(leads.id, leadId));

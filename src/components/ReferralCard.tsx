@@ -13,7 +13,6 @@ const LABEL: Record<ShareableField, string> = {
 /** Matching attorneys, the "send to attorney" action with an explicit field picker, and referral history. */
 export function ReferralCard({ lead, onChanged }: { lead: Lead; onChanged: () => void }) {
   const [matches, setMatches] = useState<Attorney[]>([]);
-  const [all, setAll] = useState<Attorney[]>([]);
   const [refs, setRefs] = useState<Referral[]>([]);
   const [open, setOpen] = useState(false);
   const [attorneyId, setAttorneyId] = useState("");
@@ -23,23 +22,21 @@ export function ReferralCard({ lead, onChanged }: { lead: Lead; onChanged: () =>
   const [msg, setMsg] = useState("");
 
   const load = useCallback(async () => {
-    const [m, a, r] = await Promise.all([
+    const [m, r] = await Promise.all([
       api<{ attorneys: Attorney[] }>(`/api/v1/leads/${lead.id}/matches`),
-      api<{ attorneys: Attorney[] }>(`/api/v1/attorneys`),
       api<{ referrals: Referral[] }>(`/api/v1/leads/${lead.id}/referrals`),
     ]);
-    setMatches(m.data.attorneys ?? []); setAll((a.data.attorneys ?? []).filter((x) => x.active)); setRefs(r.data.referrals ?? []);
+    setMatches(m.data.attorneys ?? []); setRefs(r.data.referrals ?? []);
   }, [lead.id]);
   useEffect(() => { void load(); }, [load]); // eslint-disable-line react-hooks/set-state-in-effect -- fetch on mount; state is set after the await
 
   const toggle = (f: ShareableField) => setFields((s) => (s.includes(f) ? s.filter((x) => x !== f) : [...s, f]));
-  const chosen = all.find((a) => a.id === attorneyId);
 
   async function send() {
     setMsg("Sending…");
     const { status, data } = await api<{ error?: string }>(`/api/v1/leads/${lead.id}/referrals`, { method: "POST", body: JSON.stringify({ attorneyId, fields, method, note }) });
     if (status === 201) { setOpen(false); setNote(""); setMsg(""); await load(); onChanged(); }
-    else setMsg(data.error === "consent_required" ? "No stored consent for this lead." : "Could not record the referral.");
+    else setMsg(({ consent_required: "No stored consent for this lead.", already_represented: "This person already has a lawyer.", attorney_inactive: "That attorney client is paused.", attorney_not_a_match: "That attorney does not cover this lead." } as Record<string, string>)[data.error ?? ""] ?? "Could not record the referral.");
   }
   async function outcome(id: string, value: string) {
     await api(`/api/v1/referrals/${id}`, { method: "PATCH", body: JSON.stringify({ outcome: value }) });
@@ -54,17 +51,18 @@ export function ReferralCard({ lead, onChanged }: { lead: Lead; onChanged: () =>
       {matches.length === 0 && <p className="text-sm text-slate-500">No active attorney covers this lead yet.</p>}
       <ul className="my-1 flex flex-col gap-1">{matches.map((a) => <li key={a.id} className="rounded-lg bg-slate-50 p-2 text-sm"><b>{a.firm}</b> <span className="text-slate-500">{a.states.join(" ")}</span></li>)}</ul>
 
-      {!open ? (
+      {lead.represented === "yes" ? (
+        <p role="note" className="mt-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-900">This person says they already have a lawyer, so they cannot be sent to an attorney client.</p>
+      ) : matches.length === 0 ? (
+        <p role="note" className="mt-2 text-sm text-slate-600">No active attorney client covers this lead&apos;s state, language and accident type, so it cannot be sent yet.</p>
+      ) : !open ? (
         <button onClick={() => { setOpen(true); setAttorneyId(matches[0]?.id ?? ""); }} className={`${btn} mt-2`}>Send to attorney…</button>
       ) : (
         <div className="mt-2 flex flex-col gap-3 rounded-lg border border-slate-200 p-2">
           <label className="flex flex-col gap-1 text-sm"><span className="text-slate-500">Attorney</span>
             <select value={attorneyId} onChange={(e) => setAttorneyId(e.target.value)} className={field}>
-              <option value="">Choose…</option>
-              {matches.length > 0 && <optgroup label="Matches">{matches.map((a) => <option key={a.id} value={a.id}>{a.firm}</option>)}</optgroup>}
-              <optgroup label="All active">{all.filter((a) => !matches.some((m) => m.id === a.id)).map((a) => <option key={a.id} value={a.id}>{a.firm}</option>)}</optgroup>
+              {matches.map((a) => <option key={a.id} value={a.id}>{a.firm}</option>)}
             </select></label>
-          {chosen && !matches.some((m) => m.id === chosen.id) && <p role="alert" className="text-sm text-amber-800">This attorney does not list this state, language or accident type.</p>}
           <fieldset><legend className="text-sm text-slate-500">What to share</legend>
             {SHAREABLE_FIELDS.map((f) => (
               <label key={f} className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" className="h-5 w-5" checked={fields.includes(f)} onChange={() => toggle(f)} />{LABEL[f]}</label>

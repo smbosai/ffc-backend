@@ -26,3 +26,12 @@ test("listing leads writes a lead.listed audit event without lead data", async (
   const ev = all.filter((e) => e.action === "lead.listed").at(-1);
   assert.ok(ev && ev.leadId === null && ev.detail.filters === "status" && /^\d+$/.test(ev.detail.count));
 });
+
+test("without a forwarded client IP the per-IP bucket is skipped (global bucket still applies)", async () => {
+  const route = require("../src/app/api/v1/leads/route");
+  const body = JSON.stringify({ name: "FAKE", phone: "5550100000", consent: true, consentVersion: "2026-12-v1", lang: "en" });
+  const send = () => route.POST(new Request("http://x/api/v1/leads", { method: "POST", body, headers: { "x-ffc-intake-secret": process.env.FFC_LEADS_INTAKE_SECRET! } }));
+  const codes: number[] = [];
+  for (let i = 0; i < 15; i++) codes.push((await send()).status);
+  assert.deepEqual(codes, Array(15).fill(201));
+});

@@ -29,7 +29,9 @@ export async function POST(req: Request) {
   // Flood guard for intake (the website forwards the claimant IP in x-forwarded-for): per-IP and global.
   if (!actor) {
     const { ip } = clientMeta(req, isIntake(req));
-    const okIp = await store.allow(`intake:ip:${ip || "unknown"}`, 10, 600);
+    // No forwarded client IP (e.g. server-side call without it): skip the per-IP bucket, keep the global one,
+    // so one shared "unknown" key cannot lock out every claimant.
+    const okIp = ip ? await store.allow(`intake:ip:${ip}`, 10, 600) : true;
     const okAll = await store.allow("intake:all", 300, 600);
     if (!okIp || !okAll) return Response.json({ ok: false, error: "rate_limited" }, { status: 429, headers: { "retry-after": "600", "cache-control": "no-store" } });
   }
