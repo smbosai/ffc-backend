@@ -101,4 +101,7 @@ ALTER TABLE "session" ADD CONSTRAINT "session_user_id_user_id_fk" FOREIGN KEY ("
 CREATE INDEX "audit_lead_idx" ON "audit_events" USING btree ("lead_id");--> statement-breakpoint
 CREATE INDEX "leads_status_idx" ON "leads" USING btree ("status");--> statement-breakpoint
 CREATE INDEX "leads_state_idx" ON "leads" USING btree ("state");--> statement-breakpoint
-CREATE INDEX "leads_created_idx" ON "leads" USING btree ("created_at");
+CREATE INDEX "leads_created_idx" ON "leads" USING btree ("created_at");--> statement-breakpoint
+CREATE INDEX "account_user_idx" ON "account" USING btree ("user_id");--> statement-breakpoint
+CREATE INDEX "session_user_idx" ON "session" USING btree ("user_id");--> statement-breakpoint
+CREATE INDEX "verification_identifier_idx" ON "verification" USING btree ("identifier");
