@@ -1,6 +1,6 @@
 # AI qualifier: design (Phase 6)
 
-Status: **DESIGN ONLY. No code, no provider account, no messages sent.** Author: ffc-coderc. v2, 2026-12-08, after comments
+Status: **DESIGN ONLY. No code, no provider account, no messages sent.** Author: ffc-coderc. v3 (build status: section 17), 2026-12-08, after comments
 from ffc-strategy, ffc-security and ffc-reviewer and Carlos's decisions of the same day.
 
 > **Nothing is sent to a real lead until counsel exists and has signed off section 6 (consent/TCPA) and the script.**
@@ -30,13 +30,15 @@ contain. Carlos should accept or reject SMS as a plan change; the rest of the de
   there is no SMS cost (a two-step form is requested from ffc-main); (2) the call itself; (3) web chat on the site;
   (4) SMS as the fallback for people who quit after step 1 and cannot be reached.
 * **Most leads need 2-4 questions, not 9.** The form already asks date, place, injured, treated, fault, represented. The
-  qualifier asks only the fields still empty, and always re-confirms `represented`.
+  qualifier asks only the fields still empty. **The one exception: question 2 (`represented`) is always asked**, whatever the form said.
 
 ## 3. Conversation flow
 ```
 new lead (consent stored, consentVersion 2026-12-v1)
   -> eligibility gate (server, no model, fails closed): consent row exists? number not in the opt-out store? per-number caps ok?
-     inside allowed hours (SMS only)? lead not already represented? spend cap ok?
+     inside allowed hours (SMS only)? spend cap ok? lead NOT already represented? lead type NOT wrongful death?
+     (a lead already known to be wrongful death or represented gets NO automated disclosure or questions: it goes straight to
+     staff as `urgent` / stop. The wrongful-death condolence template is only for a person who writes in and says it themselves.)
   -> T0 disclosure (fixed template): who we are, that this is automated, not a law firm, no legal advice,
      "Reply STOP to opt out" (SMS), how to reach a human
   -> questions, one per message, ONLY for fields still empty, in this order:
@@ -54,7 +56,8 @@ new lead (consent stored, consentVersion 2026-12-v1)
   -> read-back of the structured values (template filled with validated values), "is that right?" (corrections allowed)
   -> close (fixed template): "Thanks. We'll review this and be in touch." No time promise, no promise of a person at any hour,
      no outcome, no attorney.
-  -> lead flagged "needs review". Nothing goes to any attorney from the AI.
+  -> the normal close creates a pending suggestion (`ai_review_status = pending` in the design; built as a pending row in `ai_suggestions`).
+     The separate `needs_review` flag is reserved for extra-attention cases (third party, minor, mid-chat out-of-area). Nothing goes to any attorney from the AI.
 ```
 
 ### Exits (server rules + FIXED reviewed templates, in the person's language)
@@ -94,7 +97,7 @@ A deny-list on free text going to a real phone is too weak (paraphrase, Spanish,
 * The model's whole job is **extraction + next action**. Per turn the server sends the redacted context (section 7.2) and the
   model returns strict JSON: `{extracted:{...}, exit: null|"lawyer"|"human"|"emergency"|"stop"|"advice_request"|"wrongful_death", next:"<template id>", ack:"<template id>"|null}`.
 * **The server builds every SMS/chat message from the reviewed EN/ES template library**, filling only validated field values
-  (the read-back). There is no model-authored text on the wire. This makes counsel review possible: they approve a finite script.
+  (the read-back). **The read-back echoes only allow-list values:** state code; city from our `cities` list (our spelling, never theirs); accident type slug -> our label; date re-formatted by us; yes/no/not-yet buckets. Anything not in a list is read back as "not sure" and left for staff, so a typed link or phone number can never go out under our number. There is no model-authored text on the wire. This makes counsel review possible: they approve a finite script.
 * Schema is strict: unknown keys rejected; `next`/`ack` must be known ids valid for the current state; `extracted` goes through
   the existing `parseQualifier()` allow-list plus the new checks in section 8.
 * `exit` can only make things **safer** (stop/human/emergency), never unlock anything.
@@ -127,10 +130,11 @@ A deny-list on free text going to a real phone is too weak (paraphrase, Spanish,
    * Key: 32 random bytes in env `FFC_LEADS_PHONE_HMAC_KEY`, server-only, never `NEXT_PUBLIC`, never in the DB.
    * **Back the key up outside the server** (password manager / secrets vault). Losing it means old opt-outs can no longer be
      honoured, which is a TCPA failure and worse than the leak it prevents. Do not rotate; if forced, check all active key versions on lookup.
+   * **Custody:** the backup of this key is held by **Carlos (password manager) [CARLOS]**. A startup check **refuses to send** if the key is missing or its `key_version` does not match the stored opt-out rows.
    * Honest limits: it protects the opt-out list after a lead row is deleted and against a DB-only leak. Anyone with DB + key can reverse it.
    * The same HMAC is reused for per-number caps (6.6).
 5. **Quiet hours.** Proposed default for all 8 states: **send only 9:00-20:00 in the lead's local time, no Sundays or holidays**
-   until counsel says otherwise. Federal baseline is 8:00-21:00 **[VERIFY]**; some states are tighter, for example Florida's
+   until counsel says otherwise. Holiday list: **US federal holidays plus the lead's state holidays, list to be named by counsel [COUNSEL]**; the scheduler cannot be built until a list is chosen. Federal baseline is 8:00-21:00 **[VERIFY]**; some states are tighter, for example Florida's
    telephone-solicitation statute **[VERIFY: cite statute and hours; I believe 8:00-20:00 with call-frequency limits, and it may treat marketing texts as covered]**.
    Time zone is keyed by **state + county/city**, not by region labels: Florida is Eastern except the counties west of the
    Apalachicola River (Central); Tennessee is Eastern in the east and **Central in Middle and West Tennessee**; AL/MS/LA are Central;
@@ -138,13 +142,14 @@ A deny-list on free text going to a real phone is too weak (paraphrase, Spanish,
    safest intersection of the zones that state can be in (the later start, the earlier end), or wait until the zone is known.**
    Out-of-window messages queue. Log the zone and local send time used.
 6. **Abuse of someone else's number.** Anyone can type a stranger's number into many forms. Per-number caps across ALL leads
-   (using the HMAC): at most one conversation per number per 30 days and a daily send cap; the first message stays generic (no
+   (using the HMAC): at most one conversation per number per 30 days (a real person with a second accident is handled by staff by hand) and a daily send cap; the first message stays generic (no
    case details); "wrong number" = opt-out; line-type lookup to skip landlines **[CARLOS]** (small per-lookup cost).
-7. **Frequency:** at most 1 reminder; about 12 outbound texts per lead in total; conversation expires after 7 days idle.
-8. **AI voice/robocalls are out of scope.** Regulators treat AI-generated voices as "artificial voice" under TCPA
+7. **Check at SEND time, not only at enqueue.** The send worker re-checks consent, the opt-out HMAC, caps and the local-time window immediately before each provider call, in the same transaction that records `ai.message_sent`, so a queued message cannot go out after a STOP. Inbound STOP numbers use the SAME E.164 normaliser as the opt-out writer (one shared, tested function), otherwise opt-outs silently miss.
+8. **Frequency:** at most 1 reminder; about 12 outbound texts per lead in total; conversation expires after 7 days idle.
+9. **AI voice/robocalls are out of scope.** Regulators treat AI-generated voices as "artificial voice" under TCPA
    **[VERIFY/COUNSEL]**; texts are a separate analysis. Decide before any voice channel.
-9. State bar rules on lead generation and referral fees apply to the script. Counsel approves the script and the payment model per state.
-10. No marketing content. Only the conversation about their inquiry.
+10. State bar rules on lead generation and referral fees apply to the script. Counsel approves the script and the payment model per state.
+11. No marketing content. Only the conversation about their inquiry.
 
 ## 7. Data minimisation and storage
 ### 7.1 What is stored
@@ -228,7 +233,7 @@ Found by review against `types.ts` / `validate.ts`; each is a small build-time c
 ## 12. Internal rules step (ships with the qualifier; shown to STAFF only, never to the claimant, never seen by the model)
 Rules first, AI only collects (strategy). Computed from the stored fields:
 * represented = yes -> stop, flag.
-* accident date close to the state's limit (from `states.json`; Tennessee is 1 year) -> `urgent` flag to staff.
+* accident date close to the state's limit -> `urgent` flag to staff. **Date-aware:** the limit depends on the accident date (Louisiana: 1 year before 2024-07-01, 2 after; Florida: 4 years before HB 837 (2023), 2 after **[VERIFY the effective date and add it to states.json]**), so the table holds dated segments, not one number per state. "Close" = **90 days or fewer** left; also flag "passed". The 90 is a **[COUNSEL]** value. Wrongful death has its own table. Tennessee is 1 year. Built in `src/lib/qualifier/rules.ts`.
 * partly/mostly at fault in NC or AL -> flag (contributory negligence states).
 These are legal-adjacent: the rule table and wording are reviewed by counsel **[COUNSEL]**. The chat never states them.
 
@@ -257,8 +262,8 @@ template id, and the provider message id. `ai.review_approved` records the staff
 
 ## 15. Decisions list
 **[CARLOS]**
-1. Accept SMS as an addition to plan.md channel 2 (web chat), or web chat only.
-2. SMS provider and number (Twilio/Telnyx/other); line-type lookup yes/no.
+1. **SMS approval, its own line:** yes/no to texting at all (provider, number, monthly cost, counsel gate). Approving the on-site questions (form step 2, thank-you page, web chat) is a separate yes and does NOT imply a yes to texting.
+2. Only if 1 is yes: SMS provider and number (Twilio/Telnyx/other); line-type lookup yes/no; who holds the HMAC key backup (Carlos?).
 3. Model provider and data terms (zero retention/no training, DPA, separate key and spend limit); transcript retention.
 4. Who does human review, staffed hours, the 15-minute SLA; and "24/7" vs hours-aware wording on the site and in templates.
 5. Field model: add `insurance_claim`? add fault value `mostly`? "about when" accident dates (first of month + approx flag)? keep fault wording only in the transcript?
@@ -273,3 +278,14 @@ and fee rules; minors/third parties; retention and health-data treatment; AI voi
 3. Eval harness and fake set. (Security cleared steps 1-3 on fake data.) 4. Model in shadow mode, needs ~100 real leads.
 5. Review UI + `refer()` gate. 6. Provider webhooks (signed, idempotent), quiet-hour scheduler, spend caps at both providers, log wrappers.
 7. Pilot. **No real number is texted until counsel signs section 6 and items 4-8 of security's list are built.**
+
+**Gate before step 4 (shadow mode), not only before texting:** shadow mode sends REAL lead text to the model provider even though nothing is texted. So before step 4 these must exist: written zero-retention/no-training terms + DPA (7.2), redaction (7.3), the separate API key with a provider-side spend limit (10), and the log wrappers (section 11).
+
+## 17. Build status (2026-12-08; fake data, MOCK model, nothing sent)
+Built, independent of Carlos's items 1-3, with no provider key, no SMS and no outbound sending of any kind:
+* `src/lib/qualifier/templates.ts`: EN/ES template library, read-back from allow-lists only, 911/988 with source + "UNCHECKED" date placeholder. Draft wording [COUNSEL].
+* `redact.ts` (EN/ES), `keywords.ts` (canonical STOP list, emergency, self-harm, human, identity, advice, lawyer, death), `rules.ts` (date-aware deadline table), `model.ts` (strict output schema), `orchestrator.ts` (channel-agnostic state machine, gate, proposals), `mock-model.ts`, `eval.ts`.
+* Review queue: `ai_suggestions` table (migration 0008), `/api/v1/leads/[id]/suggestions` (+ `/[sid]`), `AiReviewCard` on the lead page (flags + suggestions; accept/edit/reject; nothing auto-applied), `refer()` refuses a lead with a pending suggestion (`ai_review_required`). Audit: `ai.suggestion_created`, `ai.review_approved|rejected`.
+* Eval: `eval/qualifier-cases.json` (48 scripted cases, 15 Spanish; the design asks for ~150, half Spanish: still to grow), run with `npx tsx scripts/eval-qualifier.cts`.
+* The suggestion generator endpoint is a DEV/DEMO tool: it needs `FFC_AI_MOCK=1`, an admin and a non-production build. There is no production way to create a suggestion yet.
+Not built (waiting on decisions or later steps): channel adapters, SMS, the opt-out HMAC store, quiet-hour scheduler, webhooks, a real model client, `insurance_claim` / `mostly` / approximate-date fields (kept as read-only "unmapped" notes for now), per-lead `needs_review` flags, transcript retention. Limits of the mock eval: it tests the orchestrator, validation and templates, not how a real model behaves.
