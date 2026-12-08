@@ -110,7 +110,7 @@ export function parseReferral(data: unknown): Result<ReferralInput> {
 export const parseOutcome = (v: unknown): ReferralOutcome | null =>
   typeof v === "string" && (REFERRAL_OUTCOMES as readonly string[]).includes(v) ? (v as ReferralOutcome) : null;
 
-export interface QualifierPatch { accidentType?: string; accidentDate?: string; state?: string; city?: string; injured?: "yes" | "no" | ""; treatment?: "yes" | "notyet" | "no" | ""; fault?: "no" | "partly" | "unsure" | ""; represented?: "yes" | "no" | ""; policeReport?: "yes" | "no" | ""; language?: Lang }
+export interface QualifierPatch { accidentType?: string; accidentDate?: string; state?: string; city?: string; injured?: "yes" | "no" | ""; treatment?: "yes" | "notyet" | "no" | ""; fault?: "no" | "partly" | "unsure" | ""; represented?: "yes" | "no" | ""; policeReport?: "yes" | "no" | ""; language?: Lang; bestTime?: "" | "morning" | "afternoon" | "evening" }
 /** Staff/AI-entered answers to the basic NON-medical questions. No diagnoses, no records. */
 export function parseQualifier(d: Record<string, unknown>): Result<QualifierPatch> {
   const o: QualifierPatch = {};
@@ -124,6 +124,6 @@ export function parseQualifier(d: Record<string, unknown>): Result<QualifierPatc
   if (d.city !== undefined) o.city = str(d.city, 80);
   if (d.state !== undefined) { const v = str(d.state, 20).toUpperCase(); if (v && !(STATES as readonly string[]).includes(v)) return { ok: false, error: "invalid_state" }; o.state = v; }
   if (d.accidentDate !== undefined) { const v = str(d.accidentDate, 10); if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return { ok: false, error: "invalid_date" }; o.accidentDate = v; }
-  if (!pick("injured", yn) || !pick("represented", yn) || !pick("policeReport", yn) || !pick("treatment", ["", "yes", "notyet", "no"]) || !pick("fault", ["", "no", "partly", "unsure"]) || !pick("language", LANGS)) return { ok: false, error: "invalid_answer" };
+  if (!pick("injured", yn) || !pick("represented", yn) || !pick("policeReport", yn) || !pick("treatment", ["", "yes", "notyet", "no"]) || !pick("fault", ["", "no", "partly", "unsure"]) || !pick("language", LANGS) || !pick("bestTime", ["", "morning", "afternoon", "evening"])) return { ok: false, error: "invalid_answer" };
   return { ok: true, value: o };
 }

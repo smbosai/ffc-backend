@@ -1,0 +1,171 @@
+// Channel-agnostic qualifier state machine. Input: inbound text. Output: outbound TEMPLATE messages + a proposal for staff.
+// Pure (the model and the opt-out check are injected). It never sends anything: a channel (web chat / SMS) later takes
+// `outbound` and delivers it. Nothing here writes to the lead: the proposal is a SUGGESTION that staff accept or edit.
+import { PRACTICE_SLUGS, PRACTICES, STATES } from "../practices";
+import type { Lang, Lead } from "../types";
+import { parseQualifier, type QualifierPatch } from "../validate";
+import { cityDisplay } from "./cities";
+import { asksAdvice, asksIdentity, isEmergency, isHuman, isSelfHarm, mentionsDeath, isStop, saysHasLawyer, saysNo, saysYes } from "./keywords";
+import { parseModelOutput, QUESTIONS, type Exit, type Question, type QualifierModel } from "./model";
+import { redact } from "./redact";
+import { render, type Facts, type TemplateId } from "./templates";
+
+export const ACTOR = "ai:qualifier-v1"; // audit actor / prompt version
+
+export interface Outbound { template: TemplateId; text: string }
+export interface Proposal { fields: QualifierPatch; unmapped: Record<string, string>; transcriptSafe: boolean }
+export interface ConvState {
+  lang: Lang; facts: Facts & { represented?: string; bestTime?: string }; unmapped: Record<string, string>;
+  queue: Question[]; pending: Question | "readback" | null; misunderstood: number; turns: number;
+  done: boolean; exit: Exit | "gate" | null; events: string[]; transcript: { role: "ai" | "lead"; template?: TemplateId; text: string }[];
+}
+export interface StepResult { state: ConvState; outbound: Outbound[]; proposal: Proposal | null }
+
+export interface GateInput { lead: Pick<Lead, "consent" | "represented" | "phone" | "language" | "source" | "accidentType" | "accidentDate" | "state" | "city" | "injured" | "treatment" | "fault" | "policeReport" | "bestTime">; optedOut: (phone: string) => boolean }
+export type GateResult = { ok: true } | { ok: false; reason: "no_consent" | "opted_out" | "represented" | "wrongful_death" };
+
+/** Eligibility gate (server, no model, fails closed). Wrongful death and represented get NO automated contact. */
+export function gate({ lead, optedOut }: GateInput): GateResult {
+  if (!lead.consent?.given) return { ok: false, reason: "no_consent" };
+  if (optedOut(lead.phone)) return { ok: false, reason: "opted_out" };
+  if (lead.source.practice === "wrongful-death") return { ok: false, reason: "wrongful_death" };
+  if (lead.represented === "yes") return { ok: false, reason: "represented" };
+  return { ok: true };
+}
+
+const FIELD_OF: Record<Question, keyof ConvState["facts"] | null> = {
+  represented: "represented", type: "accidentType", date: "accidentDate", state: "state", city: "city", injured: "injured",
+  treatment: "treatment", fault: "fault", police: "policeReport", claim: "insuranceClaim", besttime: "bestTime",
+};
+const ASK: Record<Question, TemplateId> = {
+  represented: "ask_represented", type: "ask_type", date: "ask_date", state: "ask_state", city: "ask_city", injured: "ask_injured",
+  treatment: "ask_treatment", fault: "ask_fault", police: "ask_police", claim: "ask_claim", besttime: "ask_besttime",
+};
+const out = (t: TemplateId, lang: Lang, facts?: Facts): Outbound => ({ template: t, text: render(t, lang, facts) });
+
+/** Start a conversation for a lead that passed the gate. Asks only fields still empty; `represented` is ALWAYS asked (first). */
+export function start(lead: GateInput["lead"]): StepResult {
+  const facts: ConvState["facts"] = {};
+  const known = (v: string) => (v ? v : undefined);
+  facts.accidentType = PRACTICE_SLUGS.includes(lead.source.practice) ? lead.source.practice : undefined;
+  facts.accidentDate = known(lead.accidentDate); facts.state = known(lead.state); facts.city = known(lead.city);
+  facts.injured = known(lead.injured); facts.treatment = known(lead.treatment); facts.fault = known(lead.fault); facts.policeReport = known(lead.policeReport);
+  facts.bestTime = known(lead.bestTime);
+  const queue = QUESTIONS.filter((q) => q === "represented" || !FIELD_OF[q] || !facts[FIELD_OF[q] as keyof ConvState["facts"]]);
+  const lang: Lang = lead.language === "es" ? "es" : "en";
+  const state: ConvState = { lang, facts, unmapped: {}, queue, pending: null, misunderstood: 0, turns: 0, done: false, exit: null, events: ["ai.conversation_started"], transcript: [] };
+  const o = [out("disclosure", lang)];
+  return advance(state, o);
+}
+
+function say(s: ConvState, o: Outbound[]) { for (const m of o) s.transcript.push({ role: "ai", template: m.template, text: m.text }); }
+
+function advance(s: ConvState, o: Outbound[]): StepResult {
+  const next = s.queue.shift();
+  if (next) { s.pending = next; o.push(out(ASK[next], s.lang)); }
+  else if (s.pending !== "readback" && !s.done) { s.pending = "readback"; o.push(out("readback", s.lang, s.facts)); }
+  say(s, o);
+  return { state: s, outbound: o, proposal: null };
+}
+
+function finish(s: ConvState, o: Outbound[], exit: Exit | "gate" | null, event: string): StepResult {
+  s.done = true; s.exit = exit; s.pending = null; s.events.push(event); say(s, o);
+  return { state: s, outbound: o, proposal: exit === null ? buildProposal(s) : null };
+}
+
+/** Turn the collected facts into a suggestion staff can accept or edit. Everything is validated; what has no field yet goes to `unmapped`. */
+export function buildProposal(s: ConvState): Proposal {
+  const f = s.facts, raw: Record<string, unknown> = {};
+  const type = PRACTICES.find((p) => p.slug === f.accidentType);
+  if (type) raw.accidentType = type.name;
+  if (f.accidentDate && /^\d{4}-\d{2}-\d{2}$/.test(f.accidentDate)) raw.accidentDate = f.accidentDate;
+  if (f.state && (STATES as readonly string[]).includes(f.state)) raw.state = f.state;
+  if (f.city) raw.city = f.city;
+  if (f.injured) raw.injured = f.injured;
+  if (f.treatment) raw.treatment = f.treatment;
+  if (f.fault && f.fault !== "mostly") raw.fault = f.fault;
+  if (f.policeReport) raw.policeReport = f.policeReport;
+  if (f.represented) raw.represented = f.represented;
+  if (f.bestTime) raw.bestTime = f.bestTime;
+  raw.language = s.lang;
+  const q = parseQualifier(raw);
+  const unmapped = { ...s.unmapped };
+  if (f.fault === "mostly") unmapped.fault = "mostly the claimant (no matching field yet)";
+  if (f.insuranceClaim) unmapped.insuranceClaim = f.insuranceClaim;
+  return { fields: q.ok ? q.value : {}, unmapped, transcriptSafe: true };
+}
+
+const sanitizeCity = (v: string) => v.replace(/[^\p{L}\s'.-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 40);
+
+function apply(s: ConvState, ex: ReturnType<typeof parseModelOutput> & object, q: Question): boolean {
+  const e = ex.extracted; let got = false;
+  const set = (k: keyof ConvState["facts"], v: string | undefined, ok = true) => { if (v !== undefined && ok) { (s.facts as Record<string, string>)[k] = v; got = true; } };
+  const want = FIELD_OF[q];
+  // Only the field of the CURRENT question is accepted from a turn (a hostile reply cannot fill other fields).
+  if (want === "represented") set("represented", e.represented);
+  if (want === "accidentType") set("accidentType", e.accidentType, !!e.accidentType && PRACTICE_SLUGS.includes(e.accidentType));
+  if (want === "accidentDate") set("accidentDate", e.accidentDate, !!e.accidentDate && /^\d{4}-\d{2}-\d{2}$/.test(e.accidentDate) && !Number.isNaN(Date.parse(e.accidentDate)));
+  if (want === "state") { const st = (e.state ?? "").toUpperCase(); set("state", st, (STATES as readonly string[]).includes(st)); }
+  if (want === "city") { const c = sanitizeCity(e.city ?? ""); set("city", c, c.length > 0); }
+  if (want === "injured") set("injured", e.injured);
+  if (want === "treatment") set("treatment", e.treatment);
+  if (want === "fault") set("fault", e.fault);
+  if (want === "policeReport") set("policeReport", e.policeReport);
+  if (want === "insuranceClaim") set("insuranceClaim", e.insuranceClaim);
+  if (want === "bestTime") set("bestTime", e.bestTime);
+  return got;
+}
+
+/** One inbound message. */
+export async function step(prev: ConvState, inbound: string, model: QualifierModel): Promise<StepResult> {
+  const s: ConvState = structuredClone(prev);
+  if (s.done) return { state: s, outbound: [], proposal: null }; // nothing is sent after an exit
+  s.turns += 1;
+  s.transcript.push({ role: "lead", text: redact(inbound, { allowDates: s.pending === "date" }).text });
+  const L = s.lang;
+
+  // ---- keyword layer (before the model; errs toward stopping). Exits use fixed templates only.
+  if (isStop(inbound)) return finish(s, [out("optout_confirm", L)], "stop", "sms.opt_out");
+  if (isSelfHarm(inbound)) return finish(s, [out("exit_self_harm", L)], "self_harm", "ai.exit");
+  if (isEmergency(inbound)) return finish(s, [out("exit_emergency", L)], "emergency", "ai.exit");
+  if (mentionsDeath(inbound)) return finish(s, [out("exit_wrongful_death", L)], "wrongful_death", "ai.exit");
+  if (isHuman(inbound)) return finish(s, [out("exit_human", L)], "human", "ai.exit");
+  if (saysHasLawyer(inbound)) { s.facts.represented = "yes"; return finish(s, [out("exit_lawyer", L)], "lawyer", "ai.exit"); }
+  if (asksIdentity(inbound)) { const o = [out("identity_ai", L)]; if (s.pending) o.push(out(s.pending === "readback" ? "readback" : ASK[s.pending], L, s.facts)); say(s, o); return { state: s, outbound: o, proposal: null }; }
+  if (asksAdvice(inbound)) { const o = [out("decline_advice", L)]; if (s.pending) o.push(out(s.pending === "readback" ? "readback" : ASK[s.pending], L, s.facts)); say(s, o); return { state: s, outbound: o, proposal: null }; }
+
+  // ---- model layer: redacted text for the current question only, strict output.
+  const q = s.pending;
+  if (!q) return { state: s, outbound: [], proposal: null };
+  const red = redact(inbound, { allowDates: q === "date" });
+  let parsed: ReturnType<typeof parseModelOutput> = null;
+  try { parsed = parseModelOutput(await model.run({ lang: L, question: q, text: red.text, known: s.facts })); } catch { parsed = null; }
+  if (!parsed) { s.events.push("ai.model_rejected"); return fail(s); }
+  if (parsed.exit) {
+    // `exit` can only make things safer.
+    const map: Partial<Record<Exit, TemplateId>> = { lawyer: "exit_lawyer", human: "exit_human", emergency: "exit_emergency", self_harm: "exit_self_harm", stop: "optout_confirm", advice_request: "decline_advice", wrongful_death: "exit_wrongful_death" };
+    if (parsed.exit === "advice_request") { const o = [out("decline_advice", L), out(q === "readback" ? "readback" : ASK[q], L, s.facts)]; say(s, o); return { state: s, outbound: o, proposal: null }; }
+    if (parsed.exit === "lawyer") s.facts.represented = "yes";
+    return finish(s, [out(map[parsed.exit] as TemplateId, L)], parsed.exit, "ai.exit");
+  }
+
+  if (q === "readback") {
+    if (parsed.extracted.confirm === "yes") { s.events.push("ai.field_set"); return finish(s, [out("close", L)], null, "ai.review_pending"); }
+    if (parsed.extracted.confirm === "no") return finish(s, [out("exit_human", L)], "human", "ai.exit"); // corrections are made by a person
+    return fail(s);
+  }
+  if (!apply(s, parsed, q)) return fail(s);
+  if (q === "represented" && s.facts.represented === "yes") return finish(s, [out("exit_lawyer", L)], "lawyer", "ai.exit");
+  if (q === "state" && s.facts.state && !(STATES as readonly string[]).includes(s.facts.state)) return finish(s, [out("exit_out_of_area", L)], null, "ai.exit");
+  s.misunderstood = 0;
+  return advance(s, []);
+}
+
+function fail(s: ConvState): StepResult {
+  s.misunderstood += 1;
+  if (s.misunderstood >= 2) return finish(s, [out("exit_human", s.lang)], "human", "ai.exit");
+  const o = [out("reprompt", s.lang)]; say(s, o);
+  return { state: s, outbound: o, proposal: null };
+}
+
+export { saysYes, saysNo, cityDisplay };
