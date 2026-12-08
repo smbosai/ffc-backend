@@ -32,6 +32,13 @@ export default function StaffPage() {
     if (status === 201 && data.tempPassword) { setCreated({ email: f.email, password: data.tempPassword }); setF({ name: "", email: "", role: "agent" }); await load(); }
     else setErr(data.error === "exists" ? "That email already has an account." : "Could not create the user.");
   }
+  async function reset(s: Staff) {
+    if (!confirm(`Issue a new one-time password for ${s.name}? They are signed out everywhere and must choose a new password.`)) return;
+    setErr("");
+    const { status, data } = await api<{ tempPassword?: string }>(`/api/v1/staff/${s.id}/reset-password`, { method: "POST" });
+    if (status === 200 && data.tempPassword) setCreated({ email: s.email, password: data.tempPassword }); else setErr("Could not reset the password.");
+    await load();
+  }
   async function patch(id: string, body: { role?: string; active?: boolean }) {
     setErr("");
     const { status, data } = await api<{ error?: string }>(`/api/v1/staff/${id}`, { method: "PATCH", body: JSON.stringify(body) });
@@ -73,9 +80,10 @@ export default function StaffPage() {
                 <div className="flex items-center justify-between gap-2"><b>{s.name}</b><span className="text-xs text-slate-500">{s.active ? "Active" : "Deactivated"}</span></div>
                 <div className="text-sm text-slate-600">{s.email}</div>
                 <div className="text-xs text-slate-500">Added {new Date(s.createdAt).toLocaleDateString()} · Last sign-in {s.lastSignIn ? new Date(s.lastSignIn).toLocaleString() : "never"}</div>
-                <div className="mt-2 flex gap-2">
+                <div className="mt-2 flex flex-wrap gap-2">
                   <select aria-label={`Role for ${s.name}`} value={s.role} onChange={(e) => patch(s.id, { role: e.target.value })} className={field}><option value="agent">Agent</option><option value="admin">Admin</option></select>
                   <button onClick={() => patch(s.id, { active: !s.active })} className="min-h-11 shrink-0 rounded-lg border border-slate-300 px-3 text-sm">{s.active ? "Deactivate" : "Reactivate"}</button>
+                  <button onClick={() => reset(s)} className="min-h-11 shrink-0 rounded-lg border border-slate-300 px-3 text-sm">Reset password</button>
                 </div>
               </li>))}</ul>
           </>

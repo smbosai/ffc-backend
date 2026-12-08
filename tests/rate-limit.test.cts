@@ -35,3 +35,13 @@ test("without a forwarded client IP the per-IP bucket is skipped (global bucket 
   for (let i = 0; i < 15; i++) codes.push((await send()).status);
   assert.deepEqual(codes, Array(15).fill(201));
 });
+
+test("sign-in is limited per email (hashed), independent of IP; other emails unaffected", async () => {
+  const { signInGuard } = require("../src/lib/signin-guard");
+  const attempt = (email: string, ip: string) => signInGuard(new Request("http://x/api/auth/sign-in/email", { method: "POST", body: JSON.stringify({ email }), headers: { "x-forwarded-for": ip } }));
+  for (let i = 0; i < 10; i++) assert.equal(await attempt("Victim@Example.test", `203.0.113.${i}`), null); // rotating IPs does not help
+  const res = await attempt("victim@example.test", "203.0.113.200");
+  assert.equal(res.status, 429);
+  assert.equal(await attempt("other@example.test", "203.0.113.1"), null);
+  assert.equal(await signInGuard(new Request("http://x/api/auth/get-session")), null); // only sign-in is counted
+});

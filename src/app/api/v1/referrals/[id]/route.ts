@@ -6,7 +6,7 @@ import { parseOutcome } from "@/lib/validate";
 export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/referrals/[id]">) {
   const down = unavailable(); if (down) return down;
   const actor = await getActor(req);
-  if (!actor) return unauthorized();
+  if (!actor) return unauthorized(req);
   let b: { outcome?: unknown; note?: unknown };
   try { b = await req.json(); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
   const outcome = parseOutcome(b.outcome);

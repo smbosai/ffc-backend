@@ -8,7 +8,7 @@ const noDb = () => json({ ok: false, error: "staff_requires_database" }, 501);
 export async function GET(req: Request) {
   const down = unavailable(); if (down) return down;
   const actor = await getActor(req);
-  if (!actor) return unauthorized();
+  if (!actor) return unauthorized(req);
   if (actor.role !== "admin") return forbidden();
   if (!usingDatabase()) return noDb();
   return json({ ok: true, staff: await listStaff() });
@@ -18,7 +18,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const down = unavailable(); if (down) return down;
   const actor = await getActor(req);
-  if (!actor) return unauthorized();
+  if (!actor) return unauthorized(req);
   if (actor.role !== "admin") return forbidden();
   if (!usingDatabase()) return noDb();
   let b: { email?: unknown; name?: unknown; role?: unknown };

@@ -37,6 +37,7 @@ export default function Inbox() {
           <h1 className="text-lg font-bold">Lead inbox</h1>
           <div className="flex items-center"><Link href="/attorneys" className="flex min-h-11 items-center px-2 text-sm underline">Attorneys</Link>
             {isAdmin && <Link href="/staff" className="flex min-h-11 items-center px-2 text-sm underline">Staff</Link>}
+            <Link href="/account/password" className="flex min-h-11 items-center px-2 text-sm underline">Password</Link>
             <button onClick={() => { clearToken(); router.replace("/sign-in"); }} className="min-h-11 px-2 text-sm underline">Sign out</button></div>
         </div>
       </header>

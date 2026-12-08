@@ -14,8 +14,11 @@ const same = (a: string, b: string) => {
   return x.length === y.length && timingSafeEqual(x, y);
 };
 
+// Why a request was refused although it carried a valid token (read by unauthorized()).
+const blocked = new WeakMap<Request, "password_change_required">();
+
 /** Staff auth. Accepts `Authorization: Bearer <token>` (same for browser and native shell). */
-export async function getActor(req: Request): Promise<Actor | null> {
+export async function getActor(req: Request, opts: { allowPasswordChange?: boolean } = {}): Promise<Actor | null> {
   const header = req.headers.get("authorization") ?? "";
   if (!header.toLowerCase().startsWith("bearer ")) return null;
   const token = header.slice(7).trim();
@@ -25,7 +28,9 @@ export async function getActor(req: Request): Promise<Actor | null> {
     if (!realAuthConfigured()) return null;
     try {
       const s = await getAuth().api.getSession({ headers: req.headers });
-      const u = s?.user as { id: string; role?: string; active?: boolean } | undefined;
+      const u = s?.user as { id: string; role?: string; active?: boolean; mustChangePassword?: boolean } | undefined;
+      // One-time password not yet replaced: nothing works except /me, change-password and sign-out.
+      if (u && u.active !== false && u.mustChangePassword && !opts.allowPasswordChange) { blocked.set(req, "password_change_required"); return null; }
       return u && u.active !== false ? { id: u.id, role: u.role === "admin" ? "admin" : "agent" } : null;
     } catch {
       return null;
@@ -45,7 +50,8 @@ export function isIntake(req: Request): boolean {
 
 export const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "cache-control": "no-store" } });
-export const unauthorized = () => json({ ok: false, error: "unauthorized" }, 401);
+export const unauthorized = (req?: Request) =>
+  req && blocked.has(req) ? json({ ok: false, error: "password_change_required" }, 403) : json({ ok: false, error: "unauthorized" }, 401);
 export const forbidden = () => json({ ok: false, error: "forbidden" }, 403);
 
 /** 503 if the backend is misconfigured (fail closed). Call first in every /api/v1 handler. */

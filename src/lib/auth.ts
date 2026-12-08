@@ -29,6 +29,7 @@ export function makeAuth(opts: { allowSignUp?: boolean } = {}) {
     user: { additionalFields: {
       role: { type: "string", required: false, defaultValue: "agent", input: false },
       active: { type: "boolean", required: false, defaultValue: true, input: false },
+      mustChangePassword: { type: "boolean", required: false, defaultValue: false, input: false },
     } },
     // Deactivated staff cannot start a new session (existing sessions are deleted when they are deactivated).
     databaseHooks: { session: { create: { before: async (session) => {
@@ -40,6 +41,8 @@ export function makeAuth(opts: { allowSignUp?: boolean } = {}) {
     session: { expiresIn: 60 * 60 * 24, updateAge: 60 * 60 },
     // Memory storage is per-instance on serverless; store counters in Postgres so brute force is limited globally.
     rateLimit: { enabled: true, storage: "database", window: 60, max: 30, customRules: { "/sign-in/email": { window: 60, max: 5 } } },
+    // Password changes go through /api/v1/me/password (audited, clears the forced-change flag), not the raw route.
+    disabledPaths: ["/change-password"],
     plugins: [bearer()],
   });
 }

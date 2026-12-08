@@ -43,6 +43,13 @@
       "when": 1796747924141,
       "tag": "0005_massive_ender_wiggin",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796748218660,
+      "tag": "0006_living_orphan",
+      "breakpoints": true
     }
   ]
 }

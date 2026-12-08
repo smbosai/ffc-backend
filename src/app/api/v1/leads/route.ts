@@ -8,7 +8,7 @@ import { LANGS, type Lang } from "@/lib/types";
 export async function GET(req: Request) {
   const down = unavailable(); if (down) return down;
   const actor = await getActor(req);
-  if (!actor) return unauthorized();
+  if (!actor) return unauthorized(req);
   const q = new URL(req.url).searchParams;
   const lang = q.get("language");
   const leads = await store.list({
@@ -25,7 +25,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const down = unavailable(); if (down) return down;
   const actor = await getActor(req);
-  if (!actor && !isIntake(req)) return unauthorized();
+  if (!actor && !isIntake(req)) return unauthorized(req);
   // Flood guard for intake (the website forwards the claimant IP in x-forwarded-for): per-IP and global.
   if (!actor) {
     const { ip } = clientMeta(req, isIntake(req));

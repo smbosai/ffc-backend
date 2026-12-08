@@ -4,7 +4,7 @@ import { parseReferral } from "@/lib/validate";
 
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/referrals">) {
   const down = unavailable(); if (down) return down;
-  if (!(await getActor(req))) return unauthorized();
+  if (!(await getActor(req))) return unauthorized(req);
   const { id } = await ctx.params;
   if (!(await store.get(id))) return json({ ok: false, error: "not_found" }, 404);
   return json({ ok: true, referrals: await store.referrals(id) });
@@ -15,7 +15,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/re
 export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/referrals">) {
   const down = unavailable(); if (down) return down;
   const actor = await getActor(req);
-  if (!actor) return unauthorized();
+  if (!actor) return unauthorized(req);
   let body: unknown;
   try { body = await req.json(); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
   const r = parseReferral(body);

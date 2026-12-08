@@ -5,7 +5,7 @@ import { parseQualifier, parseStatus } from "@/lib/validate";
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]">) {
   const down = unavailable(); if (down) return down;
   const actor = await getActor(req);
-  if (!actor) return unauthorized();
+  if (!actor) return unauthorized(req);
   const { id } = await ctx.params;
   const lead = await store.get(id);
   if (!lead) return json({ ok: false, error: "not_found" }, 404);
@@ -17,7 +17,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]">)
 export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/leads/[id]">) {
   const down = unavailable(); if (down) return down;
   const actor = await getActor(req);
-  if (!actor) return unauthorized();
+  if (!actor) return unauthorized(req);
   const { id } = await ctx.params;
   let b: Record<string, unknown>;
   try { b = await req.json(); } catch { return json({ ok: false, error: "invalid_json" }, 400); }

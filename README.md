@@ -51,6 +51,11 @@ Staff routes need `Authorization: Bearer <token>`; no token means 401.
 ## Staff management (admin only, needs the database)
 `GET/POST /api/v1/staff`, `PATCH /api/v1/staff/:id` `{role?, active?}`, and a **Staff** screen. A new user gets a random one-time password shown once in the response (never logged or stored); deactivating revokes all sessions and keeps the row for audit; the last active admin cannot be demoted or deactivated; you cannot deactivate yourself. Audit: `staff.created / role_changed / deactivated / reactivated` (ids and roles only). TODO: a change-password screen for new users. See `DEPLOY.md` for deployment.
 
+## Passwords and sign-in
+- New and reset users get a **one-time password** and `mustChangePassword` is set: every `/api/v1` route returns 403 `password_change_required` until they set their own (only `/me`, `POST /api/v1/me/password` and sign-out work). The UI redirects to `/account/password`.
+- `POST /api/v1/me/password` `{currentPassword, newPassword}` (12-128 chars, must differ): signs out every session, returns a fresh `token` for this device. Better Auth's raw `/api/auth/change-password` is disabled so every change is audited (`staff.password_changed`). Admin reset: `POST /api/v1/staff/:id/reset-password` (new one-time password shown once, user signed out everywhere, `staff.password_reset`).
+- Sign-in limits: Better Auth rate limit is explicitly on, stored in Postgres, 5/min per IP on `/sign-in/email` and 30/min per path overall; plus 10 attempts / 15 min per email (hashed) in `src/lib/signin-guard.ts`. Verified on a production build (`next start`): the 5th wrong password per minute returns 429.
+
 ## Consent
 Intake sends `consentVersion` + `consent: true` + `lang`. The exact EN/ES text lives in `src/lib/consent.ts` (versions are append-only) and is copied into the lead with a server timestamp, IP and user agent. `consentText` in a request body is ignored.
 

@@ -1,13 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { auditEvents, session, user } from "@/db/schema";
-import { makeAuth } from "./auth";
+import { account, auditEvents, session, user } from "@/db/schema";
+import { getAuth, makeAuth } from "./auth";
 
 export type Role = "admin" | "agent";
 export interface StaffRow { id: string; name: string; email: string; role: Role; active: boolean; createdAt: string; lastSignIn: string | null }
 
-const audit = (actor: string, action: "staff.created" | "staff.role_changed" | "staff.deactivated" | "staff.reactivated", detail: Record<string, string>) =>
+const audit = (actor: string, action: "staff.created" | "staff.role_changed" | "staff.deactivated" | "staff.reactivated" | "staff.password_changed" | "staff.password_reset", detail: Record<string, string>) =>
   db().insert(auditEvents).values({ leadId: null, actor, action, detail }); // ids and roles only, never emails or passwords
 
 const activeAdmins = sql`(select count(*) from ${user} where ${user.role} = 'admin' and ${user.active})`;
@@ -71,10 +71,44 @@ export async function createStaff(input: { email: string; name: string; role: Ro
   const tempPassword = randomBytes(15).toString("base64url"); // 20 chars
   try {
     const res = await makeAuth({ allowSignUp: true }).api.signUpEmail({ body: { email, name: input.name, password: tempPassword } });
-    if (input.role === "admin") await db().update(user).set({ role: "admin" }).where(eq(user.id, res.user.id));
+    // One-time password: the user must replace it at first sign-in.
+    await db().update(user).set({ mustChangePassword: true, ...(input.role === "admin" ? { role: "admin" } : {}) }).where(eq(user.id, res.user.id));
     await audit(actor, "staff.created", { userId: res.user.id, role: input.role });
     return { ok: true, id: res.user.id, tempPassword };
   } catch {
     return { ok: false, error: "failed" };
   }
+}
+
+export async function mustChangePassword(userId: string): Promise<boolean> {
+  const [u] = await db().select({ m: user.mustChangePassword }).from(user).where(eq(user.id, userId));
+  return Boolean(u?.m);
+}
+
+/** Change the signed-in user's own password. Verifies the current one, signs out every other session, clears the forced-change flag. */
+export async function changeOwnPassword(headers: Headers, userId: string, currentPassword: string, newPassword: string): Promise<{ token: string | null } | null> {
+  let token: string | null = null;
+  try {
+    // Better Auth deletes ALL sessions and opens a fresh one for this device; the bearer plugin puts its token in `set-auth-token`.
+    const res = await getAuth().api.changePassword({ headers, returnHeaders: true, body: { currentPassword, newPassword, revokeOtherSessions: true } });
+    token = res.headers.get("set-auth-token");
+  } catch {
+    return null; // wrong current password (or rejected by Better Auth); no detail leaked
+  }
+  await db().update(user).set({ mustChangePassword: false, updatedAt: new Date() }).where(eq(user.id, userId));
+  await audit(userId, "staff.password_changed", { userId });
+  return { token };
+}
+
+/** Admin reset: new random one-time password, all sessions revoked, change forced at next sign-in. Returns the password once (or null if no such user). */
+export async function resetPassword(userId: string, actor: string): Promise<string | null> {
+  const [u] = await db().select({ id: user.id }).from(user).where(eq(user.id, userId));
+  if (!u) return null;
+  const tempPassword = randomBytes(15).toString("base64url");
+  const hash = await (await getAuth().$context).password.hash(tempPassword);
+  await db().update(account).set({ password: hash, updatedAt: new Date() }).where(and(eq(account.userId, userId), eq(account.providerId, "credential")));
+  await db().update(user).set({ mustChangePassword: true, updatedAt: new Date() }).where(eq(user.id, userId));
+  await db().delete(session).where(eq(session.userId, userId));
+  await audit(actor, "staff.password_reset", { userId });
+  return tempPassword;
 }
