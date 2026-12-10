@@ -9,6 +9,7 @@ import { FAULT_LABEL, OTHER_PARTY_LABEL, STATUSES, STATUS_LABEL, WHEN_LABEL, typ
 import { StatusBadge } from "@/components/StatusBadge";
 import { AiReviewCard } from "@/components/AiReviewCard";
 import { ChatCard } from "@/components/ChatCard";
+import { SpamHold } from "@/components/SpamHold";
 import { QualifierCard } from "@/components/QualifierCard";
 import { ReferralCard } from "@/components/ReferralCard";
 
@@ -66,6 +67,7 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
       <main className="pb-safe flex flex-col gap-4 p-3 pb-8">
         <div className="flex items-center justify-between"><StatusBadge status={l.status} />
           <span className="text-xs text-slate-500">{new Date(l.createdAt).toLocaleString()}</span></div>
+        {l.spamSuspect && <SpamHold lead={l} onChanged={load} />}
         {l.doNotContact ? (
           <p className="rounded-lg bg-red-100 p-3 text-sm font-semibold text-red-900">Do not contact: this person asked us to stop. Do not call, text or email.</p>
         ) : (
