@@ -10,6 +10,8 @@ import type { Lead } from "./types";
 export async function intake(body: unknown, channel: Lead["source"]["channel"], meta: IntakeMeta) {
   const r = parseIntake(body);
   if (!r.ok) return r;
+  // The spam mark is only ever the website server's (its route needs the intake secret).
+  if (channel !== "website") r.value.spamSuspect = "";
   // Each channel has its own consent wording: spoken wording only for a call, written wording never for one.
   // A later AI voice channel (phone_ai) belongs in this line too, with its own version.
   if ((r.value.consentVersion === PHONE_CONSENT_VERSION) !== (channel === "phone_agent")) return { ok: false as const, error: "wrong_consent_version" };

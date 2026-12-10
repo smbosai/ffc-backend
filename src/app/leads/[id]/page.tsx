@@ -8,6 +8,7 @@ import { MoveReasonDialog, type PendingMove } from "@/components/MoveReasonDialo
 import { FAULT_LABEL, OTHER_PARTY_LABEL, STATUSES, STATUS_LABEL, WHEN_LABEL, type AuditEvent, type Lead, type LeadStatus, type Note } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
 import { AiReviewCard } from "@/components/AiReviewCard";
+import { SpamHold } from "@/components/SpamHold";
 import { QualifierCard } from "@/components/QualifierCard";
 import { ReferralCard } from "@/components/ReferralCard";
 
@@ -65,6 +66,7 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
       <main className="pb-safe flex flex-col gap-4 p-3 pb-8">
         <div className="flex items-center justify-between"><StatusBadge status={l.status} />
           <span className="text-xs text-slate-500">{new Date(l.createdAt).toLocaleString()}</span></div>
+        {l.spamSuspect && <SpamHold lead={l} onChanged={load} />}
         <div className="grid grid-cols-2 gap-2">
           <a href={`tel:${tel}`} className="flex min-h-12 items-center justify-center rounded-lg bg-emerald-600 font-semibold text-white">Call</a>
           <a href={`sms:${tel}`} className="flex min-h-12 items-center justify-center rounded-lg bg-slate-800 font-semibold text-white">Text</a>

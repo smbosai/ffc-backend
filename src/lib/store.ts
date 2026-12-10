@@ -30,11 +30,13 @@ export interface LeadStore {
   /** Active attorneys whose states/cities/types/languages cover this lead. */
   matches(lead: Lead): Promise<Attorney[]>;
   /** Snapshots the chosen fields, records the referral, moves the lead to sent_to_attorney. */
-  refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string }): Promise<Referral | "no_lead" | "no_attorney" | "no_consent" | "represented" | "inactive" | "not_a_match" | "needs_review" | "not_qualified">;
+  refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string }): Promise<Referral | "no_lead" | "no_attorney" | "no_consent" | "represented" | "inactive" | "not_a_match" | "needs_review" | "not_qualified" | "possible_spam">;
   referrals(leadId: string): Promise<Referral[]>;
   setReferralOutcome(id: string, outcome: ReferralOutcome, actor: string, note?: string): Promise<Referral | null>;
   /** Website step 2: fill answers that are still empty on the lead saved under this intake key. Never overwrites. */
   completeIntake(key: string, answers: Answers): Promise<Lead | "not_found" | "closed">;
+  /** Staff say a flagged lead is real. Null if there is no such flagged lead. */
+  clearSpam(id: string, actor: string, reason: string): Promise<Lead | null>;
   /** AI proposals. The AI never edits the lead: staff accept (optionally with edits) or reject. */
   addSuggestion(leadId: string, s: { source: string; fields: QualifierPatch; unmapped: Record<string, string>; transcript: AiSuggestion["transcript"] }): Promise<AiSuggestion | null>;
   suggestions(leadId: string): Promise<AiSuggestion[]>;
@@ -53,7 +55,7 @@ function sample(i: number, p: Partial<Lead> & { name: string }): Lead {
     id: `sample-${i}`, createdAt: created, updatedAt: created, status: "new",
     phone: "(555) 010-01" + String(10 + i), email: "", bestTime: "", language: "en",
     accidentType: "Car Accidents", state: "FL", city: "Miami", accidentDate: "", where: "", description: "",
-    injured: "yes", treatment: "yes", fault: "no", represented: "no", policeReport: "", accidentWhen: "", otherPartyType: "", otherPartyCompany: "", qualifiedAt: null, qualifiedBy: "",
+    injured: "yes", treatment: "yes", fault: "no", represented: "no", policeReport: "", accidentWhen: "", otherPartyType: "", otherPartyCompany: "", spamSuspect: "", qualifiedAt: null, qualifiedBy: "",
     consent: { given: true, version: "2026-12-v1", text: "FAKE SAMPLE consent text.", ip: "", userAgent: "", at: created, sourceUrl: "https://faultfreeclaims.com/get-started" },
     source: { url: "https://faultfreeclaims.com/get-started", state: "FL", city: "miami", practice: "car-accidents", lang: "en", utm: {}, channel: "website" },
     ...p,
@@ -107,6 +109,14 @@ class MemoryStore implements LeadStore {
     await this.record({ leadId: l.id, actor: "intake", action: "lead.updated", detail: { fields: Object.keys(patch).join(",") } });
     return l;
   }
+  async clearSpam(id: string, actor: string, reason: string) {
+    const l = this.leads.get(id);
+    if (!l?.spamSuspect) return null;
+    const was = l.spamSuspect;
+    l.spamSuspect = ""; l.updatedAt = now();
+    await this.record({ leadId: id, actor, action: "lead.spam_cleared", detail: { was, reason } });
+    return l;
+  }
   async create(input: IntakeInput, channel: Lead["source"]["channel"], meta: IntakeMeta) {
     const dupId = meta.key ? this.keys.get(meta.key) : undefined;
     if (dupId) return { ...(this.leads.get(dupId) as Lead), duplicate: true };
@@ -117,7 +127,7 @@ class MemoryStore implements LeadStore {
       name: input.name, phone: input.phone, email: input.email, bestTime: input.bestTime, language: input.source.lang,
       accidentType: input.accidentType, state: place, city: input.source.city, accidentDate: input.date, where: input.where,
       description: input.description, injured: input.injured, treatment: input.treatment, fault: input.fault, represented: input.represented,
-      policeReport: input.policeReport, accidentWhen: input.accidentWhen ?? "", otherPartyType: input.otherPartyType ?? "", otherPartyCompany: input.otherPartyCompany ?? "", qualifiedAt: null, qualifiedBy: "",
+      policeReport: input.policeReport, accidentWhen: input.accidentWhen ?? "", otherPartyType: input.otherPartyType ?? "", otherPartyCompany: input.otherPartyCompany ?? "", spamSuspect: input.spamSuspect ?? "", qualifiedAt: null, qualifiedBy: "",
       consent: { given: true, version: input.consentVersion, text: input.consentText, ip: meta.ip, userAgent: meta.userAgent, at: t, sourceUrl: input.source.url },
       source: { url: input.source.url, state: input.source.state, city: input.source.city, practice: input.source.practice, lang: input.source.lang, utm: input.source.utm, channel },
     };
