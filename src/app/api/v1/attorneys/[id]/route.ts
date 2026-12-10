@@ -1,3 +1,4 @@
+import { voidFirm } from "@/lib/practice/store";
 import { store } from "@/lib/store";
 import { forbidden, requireStaff, json, unauthorized, unavailable } from "@/lib/session";
 import { parseAttorney } from "@/lib/validate";
@@ -19,5 +20,6 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/attorneys/[
   const r = parseAttorney(body, true);
   if (!r.ok) return json({ ok: false, error: r.error }, 422);
   const a = await store.updateAttorney((await ctx.params).id, r.value, actor.id);
+  if (a && !a.active) voidFirm(a.id); // ends the firm's sessions and unused invites
   return a ? json({ ok: true, attorney: a }) : json({ ok: false, error: "not_found" }, 404);
 }

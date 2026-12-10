@@ -19,6 +19,7 @@ const verified = { accepting: true, capacity: 5, licenseVerified: true };
 
 test("rules: qualified, not qualified with a reason, needs review", async () => {
   const q = async (o: Partial<IntakeInput>, state = "FL") => qualify(await create(input(o, state)));
+  assert.ok((await q({ accidentType: "Wrongful Death" })).reasons.includes("wrongful_death")); // from the type, not only the page
   assert.deepEqual(await q({}), { outcome: "qualified", reasons: [] });
   assert.deepEqual((await q({ represented: "yes" })).reasons, ["has_lawyer"]);
   assert.equal((await q({ injured: "no" })).outcome, "not_qualified");

@@ -15,6 +15,7 @@ import * as cronRoute from "../src/app/api/v1/cron/sweep/route";
 import { createFirstOwner } from "../src/lib/practice/store";
 import { GET as staffLeads } from "../src/app/api/v1/leads/route";
 import { GET as staffLead, PATCH as staffPatch } from "../src/app/api/v1/leads/[id]/route";
+import { PATCH as firmPatch } from "../src/app/api/v1/attorneys/[id]/route";
 import { processLead, setProfile, sweep } from "../src/lib/routing/router";
 
 type Ctx = never;
@@ -133,11 +134,15 @@ test("members: only an owner manages them, only their own firm's; invites are si
 test("a deactivated firm cuts every member at once and voids its invites", async () => {
   const w = await world;
   const sent = await json(await invite(req(w.b, "POST", { email: "late-b@example.com", name: "FAKE Late", role: "staff" })));
-  await store.updateAttorney(w.B.id, { active: false }, "staff-1");
+  const kept = await json(await invite(req(w.b, "POST", { email: "kept-b@example.com", name: "FAKE Kept", role: "staff" })));
+  const setFirm = (active: boolean) => firmPatch(req("dev-token", "PATCH", { active }), ctx(w.B.id));
+  assert.equal((await setFirm(false)).status, 200);
   assert.equal((await list(req(w.b))).status, 401);
   assert.equal((await signIn("owner-b@example.com")).status, 401);
   assert.equal((await accept(req("", "POST", { token: sent.body.token, password: PASSWORD }))).status, 410);
-  await store.updateAttorney(w.B.id, { active: true }, "staff-1");
+  assert.equal((await setFirm(true)).status, 200);
+  assert.equal((await list(req(w.b))).status, 401); // the old session does not come back
+  assert.equal((await accept(req("", "POST", { token: kept.body.token, password: PASSWORD }))).status, 410); // nor the unused invite
 });
 
 test("15 minutes without acknowledging: the firm loses the lead, the next firm gets it, then the staff queue", async () => {

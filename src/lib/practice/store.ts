@@ -177,12 +177,21 @@ export async function acceptInvite(token: string, password: string): Promise<"ok
   return "ok";
 }
 
+/** A deactivated firm loses every session and unused invite for good, so reactivating it brings none of them back. */
+export function voidFirm(practiceId: string) {
+  for (const [k, s] of state().sessions) if (state().members.get(s.memberId)?.practiceId === practiceId) state().sessions.delete(k);
+  for (const [k, i] of state().invites) if (i.practiceId === practiceId) state().invites.delete(k);
+}
+
 export async function setMemberActive(actor: PracticeActor, memberId: string, active: boolean): Promise<"ok" | "not_found" | "last_owner"> {
   const m = state().members.get(memberId);
   if (!m || m.practiceId !== actor.practiceId) return "not_found";
   if (!active && m.role === "owner" && ![...state().members.values()].some((x) => x.id !== m.id && x.practiceId === m.practiceId && x.role === "owner" && x.active)) return "last_owner";
   m.active = active;
-  if (!active) for (const [k, s] of state().sessions) if (s.memberId === m.id) state().sessions.delete(k);
+  if (!active) {
+    for (const [k, s] of state().sessions) if (s.memberId === m.id) state().sessions.delete(k);
+    for (const [k, i] of state().invites) if (i.invitedBy === m.id) state().invites.delete(k); // stays void if they return
+  }
   await audit(actor, active ? "practice.member_reactivated" : "practice.member_deactivated", null, { memberId });
   return "ok";
 }

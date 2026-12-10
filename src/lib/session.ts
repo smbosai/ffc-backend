@@ -25,7 +25,7 @@ const blocked = new WeakMap<Request, "password_change_required">();
 
 /** FFC staff only (practice sessions never pass). Accepts `Authorization: Bearer <token>` (same for browser and native shell). */
 export async function requireStaff(req: Request, opts: { allowPasswordChange?: boolean } = {}): Promise<Actor | null> {
-  const practiceSession = (req.headers.get("authorization") ?? "").includes(PRACTICE_TOKEN_PREFIX);
+  const practiceSession = new RegExp(`^bearer\\s+${PRACTICE_TOKEN_PREFIX}`, "i").test(req.headers.get("authorization") ?? "");
   if (practiceSession) return null; // an outside firm's session is never staff, not even with login off
   if (devNoAuth()) { // local development on sample data only, see ./mode
     await store.record({ leadId: null, actor: "dev-no-auth", action: "auth.dev_bypass", detail: { method: req.method, path: new URL(req.url).pathname } });

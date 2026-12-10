@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Bell, CalendarDays, Inbox, ListChecks, LogOut, Send, Settings, Sparkles, UserCog, Users, type LucideIcon } from "lucide-react";
+import { Bell, Building2, CalendarDays, Inbox, ListChecks, LogOut, Send, Settings, Sparkles, UserCog, Users, type LucideIcon } from "lucide-react";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { api, clearToken, getToken } from "@/lib/client";
@@ -20,6 +20,7 @@ const MAIN: Item[] = [
 const TEAM: Item[] = [
   { label: "Staff", icon: UserCog, href: "/staff", adminOnly: true },
   { label: "Settings", icon: Settings, href: "/account/password" },
+  { label: "Firm portal (demo)", icon: Building2, href: "/practice" },
 ];
 
 /** Column 1: brand, navigation and who is signed in. Wraps every screen except sign-in. */
@@ -28,7 +29,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [me, setMe] = useState<{ role?: string; name?: string }>({});
   const [fresh, setFresh] = useState(0);
-  const bare = path === "/sign-in";
+  const bare = path === "/sign-in" || path.startsWith("/practice"); // firm users never see the staff shell
 
   useEffect(() => {
     if (bare || !getToken()) return;
