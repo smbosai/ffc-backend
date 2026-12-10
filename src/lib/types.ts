@@ -47,7 +47,7 @@ export interface Source {
   practice: string;
   lang: Lang;
   utm: Partial<Record<"utm_source" | "utm_medium" | "utm_campaign" | "utm_term" | "utm_content" | "gclid" | "fbclid", string>>;
-  channel: "website" | "call" | "ai_qualifier" | "manual";
+  channel: "website" | "call" | "phone_agent" | "ai_qualifier" | "manual"; // phone_agent: a person typed it in during a call
 }
 
 export interface Lead {
@@ -90,7 +90,7 @@ export interface Note {
   createdAt: string;
 }
 
-export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added" | "staff.created" | "staff.role_changed" | "staff.password_changed" | "staff.password_reset" | "staff.deactivated" | "staff.reactivated" | "attorney.created" | "attorney.updated" | "referral.created" | "referral.outcome" | "ai.suggestion_created" | "ai.review_approved" | "ai.review_rejected" | "auth.dev_bypass" | "lead.rules_checked" | "lead.assigned" | "lead.queued" | "practice.login" | "practice.invited" | "practice.joined" | "practice.member_deactivated" | "practice.member_reactivated" | "practice.listed" | "practice.viewed" | "practice.acknowledged" | "practice.declined" | "practice.outcome" | "practice.note" | "practice.revoked" | "lead.move_reason" | "firm.paused" | "firm.resumed" | "billing.terms_published" | "billing.terms_accepted" | "billing.charged" | "billing.credited" | "billing.voided" | "billing.signer_unclear" | "referral.confirmed_by_staff";
+export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added" | "staff.created" | "staff.role_changed" | "staff.password_changed" | "staff.password_reset" | "staff.deactivated" | "staff.reactivated" | "attorney.created" | "attorney.updated" | "referral.created" | "referral.outcome" | "ai.suggestion_created" | "ai.review_approved" | "ai.review_rejected" | "auth.dev_bypass" | "lead.rules_checked" | "lead.assigned" | "lead.queued" | "practice.login" | "practice.invited" | "practice.joined" | "practice.member_deactivated" | "practice.member_reactivated" | "practice.listed" | "practice.viewed" | "practice.acknowledged" | "practice.declined" | "practice.outcome" | "practice.note" | "practice.revoked" | "lead.move_reason" | "firm.paused" | "firm.resumed" | "billing.terms_published" | "billing.terms_accepted" | "billing.charged" | "billing.credited" | "billing.voided" | "billing.signer_unclear" | "referral.confirmed_by_staff" | "phone.presence" | "phone.answered" | "phone.declined" | "phone.ended" | "phone.disposition";
 
 export interface AuditEvent {
   id: string;
