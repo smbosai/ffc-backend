@@ -76,6 +76,20 @@ export const mockModel: QualifierModel = {
       case "type": { const hit = TYPE_WORDS.find(([, re]) => re.test(fold(text))); return hit ? { extracted: { accidentType: hit[0] }, exit: hit[0] === "wrongful-death" ? "wrongful_death" : null, next: null } : none; }
       case "date": { const v = date(text); return v ? { extracted: { accidentDate: v }, exit: null, next: null } : none; }
       case "state": { const st = state(text); return st ? { extracted: { state: st }, exit: null, next: null } : none; }
+      case "when": {
+        const v = date(text); if (v) return { extracted: { accidentDate: v }, exit: null, next: null };
+        const t = fold(text);
+        const w = /today|yesterday|this week|last week|days? ago|hoy|ayer|anoche|esta semana|semana pasada|hace (unos |pocos )?dias/.test(t) ? "week"
+          : /last month|this month|weeks ago|mes pasado|este mes|hace (unas |varias |\d+ )?semanas/.test(t) ? "month"
+          : /years ago|over a year|more than a year|hace (mas de un|dos|tres|\d+) anos?|ano pasado/.test(t) && !/last year|ano pasado/.test(t) ? "older"
+          : /months? ago|this year|hace (un |\d+ )?mes(es)?|este ano/.test(t) ? "year" : undefined;
+        return w ? { extracted: { accidentWhen: w }, exit: null, next: null } : none;
+      }
+      case "party": {
+        const t = fold(text);
+        const p = /company|business|store|empresa|negocio|compania|tienda|walmart|amazon|restaurant/.test(t) ? "company" : /not sure|idk|no se|no estoy/.test(t) ? "unsure" : /driver|someone|a guy|a lady|neighbor|conductor|chofer|alguien|vecino|senor|senora/.test(t) ? "person" : undefined;
+        return p ? { extracted: { otherPartyType: p }, exit: null, next: null } : none;
+      }
       case "city": return text.trim() ? { extracted: { city: text.trim().slice(0, 80) }, exit: null, next: null } : none;
       case "injured": return d ? { extracted: { injured: d }, exit: null, next: null } : none;
       case "treatment": { const t = fold(text); return /not yet|todavia no|aun no|no todavia|hasn t|haven t|not been/.test(t) ? { extracted: { treatment: "notyet" }, exit: null, next: null } : d ? { extracted: { treatment: d }, exit: null, next: null } : none; }
