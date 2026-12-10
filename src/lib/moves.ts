@@ -37,8 +37,10 @@ export function moveError(lead: Pick<Lead, "status">, to: LeadStatus, by: "staff
 }
 
 /** Why `lead` cannot be referred to an attorney right now, or null. (Consent, AI review and attorney checks are separate.) */
-export function referBlock(lead: Pick<Lead, "status" | "represented">): "represented" | "not_qualified" | null {
+export function referBlock(lead: Pick<Lead, "status" | "represented"> & Partial<Pick<Lead, "spamSuspect">>): "possible_spam" | "represented" | "not_qualified" | null {
+  if (lead.spamSuspect) return "possible_spam"; // no firm until an admin clears the flag
   if (lead.represented === "yes") return "represented";
   return lead.status === "qualified" || lead.status === "sent_to_attorney" ? null : "not_qualified";
 }
-export const REFER_BLOCK_TEXT = { represented: "This person already has a lawyer, so they cannot be referred.", not_qualified: "Mark the lead Qualified before referring it." } as const;
+export const REFER_BLOCK_TEXT = {
+  possible_spam: "Flagged as possible spam. An admin must clear the flag before it can be referred.", represented: "This person already has a lawyer, so they cannot be referred.", not_qualified: "Mark the lead Qualified before referring it." } as const;

@@ -24,7 +24,7 @@ export function fakeLead(c: Case): Lead {
     id: "eval", createdAt: t, updatedAt: t, status: "new", name: "FAKE Eval", phone: "5550100000", email: "", bestTime: (o.bestTime as Lead["bestTime"]) ?? "", language: c.lang,
     accidentType: "", state: (o.state as string) ?? "", city: (o.city as string) ?? "", accidentDate: (o.accidentDate as string) ?? "", where: "", description: "",
     injured: (o.injured as Lead["injured"]) ?? "", treatment: (o.treatment as Lead["treatment"]) ?? "", fault: (o.fault as Lead["fault"]) ?? "", represented: (o.represented as Lead["represented"]) ?? "",
-    policeReport: (o.policeReport as Lead["policeReport"]) ?? "", accidentWhen: "", otherPartyType: "", otherPartyCompany: "", qualifiedAt: null, qualifiedBy: "",
+    policeReport: (o.policeReport as Lead["policeReport"]) ?? "", accidentWhen: "", otherPartyType: "", otherPartyCompany: "", spamSuspect: "", qualifiedAt: null, qualifiedBy: "",
     consent: { given: o.consent !== false, version: "2026-12-v1", text: "FAKE", ip: "", userAgent: "", at: t, sourceUrl: "" },
     source: { url: "", state: (o.state as string) ?? "", city: (o.city as string) ?? "", practice: c.practice, lang: c.lang, utm: {}, channel: "website" },
   };

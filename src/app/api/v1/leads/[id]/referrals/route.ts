@@ -35,6 +35,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/r
   if (out === "do_not_contact") return json({ ok: false, error: "do_not_contact" }, 409);
   if (out === "needs_review") return json({ ok: false, error: "ai_review_required" }, 409);
   if (out === "represented") return json({ ok: false, error: "already_represented" }, 409);
+  if (out === "possible_spam") return json({ ok: false, error: "possible_spam" }, 409);
   if (out === "not_qualified") return json({ ok: false, error: "not_qualified" }, 409);
   if (out === "inactive") return json({ ok: false, error: "attorney_inactive" }, 409);
   if (out === "paused") return json({ ok: false, error: "attorney_paused" }, 409);
