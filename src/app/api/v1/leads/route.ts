@@ -1,0 +1,54 @@
+import { after } from "next/server";
+import { store } from "@/lib/store";
+import { autoAssignOn, expect, processLead, startSweeper } from "@/lib/routing/router";
+import { clientMeta, requireStaff, idempotencyKey, isIntake, json, unauthorized, unavailable } from "@/lib/session";
+import { parseIntake, parseStatus } from "@/lib/validate";
+import { LANGS, type Lang } from "@/lib/types";
+
+// Never log request or lead bodies (PII).
+
+export async function GET(req: Request) {
+  const down = unavailable(); if (down) return down;
+  const actor = await requireStaff(req);
+  if (!actor) return unauthorized(req);
+  const q = new URL(req.url).searchParams;
+  const lang = q.get("language");
+  const leads = await store.list({
+    status: parseStatus(q.get("status")) ?? undefined,
+    state: q.get("state")?.toUpperCase() || undefined,
+    practice: q.get("practice") || undefined,
+    language: lang && (LANGS as readonly string[]).includes(lang) ? (lang as Lang) : undefined,
+  });
+  // Audit who listed what (counts and filter names only, never lead data).
+  await store.record({ leadId: null, actor: actor.id, action: "lead.listed", detail: { count: String(leads.length), filters: [...q.keys()].join(",") } });
+  return json({ ok: true, leads });
+}
+
+export async function POST(req: Request) {
+  const down = unavailable(); if (down) return down;
+  // A request that presents the intake header is the website: its secret must be right. No staff session stands in for it.
+  const actor = req.headers.has("x-ffc-intake-secret") ? null : await requireStaff(req);
+  if (!actor && !isIntake(req)) return unauthorized(req);
+  // Flood guard for intake (the website forwards the claimant IP in x-forwarded-for): per-IP and global.
+  if (!actor) {
+    const { ip } = clientMeta(req, isIntake(req));
+    // No forwarded client IP (e.g. server-side call without it): skip the per-IP bucket, keep the global one,
+    // so one shared "unknown" key cannot lock out every claimant.
+    const okIp = ip ? await store.allow(`intake:ip:${ip}`, 10, 600) : true;
+    const okAll = await store.allow("intake:all", 300, 600);
+    if (!okIp || !okAll) return Response.json({ ok: false, error: "rate_limited" }, { status: 429, headers: { "retry-after": "600", "cache-control": "no-store" } });
+  }
+  let body: unknown;
+  try { body = await req.json(); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
+  const r = parseIntake(body);
+  if (!r.ok) return json({ ok: false, error: r.error }, 422);
+  // Save first, alert second: persist before anything else (notifications, forwarding) can fail.
+  const lead = await store.create(r.value, actor ? "manual" : "website", { ...clientMeta(req, !actor && isIntake(req)), key: idempotencyKey(req) });
+  // Qualify and assign after the reply is sent: the website waits at most 3 s per try.
+  if (!lead.duplicate && autoAssignOn()) {
+    expect(lead.id); startSweeper();
+    after(() => processLead(lead.id));
+  }
+  // A retried submission (same Idempotency-Key) returns the lead already saved: 200, not a second row.
+  return lead.duplicate ? json({ ok: true, id: lead.id, duplicate: true }, 200) : json({ ok: true, id: lead.id }, 201);
+}

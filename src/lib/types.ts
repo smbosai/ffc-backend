@@ -1,0 +1,158 @@
+// Data model for the leads app. Mirrors the website's /get-started payload.
+// PII: every Lead field is sensitive. Never log a lead body.
+
+export const STATUSES = ["new", "contacted", "qualified", "sent_to_attorney", "signed", "closed_lost"] as const;
+export type LeadStatus = (typeof STATUSES)[number];
+
+export const STATUS_LABEL: Record<LeadStatus, string> = {
+  new: "New",
+  contacted: "Contacted",
+  qualified: "Qualified",
+  sent_to_attorney: "Sent to attorney",
+  signed: "Signed",
+  closed_lost: "Closed – lost",
+};
+
+export const LANGS = ["en", "es"] as const;
+export type Lang = (typeof LANGS)[number];
+
+export type YesNo = "yes" | "no" | "";
+export type Treatment = "yes" | "notyet" | "no" | "";
+export type Fault = "no" | "partly" | "unsure" | "";
+
+export interface Consent {
+  given: boolean;
+  version: string; // id in src/lib/consent.ts
+  text: string; // exact wording of that version, copied at intake (TCPA)
+  ip: string;
+  userAgent: string;
+  at: string; // ISO timestamp (server time)
+  sourceUrl: string; // page it was given on
+}
+
+export interface Source {
+  url: string;
+  state: string; // 2-letter code, may be ""
+  city: string;
+  practice: string;
+  lang: Lang;
+  utm: Partial<Record<"utm_source" | "utm_medium" | "utm_campaign" | "utm_term" | "utm_content" | "gclid" | "fbclid", string>>;
+  channel: "website" | "call" | "ai_qualifier" | "manual";
+}
+
+export interface Lead {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  status: LeadStatus;
+  // contact
+  name: string;
+  phone: string;
+  email: string;
+  bestTime: "" | "morning" | "afternoon" | "evening";
+  language: Lang;
+  // accident
+  accidentType: string;
+  state: string;
+  city: string;
+  accidentDate: string; // YYYY-MM-DD or ""
+  where: string;
+  description: string;
+  injured: YesNo;
+  treatment: Treatment;
+  fault: Fault;
+  represented: YesNo; // already has a lawyer
+  policeReport: YesNo;
+  qualifiedAt: string | null; // when the basic non-medical questions were completed
+  qualifiedBy: "" | "form" | "ai" | "staff";
+  consent: Consent;
+  source: Source;
+}
+
+export interface Note {
+  id: string;
+  leadId: string;
+  author: string;
+  body: string;
+  createdAt: string;
+}
+
+export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added" | "staff.created" | "staff.role_changed" | "staff.password_changed" | "staff.password_reset" | "staff.deactivated" | "staff.reactivated" | "attorney.created" | "attorney.updated" | "referral.created" | "referral.outcome" | "ai.suggestion_created" | "ai.review_approved" | "ai.review_rejected" | "auth.dev_bypass" | "lead.rules_checked" | "lead.assigned" | "lead.queued" | "practice.login" | "practice.invited" | "practice.joined" | "practice.member_deactivated" | "practice.member_reactivated" | "practice.listed" | "practice.viewed" | "practice.acknowledged" | "practice.declined" | "practice.outcome" | "practice.note" | "practice.revoked" | "lead.move_reason";
+
+export interface AuditEvent {
+  id: string;
+  leadId: string | null; // null for list-level and attorney events
+  actor: string; // staff user id, or "intake"
+  action: AuditAction;
+  detail: Record<string, string>; // field names / status values only, never PII values
+  at: string;
+}
+
+export interface LeadFilters {
+  status?: LeadStatus;
+  state?: string;
+  practice?: string; // practice slug, e.g. "car-accidents"
+  language?: Lang;
+}
+
+// ---- Attorney clients and referrals. We CONNECT/REFER leads; we are not a law firm.
+export const REFERRAL_METHODS = ["email", "phone", "portal", "manual"] as const;
+export type ReferralMethod = (typeof REFERRAL_METHODS)[number];
+export const REFERRAL_OUTCOMES = ["pending", "accepted", "declined", "signed", "no_response", "expired", "withdrawn"] as const; // no_response = the firm could not reach the person
+/** Set only by the server when it takes a lead back (router, or staff moving it out of Sent/Signed). */
+export const SYSTEM_OUTCOMES: readonly string[] = ["expired", "withdrawn"];
+export type ReferralOutcome = (typeof REFERRAL_OUTCOMES)[number];
+
+/** Lead fields that may be shared with an attorney firm. Anything else is never copied. */
+export const SHAREABLE_FIELDS = ["name", "phone", "email", "bestTime", "language", "accidentType", "state", "city", "accidentDate", "where", "description", "injured", "treatment", "fault", "represented", "policeReport"] as const;
+export type ShareableField = (typeof SHAREABLE_FIELDS)[number];
+/** Shared by default; free-text `description` must be ticked on purpose. */
+export const DEFAULT_SHARED: ShareableField[] = SHAREABLE_FIELDS.filter((f) => f !== "description");
+
+export interface Attorney {
+  id: string;
+  createdAt: string;
+  firm: string;
+  contactName: string;
+  phone: string;
+  email: string;
+  states: string[]; // 2-letter codes; required, at least one
+  cities: string[]; // city slugs; empty = every city in those states
+  accidentTypes: string[]; // empty = every type
+  languages: Lang[]; // at least one
+  active: boolean;
+  notes: string;
+}
+
+export interface Referral {
+  id: string;
+  leadId: string;
+  attorneyId: string;
+  firm: string;
+  sentAt: string;
+  sentBy: string;
+  method: ReferralMethod;
+  sharedFields: ShareableField[];
+  snapshot: Record<string, string>; // exactly what was shared, as of sentAt
+  outcome: ReferralOutcome;
+  outcomeAt: string | null;
+  note: string;
+}
+
+// ---- AI qualifier suggestions. The AI never writes to the lead: it proposes, staff accept or edit.
+/** Fields whose old/new values are safe to put in the audit trail (enums and dates; no free text). */
+const AUDIT_VALUES = ["accidentType", "accidentDate", "state", "injured", "treatment", "fault", "represented", "policeReport", "language"];
+export function auditChanges(before: object, patch: object): string {
+  const b = before as Record<string, unknown>;
+  return Object.entries(patch).filter(([k, v]) => String(b[k] ?? "") !== String(v ?? ""))
+    .map(([k, v]) => (AUDIT_VALUES.includes(k) ? `${k}: ${b[k] || "(empty)"} -> ${v || "(empty)"}` : `${k}: changed`)).join("; ");
+}
+export type SuggestionStatus = "pending" | "accepted" | "rejected";
+export interface AiSuggestion {
+  id: string; leadId: string; createdAt: string;
+  source: string; // audit actor / prompt version, e.g. "ai:qualifier-v1"
+  fields: import("./validate").QualifierPatch; // proposed values, already validated
+  unmapped: Record<string, string>; // heard but no field exists yet (e.g. fault "mostly"); read-only for staff
+  transcript: { role: "ai" | "lead"; template?: string; text: string }[]; // REDACTED, sensitive: staff only
+  status: SuggestionStatus; reviewedBy: string; reviewedAt: string | null;
+}

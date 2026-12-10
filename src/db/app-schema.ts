@@ -1,0 +1,130 @@
+import { boolean, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { STATUSES } from "@/lib/types";
+
+export const leadStatus = pgEnum("lead_status", STATUSES);
+
+export const leads = pgTable(
+  "leads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    status: leadStatus("status").notNull().default("new"),
+    // PII
+    name: text("name").notNull(),
+    phone: text("phone").notNull(),
+    email: text("email").notNull().default(""),
+    bestTime: text("best_time").notNull().default(""),
+    language: text("language").notNull().default("en"),
+    // accident
+    accidentType: text("accident_type").notNull().default(""),
+    state: text("state").notNull().default(""),
+    city: text("city").notNull().default(""),
+    accidentDate: date("accident_date"),
+    where: text("where_text").notNull().default(""),
+    description: text("description").notNull().default(""),
+    injured: text("injured").notNull().default(""),
+    treatment: text("treatment").notNull().default(""),
+    fault: text("fault").notNull().default(""),
+    represented: text("represented").notNull().default(""),
+    policeReport: text("police_report").notNull().default(""),
+    qualifiedAt: timestamp("qualified_at", { withTimezone: true }),
+    qualifiedBy: text("qualified_by").notNull().default(""),
+    // consent (TCPA): exact text + time + page
+    consentGiven: boolean("consent_given").notNull(),
+    consentVersion: text("consent_version").notNull().default(""),
+    consentText: text("consent_text").notNull(),
+    consentIp: text("consent_ip").notNull().default(""),
+    consentUserAgent: text("consent_user_agent").notNull().default(""),
+    consentAt: timestamp("consent_at", { withTimezone: true }).notNull(),
+    consentSourceUrl: text("consent_source_url").notNull().default(""),
+    // source
+    sourceUrl: text("source_url").notNull().default(""),
+    sourceChannel: text("source_channel").notNull().default("website"),
+    sourcePractice: text("source_practice").notNull().default(""),
+    intakeKey: text("intake_key").unique(), // Idempotency-Key from the website: a retried submission returns the same lead
+    utm: jsonb("utm").$type<Record<string, string>>().notNull().default({}),
+  },
+  (t) => [index("leads_status_idx").on(t.status), index("leads_state_idx").on(t.state), index("leads_created_idx").on(t.createdAt)],
+);
+
+export const notes = pgTable("lead_notes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  leadId: uuid("lead_id").notNull().references(() => leads.id, { onDelete: "cascade" }),
+  author: text("author").notNull(),
+  body: text("body").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Append-only. detail holds field names / status values, never PII values.
+export const auditEvents = pgTable(
+  "audit_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id").references(() => leads.id), // null for list-level events (lead.listed)
+    actor: text("actor").notNull(),
+    action: text("action").notNull(),
+    detail: jsonb("detail").$type<Record<string, string>>().notNull().default({}),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("audit_lead_idx").on(t.leadId)],
+);
+
+// Fixed-window counters for intake rate limiting (serverless-safe: state lives in Postgres).
+export const intakeHits = pgTable("intake_hits", {
+  key: text("key").primaryKey(),
+  windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+  count: integer("count").notNull(),
+});
+
+// Attorney clients we refer leads to. Matching uses states (required), cities / accident types (empty = all), languages.
+export const attorneys = pgTable("attorneys", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  firm: text("firm").notNull(),
+  contactName: text("contact_name").notNull().default(""),
+  phone: text("phone").notNull().default(""),
+  email: text("email").notNull().default(""),
+  states: text("states").array().notNull(),
+  cities: text("cities").array().notNull().default([]),
+  accidentTypes: text("accident_types").array().notNull().default([]),
+  languages: text("languages").array().notNull(),
+  active: boolean("active").notNull().default(true),
+  notes: text("notes").notNull().default(""),
+});
+
+// "Sent to attorney" record: when, by whom, how, and exactly what was shared (snapshot of the values).
+export const aiSuggestions = pgTable(
+  "ai_suggestions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id").notNull().references(() => leads.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    source: text("source").notNull(),
+    fields: jsonb("fields").$type<Record<string, string>>().notNull(),
+    unmapped: jsonb("unmapped").$type<Record<string, string>>().notNull(),
+    transcript: jsonb("transcript").$type<{ role: "ai" | "lead"; template?: string; text: string }[]>().notNull(),
+    status: text("status").notNull().default("pending"),
+    reviewedBy: text("reviewed_by").notNull().default(""),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  },
+  (t) => [index("ai_suggestions_lead_idx").on(t.leadId)],
+);
+
+export const referrals = pgTable(
+  "referrals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id").notNull().references(() => leads.id),
+    attorneyId: uuid("attorney_id").notNull().references(() => attorneys.id),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+    sentBy: text("sent_by").notNull(),
+    method: text("method").notNull().default("manual"),
+    sharedFields: text("shared_fields").array().notNull(),
+    snapshot: jsonb("snapshot").$type<Record<string, string>>().notNull(),
+    outcome: text("outcome").notNull().default("pending"),
+    outcomeAt: timestamp("outcome_at", { withTimezone: true }),
+    note: text("note").notNull().default(""),
+  },
+  (t) => [index("referrals_lead_idx").on(t.leadId), index("referrals_attorney_idx").on(t.attorneyId)],
+);

@@ -1,4 +1,7 @@
 import type { NextConfig } from "next";
+import { assertNoAuthFlagSafe } from "./src/lib/mode";
+
+assertNoAuthFlagSafe();
 
 const nextConfig: NextConfig = {
   // Dev server only: extra origins allowed to load dev assets (e.g. a Tailscale address).

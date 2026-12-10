@@ -1,0 +1,219 @@
+// Repository interface + in-memory implementation with FAKE sample data.
+// Nothing outside this file knows where leads live.
+import { auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralOutcome, type ReferralMethod, type ShareableField } from "./types";
+import { type AttorneyInput, type IntakeInput, type QualifierPatch } from "./validate";
+import { usingDatabase } from "./mode";
+import { referBlock } from "./moves";
+import { DbStore } from "./store-db";
+import { practiceSlug } from "./practices";
+import { matchAttorneys, snapshotOf } from "./referrals";
+
+export interface IntakeMeta { ip: string; userAgent: string; key?: string }
+
+export interface LeadStore {
+  list(f: LeadFilters): Promise<Lead[]>;
+  get(id: string): Promise<Lead | null>;
+  create(input: IntakeInput, channel: Lead["source"]["channel"], meta: IntakeMeta): Promise<Lead & { duplicate?: boolean }>;
+  /** With `expected`, writes only if the status is still that (else "conflict"). */
+  setStatus(id: string, status: LeadStatus, actor: string, expected?: LeadStatus): Promise<Lead | "conflict" | null>;
+  notes(leadId: string): Promise<Note[]>;
+  addNote(leadId: string, author: string, body: string): Promise<Note | null>;
+  audit(leadId: string): Promise<AuditEvent[]>;
+  record(e: Omit<AuditEvent, "id" | "at">): Promise<void>;
+  updateQualifier(id: string, patch: QualifierPatch, actor: string): Promise<Lead | null>;
+  attorneys(): Promise<Attorney[]>;
+  attorney(id: string): Promise<Attorney | null>;
+  createAttorney(input: AttorneyInput, actor: string): Promise<Attorney>;
+  updateAttorney(id: string, patch: Partial<AttorneyInput>, actor: string): Promise<Attorney | null>;
+  /** Active attorneys whose states/cities/types/languages cover this lead. */
+  matches(lead: Lead): Promise<Attorney[]>;
+  /** Snapshots the chosen fields, records the referral, moves the lead to sent_to_attorney. */
+  refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string }): Promise<Referral | "no_lead" | "no_attorney" | "no_consent" | "represented" | "inactive" | "not_a_match" | "needs_review" | "not_qualified">;
+  referrals(leadId: string): Promise<Referral[]>;
+  setReferralOutcome(id: string, outcome: ReferralOutcome, actor: string, note?: string): Promise<Referral | null>;
+  /** AI proposals. The AI never edits the lead: staff accept (optionally with edits) or reject. */
+  addSuggestion(leadId: string, s: { source: string; fields: QualifierPatch; unmapped: Record<string, string>; transcript: AiSuggestion["transcript"] }): Promise<AiSuggestion | null>;
+  suggestions(leadId: string): Promise<AiSuggestion[]>;
+  reviewSuggestion(id: string, decision: "accept" | "reject", actor: string, edits?: QualifierPatch): Promise<(AiSuggestion & { kept?: string[] }) | "not_found" | "already_reviewed">;
+  /** Fixed-window rate limit. Returns false when `key` has used up `limit` hits in the current window. */
+  allow(key: string, limit: number, windowSec: number): Promise<boolean>;
+}
+
+const uid = () => crypto.randomUUID();
+const now = () => new Date().toISOString();
+const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
+
+function sample(i: number, p: Partial<Lead> & { name: string }): Lead {
+  const created = ago(i * 7 + 1);
+  const lead: Lead = {
+    id: `sample-${i}`, createdAt: created, updatedAt: created, status: "new",
+    phone: "(555) 010-01" + String(10 + i), email: "", bestTime: "", language: "en",
+    accidentType: "Car Accidents", state: "FL", city: "Miami", accidentDate: "", where: "", description: "",
+    injured: "yes", treatment: "yes", fault: "no", represented: "no", policeReport: "", qualifiedAt: null, qualifiedBy: "",
+    consent: { given: true, version: "2026-12-v1", text: "FAKE SAMPLE consent text.", ip: "", userAgent: "", at: created, sourceUrl: "https://faultfreeclaims.com/get-started" },
+    source: { url: "https://faultfreeclaims.com/get-started", state: "FL", city: "miami", practice: "car-accidents", lang: "en", utm: {}, channel: "website" },
+    ...p,
+  };
+  lead.source = { ...lead.source, state: lead.state, practice: practiceSlug("", lead.accidentType) };
+  return lead;
+}
+
+// FAKE people and 555 numbers only.
+const seed: Lead[] = [
+  sample(0, { name: "Test Person One", description: "Rear-ended at a red light, neck pain.", accidentDate: "2026-12-05" }),
+  sample(1, { name: "Prueba Dos", language: "es", state: "MS", city: "Jackson", accidentType: "Truck Accidents", fault: "unsure", description: "Choque con camión en la autopista.", source: { url: "https://faultfreeclaims.com/es/get-started", state: "MS", city: "jackson", practice: "truck-accidents", lang: "es", utm: { utm_source: "google" }, channel: "website" } }),
+  sample(2, { name: "Test Person Three", status: "contacted", state: "GA", city: "Atlanta", accidentType: "Motorcycle Accidents", treatment: "notyet" }),
+  sample(3, { name: "Test Person Four", status: "qualified", state: "FL", city: "Tampa", accidentType: "Slip & Fall", fault: "partly" }),
+  sample(4, { name: "Test Person Five", status: "sent_to_attorney", state: "NC", city: "Charlotte", represented: "no" }),
+  sample(5, { name: "Test Person Six", status: "closed_lost", state: "FL", city: "Orlando", represented: "yes" }),
+];
+
+// Invented firms for the local demo: "(Sample)" in every name, 555-01xx phones, example.com addresses, no bar numbers.
+const firm = (n: number, name: string, contactName: string, states: string[], accidentTypes: string[], active = true): Attorney => ({
+  id: `sample-attorney-${n}`, createdAt: ago(n * 24), firm: `${name} (Sample)`, contactName, phone: `(555) 010-017${n}`, email: `intake${n}@example.com`,
+  states, cities: [], accidentTypes, languages: n % 2 ? ["en", "es"] : ["en"], active, notes: "FAKE sample record. Not a real attorney or firm.",
+});
+export const SAMPLE_ATTORNEYS: Attorney[] = [
+  firm(1, "Testerly Injury Group", "Alex Placeholder", ["FL"], ["car-accidents", "truck-accidents", "slip-and-fall"]),
+  firm(2, "Demo & Mockwell", "Jordan Sampleton", ["GA"], ["car-accidents", "slip-and-fall", "motorcycle-accidents"]),
+  firm(3, "Fictional Riders Law", "Casey Notreal", ["NC"], ["motorcycle-accidents", "car-accidents"]),
+  firm(4, "Parish Placeholder Counsel", "Robin Exampleaux", ["LA"], ["car-accidents"], false), // paused, to see that guard
+  firm(5, "Mockingdale Workplace Law", "Sam Dummyfield", ["TN"], ["workplace-injuries"]),
+];
+
+class MemoryStore implements LeadStore {
+  private leads = new Map<string, Lead>(seed.map((l) => [l.id, l]));
+  private keys = new Map<string, string>(); // Idempotency-Key -> lead id
+  private _notes: Note[] = [];
+  private _audit: AuditEvent[] = [];
+
+  async list(f: LeadFilters) {
+    return [...this.leads.values()]
+      .filter((l) => (!f.status || l.status === f.status) && (!f.state || l.state === f.state) &&
+        (!f.practice || l.source.practice === f.practice) && (!f.language || l.language === f.language))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+  async get(id: string) { return this.leads.get(id) ?? null; }
+  async create(input: IntakeInput, channel: Lead["source"]["channel"], meta: IntakeMeta) {
+    const dupId = meta.key ? this.keys.get(meta.key) : undefined;
+    if (dupId) return { ...(this.leads.get(dupId) as Lead), duplicate: true };
+    const t = now();
+    const place = input.source.state || "";
+    const lead: Lead = {
+      id: uid(), createdAt: t, updatedAt: t, status: "new",
+      name: input.name, phone: input.phone, email: input.email, bestTime: input.bestTime, language: input.source.lang,
+      accidentType: input.accidentType, state: place, city: input.source.city, accidentDate: input.date, where: input.where,
+      description: input.description, injured: input.injured, treatment: input.treatment, fault: input.fault, represented: input.represented,
+      policeReport: input.policeReport, qualifiedAt: null, qualifiedBy: "",
+      consent: { given: true, version: input.consentVersion, text: input.consentText, ip: meta.ip, userAgent: meta.userAgent, at: t, sourceUrl: input.source.url },
+      source: { url: input.source.url, state: input.source.state, city: input.source.city, practice: input.source.practice, lang: input.source.lang, utm: input.source.utm, channel },
+    };
+    this.leads.set(lead.id, lead);
+    if (meta.key) this.keys.set(meta.key, lead.id);
+    await this.record({ leadId: lead.id, actor: "intake", action: "lead.created", detail: { channel } });
+    return lead;
+  }
+  async setStatus(id: string, status: LeadStatus, actor: string, expected?: LeadStatus) {
+    const l = this.leads.get(id);
+    if (!l) return null;
+    if (expected && l.status !== expected) return "conflict" as const;
+    const from = l.status;
+    l.status = status; l.updatedAt = now();
+    await this.record({ leadId: id, actor, action: "lead.status_changed", detail: { from, to: status } });
+    return l;
+  }
+  async notes(leadId: string) { return this._notes.filter((n) => n.leadId === leadId); }
+  async addNote(leadId: string, author: string, body: string) {
+    if (!this.leads.has(leadId)) return null;
+    const n: Note = { id: uid(), leadId, author, body, createdAt: now() };
+    this._notes.push(n);
+    await this.record({ leadId, actor: author, action: "note.added", detail: {} });
+    return n;
+  }
+  async audit(leadId: string) { return this._audit.filter((e) => e.leadId === leadId); }
+  async record(e: Omit<AuditEvent, "id" | "at">) { this._audit.push({ ...e, id: uid(), at: now() }); }
+  // Only the dev server gets the demo firms; tests start with none.
+  private _attorneys = new Map<string, Attorney>(process.env.NODE_ENV === "development" ? SAMPLE_ATTORNEYS.map((a) => [a.id, { ...a }]) : []);
+  private _referrals: Referral[] = [];
+  async updateQualifier(id: string, patch: QualifierPatch, actor: string) {
+    const l = this.leads.get(id); if (!l) return null;
+    const changes = auditChanges(l, patch);
+    Object.assign(l, patch); if (patch.accidentType !== undefined) l.source.practice = practiceSlug("", patch.accidentType); l.updatedAt = now(); l.qualifiedAt = now(); l.qualifiedBy = actor === "ai" ? "ai" : "staff";
+    await this.record({ leadId: id, actor, action: "lead.updated", detail: { fields: Object.keys(patch).join(","), changes } });
+    return l;
+  }
+  async attorneys() { return [...this._attorneys.values()]; }
+  async attorney(id: string) { return this._attorneys.get(id) ?? null; }
+  async createAttorney(i: AttorneyInput, actor: string) {
+    const a: Attorney = { id: uid(), createdAt: now(), ...i };
+    this._attorneys.set(a.id, a);
+    await this.record({ leadId: null, actor, action: "attorney.created", detail: { attorneyId: a.id } });
+    return a;
+  }
+  async updateAttorney(id: string, patch: Partial<AttorneyInput>, actor: string) {
+    const a = this._attorneys.get(id); if (!a) return null;
+    Object.assign(a, patch);
+    await this.record({ leadId: null, actor, action: "attorney.updated", detail: { attorneyId: id, fields: Object.keys(patch).join(",") } });
+    return a;
+  }
+  async matches(l: Lead) { return matchAttorneys([...this._attorneys.values()], l); }
+  async refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string }) {
+    const l = this.leads.get(leadId); if (!l) return "no_lead" as const;
+    const a = this._attorneys.get(attorneyId); if (!a) return "no_attorney" as const;
+    if (!l.consent.given) return "no_consent" as const;
+    if (this._suggestions.some((x) => x.leadId === leadId && x.status === "pending")) return "needs_review" as const; // AI answers not yet reviewed by staff
+    const block = referBlock(l); if (block) return block; // has a lawyer, or not qualified yet
+    if (!a.active) return "inactive" as const;
+    if (!matchAttorneys([a], l).length) return "not_a_match" as const; // must cover the lead's state, language, type, city
+    const fields = o.fields ?? DEFAULT_SHARED;
+    const r: Referral = { id: uid(), leadId, attorneyId, firm: a.firm, sentAt: now(), sentBy: actor, method: o.method, sharedFields: fields, snapshot: snapshotOf(l, fields), outcome: "pending", outcomeAt: null, note: o.note };
+    this._referrals.push(r);
+    l.status = "sent_to_attorney"; l.updatedAt = r.sentAt;
+    await this.record({ leadId, actor, action: "referral.created", detail: { attorneyId, method: o.method, fields: fields.join(",") } });
+    return r;
+  }
+  async referrals(leadId: string) { return this._referrals.filter((r) => r.leadId === leadId); }
+  async setReferralOutcome(id: string, outcome: ReferralOutcome, actor: string, note?: string) {
+    const r = this._referrals.find((x) => x.id === id); if (!r) return null;
+    r.outcome = outcome; r.outcomeAt = now(); if (note) r.note = note;
+    await this.record({ leadId: r.leadId, actor, action: "referral.outcome", detail: { referralId: id, outcome } });
+    return r;
+  }
+  private _suggestions: AiSuggestion[] = [];
+  async addSuggestion(leadId: string, s: { source: string; fields: QualifierPatch; unmapped: Record<string, string>; transcript: AiSuggestion["transcript"] }) {
+    if (!this.leads.has(leadId)) return null;
+    const x: AiSuggestion = { id: uid(), leadId, createdAt: now(), ...s, status: "pending", reviewedBy: "", reviewedAt: null };
+    this._suggestions.push(x);
+    await this.record({ leadId, actor: s.source, action: "ai.suggestion_created", detail: { fields: Object.keys(s.fields).join(",") } });
+    return x;
+  }
+  async suggestions(leadId: string) { return this._suggestions.filter((x) => x.leadId === leadId); }
+  async reviewSuggestion(id: string, decision: "accept" | "reject", actor: string, edits?: QualifierPatch) {
+    const x = this._suggestions.find((y) => y.id === id); if (!x) return "not_found" as const;
+    if (x.status !== "pending") return "already_reviewed" as const;
+    const kept: string[] = [];
+    let changes = "";
+    if (decision === "accept") {
+      const patch = { ...(edits ?? x.fields) };
+      const before = { ...this.leads.get(x.leadId)! };
+      // The suggestion may be stale: it can never undo "already has a lawyer". Staff change that on the lead itself.
+      if (before.represented === "yes" && patch.represented !== undefined && patch.represented !== "yes") { delete patch.represented; kept.push("represented"); }
+      changes = auditChanges(before, patch);
+      if (Object.keys(patch).length) await this.updateQualifier(x.leadId, patch, actor);
+    }
+    x.status = decision === "accept" ? "accepted" : "rejected"; x.reviewedBy = actor; x.reviewedAt = now();
+    await this.record({ leadId: x.leadId, actor, action: decision === "accept" ? "ai.review_approved" : "ai.review_rejected", detail: { suggestionId: id, changes, kept: kept.join(",") } });
+    return { ...x, kept };
+  }
+  private hits = new Map<string, { start: number; n: number }>();
+  async allow(key: string, limit: number, windowSec: number) {
+    const t = Date.now(), h = this.hits.get(key);
+    if (!h || t - h.start >= windowSec * 1000) { this.hits.set(key, { start: t, n: 1 }); return true; }
+    h.n += 1;
+    return h.n <= limit;
+  }
+}
+
+const g = globalThis as unknown as { __ffcStore?: LeadStore };
+// FFC_LEADS_DATABASE_URL set -> Postgres (Neon); otherwise fake in-memory sample data.
+export const store: LeadStore = (g.__ffcStore ??= usingDatabase() ? new DbStore() : new MemoryStore());

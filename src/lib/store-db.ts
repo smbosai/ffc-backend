@@ -1,0 +1,217 @@
+import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
+import { referBlock } from "./moves";
+import { auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
+import type { AttorneyInput, IntakeInput, QualifierPatch } from "./validate";
+import { practiceSlug } from "./practices";
+import { matchAttorneys, snapshotOf } from "./referrals";
+import type { IntakeMeta, LeadStore } from "./store";
+
+type Row = typeof leads.$inferSelect;
+const iso = (d: Date) => d.toISOString();
+
+function toLead(r: Row): Lead {
+  return {
+    id: r.id, createdAt: iso(r.createdAt), updatedAt: iso(r.updatedAt), status: r.status,
+    name: r.name, phone: r.phone, email: r.email, bestTime: r.bestTime as Lead["bestTime"], language: r.language as Lead["language"],
+    accidentType: r.accidentType, state: r.state, city: r.city, accidentDate: r.accidentDate ?? "", where: r.where,
+    description: r.description, injured: r.injured as Lead["injured"], treatment: r.treatment as Lead["treatment"],
+    fault: r.fault as Lead["fault"], represented: r.represented as Lead["represented"],
+    policeReport: r.policeReport as Lead["policeReport"], qualifiedAt: r.qualifiedAt ? iso(r.qualifiedAt) : null, qualifiedBy: r.qualifiedBy as Lead["qualifiedBy"],
+    consent: { given: r.consentGiven, version: r.consentVersion, text: r.consentText, ip: r.consentIp, userAgent: r.consentUserAgent, at: iso(r.consentAt), sourceUrl: r.consentSourceUrl },
+    source: {
+      url: r.sourceUrl, state: r.state, city: r.city, practice: r.sourcePractice, lang: r.language as Lead["language"],
+      utm: r.utm as Lead["source"]["utm"], channel: r.sourceChannel as Lead["source"]["channel"],
+    },
+  };
+}
+
+type ARow = typeof attorneys.$inferSelect;
+const toAttorney = (a: ARow): Attorney => ({ id: a.id, createdAt: iso(a.createdAt), firm: a.firm, contactName: a.contactName, phone: a.phone, email: a.email,
+  states: a.states, cities: a.cities, accidentTypes: a.accidentTypes, languages: a.languages as Attorney["languages"], active: a.active, notes: a.notes });
+type RRow = typeof referrals.$inferSelect;
+const toReferral = (r: RRow, firm: string): Referral => ({ id: r.id, leadId: r.leadId, attorneyId: r.attorneyId, firm, sentAt: iso(r.sentAt), sentBy: r.sentBy,
+  method: r.method as ReferralMethod, sharedFields: r.sharedFields as ShareableField[], snapshot: r.snapshot, outcome: r.outcome as ReferralOutcome,
+  outcomeAt: r.outcomeAt ? iso(r.outcomeAt) : null, note: r.note });
+
+type SRow = typeof aiSuggestions.$inferSelect;
+const toSuggestion = (r: SRow): AiSuggestion => ({ id: r.id, leadId: r.leadId, createdAt: iso(r.createdAt), source: r.source, fields: r.fields as AiSuggestion["fields"], unmapped: r.unmapped,
+  transcript: r.transcript, status: r.status as AiSuggestion["status"], reviewedBy: r.reviewedBy, reviewedAt: r.reviewedAt ? iso(r.reviewedAt) : null });
+
+const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export class DbStore implements LeadStore {
+  async list(f: LeadFilters) {
+    const c = [
+      f.status && eq(leads.status, f.status), f.state && eq(leads.state, f.state),
+      f.practice && eq(leads.sourcePractice, f.practice), f.language && eq(leads.language, f.language),
+    ].filter(Boolean) as ReturnType<typeof eq>[];
+    const rows = await db().select().from(leads).where(c.length ? and(...c) : undefined).orderBy(desc(leads.createdAt)).limit(500);
+    return rows.map(toLead);
+  }
+  async get(id: string) {
+    if (!uuidRe.test(id)) return null;
+    const [r] = await db().select().from(leads).where(eq(leads.id, id));
+    return r ? toLead(r) : null;
+  }
+  async create(input: IntakeInput, channel: Lead["source"]["channel"], meta: IntakeMeta) {
+    const t = new Date();
+    const key = meta.key || null;
+    if (key) {
+      const [dup] = await db().select().from(leads).where(eq(leads.intakeKey, key));
+      if (dup) return { ...toLead(dup), duplicate: true };
+    }
+    const [r] = await db().insert(leads).values({
+      intakeKey: key,
+      name: input.name, phone: input.phone, email: input.email, bestTime: input.bestTime, language: input.source.lang,
+      accidentType: input.accidentType, state: input.source.state, city: input.source.city,
+      accidentDate: input.date || null, where: input.where, description: input.description,
+      injured: input.injured, treatment: input.treatment, fault: input.fault, represented: input.represented, policeReport: input.policeReport,
+      consentGiven: true, consentVersion: input.consentVersion, consentText: input.consentText, consentIp: meta.ip, consentUserAgent: meta.userAgent, consentAt: t, consentSourceUrl: input.source.url,
+      sourceUrl: input.source.url, sourceChannel: channel, sourcePractice: input.source.practice, utm: input.source.utm,
+    }).onConflictDoNothing({ target: leads.intakeKey }).returning();
+    if (!r) { // lost a race with a concurrent retry of the same submission: return the lead that won
+      const [won] = await db().select().from(leads).where(eq(leads.intakeKey, key as string));
+      return { ...toLead(won), duplicate: true };
+    }
+    await this.record({ leadId: r.id, actor: "intake", action: "lead.created", detail: { channel } });
+    return toLead(r);
+  }
+  async setStatus(id: string, status: LeadStatus, actor: string, expected?: LeadStatus) {
+    const before = await this.get(id);
+    if (!before) return null;
+    // The expected status is part of the UPDATE, so two people moving the same lead cannot both succeed.
+    const [r] = await db().update(leads).set({ status, updatedAt: new Date() }).where(and(eq(leads.id, id), expected ? eq(leads.status, expected) : undefined)).returning();
+    if (!r) return "conflict" as const;
+    await this.record({ leadId: id, actor, action: "lead.status_changed", detail: { from: before.status, to: status } });
+    return toLead(r);
+  }
+  async notes(leadId: string): Promise<Note[]> {
+    if (!uuidRe.test(leadId)) return [];
+    const rows = await db().select().from(notes).where(eq(notes.leadId, leadId)).orderBy(asc(notes.createdAt));
+    return rows.map((n) => ({ id: n.id, leadId: n.leadId, author: n.author, body: n.body, createdAt: iso(n.createdAt) }));
+  }
+  async addNote(leadId: string, author: string, body: string) {
+    if (!(await this.get(leadId))) return null;
+    const [n] = await db().insert(notes).values({ leadId, author, body }).returning();
+    await this.record({ leadId, actor: author, action: "note.added", detail: {} });
+    return { id: n.id, leadId, author, body, createdAt: iso(n.createdAt) };
+  }
+  async audit(leadId: string): Promise<AuditEvent[]> {
+    if (!uuidRe.test(leadId)) return [];
+    const rows = await db().select().from(auditEvents).where(eq(auditEvents.leadId, leadId)).orderBy(asc(auditEvents.at));
+    return rows.map((e) => ({ id: e.id, leadId: e.leadId, actor: e.actor, action: e.action as AuditEvent["action"], detail: e.detail, at: iso(e.at) }));
+  }
+  async record(e: Omit<AuditEvent, "id" | "at">) {
+    await db().insert(auditEvents).values({ leadId: e.leadId, actor: e.actor, action: e.action, detail: e.detail });
+  }
+  async addSuggestion(leadId: string, x: { source: string; fields: AiSuggestion["fields"]; unmapped: Record<string, string>; transcript: AiSuggestion["transcript"] }) {
+    if (!(await this.get(leadId))) return null;
+    const [r] = await db().insert(aiSuggestions).values({ leadId, source: x.source, fields: x.fields as Record<string, string>, unmapped: x.unmapped, transcript: x.transcript }).returning();
+    await this.record({ leadId, actor: x.source, action: "ai.suggestion_created", detail: { fields: Object.keys(x.fields).join(",") } });
+    return toSuggestion(r);
+  }
+  async suggestions(leadId: string) {
+    if (!uuidRe.test(leadId)) return [];
+    return (await db().select().from(aiSuggestions).where(eq(aiSuggestions.leadId, leadId)).orderBy(asc(aiSuggestions.createdAt))).map(toSuggestion);
+  }
+  async reviewSuggestion(id: string, decision: "accept" | "reject", actor: string, edits?: AiSuggestion["fields"]) {
+    if (!uuidRe.test(id)) return "not_found" as const;
+    // Claim the review atomically so two staff members cannot both apply it.
+    const [r] = await db().update(aiSuggestions).set({ status: decision === "accept" ? "accepted" : "rejected", reviewedBy: actor, reviewedAt: new Date() })
+      .where(and(eq(aiSuggestions.id, id), eq(aiSuggestions.status, "pending"))).returning();
+    if (!r) { const [e] = await db().select().from(aiSuggestions).where(eq(aiSuggestions.id, id)); return e ? ("already_reviewed" as const) : ("not_found" as const); }
+    const kept: string[] = [];
+    let changes = "";
+    if (decision === "accept") {
+      const { represented, ...patch } = edits ?? (r.fields as AiSuggestion["fields"]);
+      const before = await this.get(r.leadId);
+      // The suggestion may be stale: it can never undo "already has a lawyer". The condition is in the UPDATE itself,
+      // so a lawyer recorded between the read and the write still wins. Staff change that answer on the lead itself.
+      let applied: AiSuggestion["fields"] = patch;
+      if (represented !== undefined) {
+        const set = await db().update(leads).set({ represented, updatedAt: new Date() })
+          .where(and(eq(leads.id, r.leadId), represented === "yes" ? undefined : ne(leads.represented, "yes"))).returning({ id: leads.id });
+        if (set.length) applied = { ...patch, represented };
+        else kept.push("represented");
+      }
+      if (before) changes = auditChanges(before, applied);
+      if (Object.keys(applied).length) await this.updateQualifier(r.leadId, patch, actor);
+    }
+    await this.record({ leadId: r.leadId, actor, action: decision === "accept" ? "ai.review_approved" : "ai.review_rejected", detail: { suggestionId: id, changes, kept: kept.join(",") } });
+    return { ...toSuggestion(r), kept };
+  }
+  async allow(key: string, limit: number, windowSec: number) {
+    // One atomic upsert: start a new window if the old one expired, else increment.
+    const [r] = await db().insert(intakeHits).values({ key, windowStart: new Date(), count: 1 })
+      .onConflictDoUpdate({
+        target: intakeHits.key,
+        set: {
+          windowStart: sql`CASE WHEN ${intakeHits.windowStart} < now() - make_interval(secs => ${windowSec}) THEN now() ELSE ${intakeHits.windowStart} END`,
+          count: sql`CASE WHEN ${intakeHits.windowStart} < now() - make_interval(secs => ${windowSec}) THEN 1 ELSE ${intakeHits.count} + 1 END`,
+        },
+      }).returning({ count: intakeHits.count });
+    return r.count <= limit;
+  }
+  async updateQualifier(id: string, patch: QualifierPatch, actor: string) {
+    if (!uuidRe.test(id)) return null;
+    const before = await this.get(id);
+    const { accidentDate, ...rest } = patch;
+    const [r] = await db().update(leads).set({
+      ...rest, ...(rest.accidentType !== undefined ? { sourcePractice: practiceSlug("", rest.accidentType) } : {}), ...(accidentDate !== undefined ? { accidentDate: accidentDate || null } : {}),
+      updatedAt: new Date(), qualifiedAt: new Date(), qualifiedBy: actor === "ai" ? "ai" : "staff",
+    }).where(eq(leads.id, id)).returning();
+    if (!r) return null;
+    await this.record({ leadId: id, actor, action: "lead.updated", detail: { fields: Object.keys(patch).join(","), changes: before ? auditChanges(before, patch) : "" } });
+    return toLead(r);
+  }
+  async attorneys() { return (await db().select().from(attorneys).orderBy(asc(attorneys.firm))).map(toAttorney); }
+  async attorney(id: string) {
+    if (!uuidRe.test(id)) return null;
+    const [a] = await db().select().from(attorneys).where(eq(attorneys.id, id));
+    return a ? toAttorney(a) : null;
+  }
+  async createAttorney(i: AttorneyInput, actor: string) {
+    const [a] = await db().insert(attorneys).values(i).returning();
+    await db().insert(auditEvents).values({ leadId: null, actor, action: "attorney.created", detail: { attorneyId: a.id } });
+    return toAttorney(a);
+  }
+  async updateAttorney(id: string, patch: Partial<AttorneyInput>, actor: string) {
+    if (!uuidRe.test(id)) return null;
+    const [a] = await db().update(attorneys).set(patch).where(eq(attorneys.id, id)).returning();
+    if (!a) return null;
+    await db().insert(auditEvents).values({ leadId: null, actor, action: "attorney.updated", detail: { attorneyId: id, fields: Object.keys(patch).join(",") } });
+    return toAttorney(a);
+  }
+  async matches(lead: Lead) { return matchAttorneys(await this.attorneys(), lead); }
+  async refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string }) {
+    const lead = await this.get(leadId); if (!lead) return "no_lead" as const;
+    const a = await this.attorney(attorneyId); if (!a) return "no_attorney" as const;
+    if (!lead.consent.given) return "no_consent" as const;
+    const [pending] = await db().select({ id: aiSuggestions.id }).from(aiSuggestions).where(and(eq(aiSuggestions.leadId, leadId), eq(aiSuggestions.status, "pending"))).limit(1);
+    if (pending) return "needs_review" as const; // AI answers not yet reviewed by staff
+    const block = referBlock(lead); if (block) return block; // has a lawyer, or not qualified yet
+    if (!a.active) return "inactive" as const;
+    if (!matchAttorneys([a], lead).length) return "not_a_match" as const;
+    const fields = o.fields ?? DEFAULT_SHARED;
+    const [r] = await db().insert(referrals).values({ leadId, attorneyId, sentBy: actor, method: o.method, sharedFields: fields, snapshot: snapshotOf(lead, fields), note: o.note }).returning();
+    await db().update(leads).set({ status: "sent_to_attorney", updatedAt: new Date() }).where(eq(leads.id, leadId));
+    await this.record({ leadId, actor, action: "referral.created", detail: { attorneyId, method: o.method, fields: fields.join(",") } });
+    return toReferral(r, a.firm);
+  }
+  async referrals(leadId: string) {
+    if (!uuidRe.test(leadId)) return [];
+    const rows = await db().select({ r: referrals, firm: attorneys.firm }).from(referrals).innerJoin(attorneys, eq(attorneys.id, referrals.attorneyId))
+      .where(eq(referrals.leadId, leadId)).orderBy(asc(referrals.sentAt));
+    return rows.map((x) => toReferral(x.r, x.firm));
+  }
+  async setReferralOutcome(id: string, outcome: ReferralOutcome, actor: string, note?: string) {
+    if (!uuidRe.test(id)) return null;
+    const [r] = await db().update(referrals).set({ outcome, outcomeAt: new Date(), ...(note ? { note } : {}) }).where(eq(referrals.id, id)).returning();
+    if (!r) return null;
+    await this.record({ leadId: r.leadId, actor, action: "referral.outcome", detail: { referralId: id, outcome } });
+    const a = await this.attorney(r.attorneyId);
+    return toReferral(r, a?.firm ?? "");
+  }
+}
