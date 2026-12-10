@@ -69,10 +69,14 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
         <div className="flex items-center justify-between"><StatusBadge status={l.status} />
           <span className="text-xs text-slate-500">{new Date(l.createdAt).toLocaleString()}</span></div>
         {l.spamSuspect && <SpamHold lead={l} onChanged={load} />}
-        <div className="grid grid-cols-2 gap-2">
-          <a href={`tel:${tel}`} className="flex min-h-12 items-center justify-center rounded-lg bg-emerald-600 font-semibold text-white">Call</a>
-          <a href={`sms:${tel}`} className="flex min-h-12 items-center justify-center rounded-lg bg-slate-800 font-semibold text-white">Text</a>
-        </div>
+        {l.doNotContact ? (
+          <p className="rounded-lg bg-red-100 p-3 text-sm font-semibold text-red-900">Do not contact: this person asked us to stop. Do not call, text or email.</p>
+        ) : (
+          <div className="grid grid-cols-2 gap-2">
+            <a href={`tel:${tel}`} className="flex min-h-12 items-center justify-center rounded-lg bg-emerald-600 font-semibold text-white">Call</a>
+            <a href={`sms:${tel}`} className="flex min-h-12 items-center justify-center rounded-lg bg-slate-800 font-semibold text-white">Text</a>
+          </div>
+        )}
         <section className="rounded-xl bg-white p-3 shadow-sm">
           <h2 className="mb-1 font-semibold">Move to</h2>
           <div className="flex flex-wrap gap-2">
