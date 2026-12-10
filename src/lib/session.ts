@@ -15,6 +15,9 @@ const same = (a: string, b: string) => {
   return x.length === y.length && timingSafeEqual(x, y);
 };
 
+/** FFC staff roles only. Anything else (a future outside account, a typo, nothing) gets NO access to staff routes. */
+export const staffRole = (r: unknown): Role | null => (r === "admin" || r === "agent" ? r : null);
+
 // Why a request was refused although it carried a valid token (read by unauthorized()).
 const blocked = new WeakMap<Request, "password_change_required">();
 
@@ -34,9 +37,10 @@ export async function getActor(req: Request, opts: { allowPasswordChange?: boole
     try {
       const s = await getAuth().api.getSession({ headers: req.headers });
       const u = s?.user as { id: string; role?: string; active?: boolean; mustChangePassword?: boolean } | undefined;
+      const role = staffRole(u?.role);
       // One-time password not yet replaced: nothing works except /me, change-password and sign-out.
       if (u && u.active !== false && u.mustChangePassword && !opts.allowPasswordChange) { blocked.set(req, "password_change_required"); return null; }
-      return u && u.active !== false ? { id: u.id, role: u.role === "admin" ? "admin" : "agent" } : null;
+      return u && role && u.active !== false ? { id: u.id, role } : null;
     } catch {
       return null;
     }
