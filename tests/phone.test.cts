@@ -3,7 +3,8 @@ import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 delete process.env.FFC_LEADS_DATABASE_URL;
 import { store } from "../src/lib/store";
-import { QUESTIONS } from "../src/lib/phone/script";
+import { QUESTIONS, closingLine } from "../src/lib/phone/script";
+import { processLead } from "../src/lib/routing/router";
 import { FAULTS } from "../src/lib/types";
 import { intake } from "../src/lib/intake";
 import { PHONE_CONSENT_VERSION } from "../src/lib/consent";
@@ -131,4 +132,17 @@ test("a declined call is logged as declined, not as nobody available", async () 
   const { id } = await ringIn();
   await act(req(AGENT, "POST", { action: "decline" }), ctx(id));
   assert.equal(getCall(id)!.state, "declined");
+});
+
+test("the agent sees the routing result, and the closing line never promises representation", async () => {
+  const id = await answered();
+  const leadId = (await (await createLead(req(AGENT, "POST", { ...answers, represented: "yes" }), ctx(id))).json()).id as string;
+  const board = async () => (await (await calls(req(AGENT))).json()).routing;
+  assert.equal((await board()).status, "routing");
+  await processLead(leadId);
+  const r = await board();
+  assert.equal(r.status, "not_qualified");
+  assert.deepEqual(r.reasons, ["has_lawyer"]);
+  assert.equal(closingLine("car-accidents", "FL", "en"), "An attorney's office that handles car accident cases in Florida will contact you shortly.");
+  assert.equal(closingLine("", "", "es"), "Una oficina de abogados que atiende casos se comunicará con usted pronto.");
 });

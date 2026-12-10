@@ -1,5 +1,6 @@
 import { devStubAllowed } from "@/lib/mode";
 import { phoneOff } from "@/lib/phone/guard";
+import { routingResult } from "@/lib/phone/routing-result";
 import { board, ring } from "@/lib/phone/store";
 import { json, requireStaff, unauthorized, unavailable } from "@/lib/session";
 
@@ -8,7 +9,8 @@ export async function GET(req: Request) {
   const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   const off = phoneOff(); if (off) return off;
-  return json({ ok: true, ...board(actor.id) });
+  const b = board(actor.id);
+  return json({ ok: true, ...b, routing: b.current?.leadId ? await routingResult(b.current.leadId) : null });
 }
 
 /** Sample mode only: a pretend incoming call with a 555 number. */

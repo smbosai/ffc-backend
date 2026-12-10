@@ -11,12 +11,13 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { api, clearToken, getToken } from "@/lib/client";
 import { CONSENT_VERSIONS, PHONE_CONSENT_VERSION } from "@/lib/consent";
 import { PRACTICES, STATES } from "@/lib/practices";
-import { QUESTIONS, T, emptyAnswers, type Answers } from "@/lib/phone/script";
+import type { RoutingResult } from "@/lib/phone/routing-result";
+import { QUESTIONS, T, closingLine, emptyAnswers, type Answers } from "@/lib/phone/script";
 import { DISPOSITION_LABEL, MANUAL_DISPOSITIONS, type CallView, type Presence } from "@/lib/phone/types";
 import type { Lang } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type Board = { presence: Presence; ringing: CallView | null; current: CallView | null; log: CallView[] };
+type Board = { presence: Presence; ringing: CallView | null; current: CallView | null; log: CallView[]; routing: RoutingResult | null };
 const clock = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 const langName = (l: Lang) => (l === "es" ? "Spanish" : "English");
 const outcome = (c: CallView) => c.disposition ? DISPOSITION_LABEL[c.disposition] : c.state === "to_ai" ? "No one available (AI agent not built)" : c.state === "declined" ? "Declined (AI agent not built)" : c.state === "ended" ? "Wrapping up" : "On the call";
@@ -77,7 +78,7 @@ export default function PhonePage() {
           </section>
         )}
 
-        {b?.current ? <ActiveCall key={b.current.id} call={b.current} post={post} /> : b && !b.ringing && (
+        {b?.current ? <ActiveCall key={b.current.id} call={b.current} routing={b.routing} post={post} /> : b && !b.ringing && (
           <section className={cn(card, "flex flex-wrap items-center gap-3 p-4")}>
             <p className="mr-auto text-sm text-muted-foreground">{b.presence === "available" ? "Waiting for a call." : "Set yourself to Available to receive calls."}</p>
             <span className="text-sm text-muted-foreground">Simulate incoming call:</span>
@@ -92,7 +93,7 @@ export default function PhonePage() {
   );
 }
 
-function ActiveCall({ call, post }: { call: CallView; post: (url: string, body: unknown) => Promise<void> }) {
+function ActiveCall({ call, routing, post }: { call: CallView; routing: RoutingResult | null; post: (url: string, body: unknown) => Promise<void> }) {
   const [lang, setLang] = useState<Lang>(call.lang);
   const [a, setA] = useState<Answers>(() => emptyAnswers(call.from));
   const [consent, setConsent] = useState(false);
@@ -181,7 +182,10 @@ function ActiveCall({ call, post }: { call: CallView; post: (url: string, body: 
 
       <section aria-label="Notes and outcome" className={cn(card, "flex flex-col gap-3 lg:sticky lg:top-20")}>
         {call.leadId ? (
-          <p className="text-sm font-semibold text-primary">Lead created. <Link className="inline-flex min-h-11 items-center underline" href={`/leads/${call.leadId}`}>Open the lead</Link></p>
+          <>
+            <p className="text-sm font-semibold text-primary">Lead created. <Link className="inline-flex min-h-11 items-center underline" href={`/leads/${call.leadId}`}>Open the lead</Link></p>
+            <Routed routing={routing} lang={lang} />
+          </>
         ) : (
           <>
             <Button className="h-12" disabled={Boolean(missing) || saving} onClick={() => void createLead()}>{saving ? "Saving…" : "Create lead"}</Button>
@@ -198,6 +202,27 @@ function ActiveCall({ call, post }: { call: CallView; post: (url: string, body: 
         <Button variant="outline" className="h-11" disabled={live || (!call.leadId && !disposition)} onClick={() => control("wrapup", { disposition, notes })}>Finish call</Button>
         {live && <p className="text-xs text-muted-foreground">Hang up before finishing.</p>}
       </section>
+    </div>
+  );
+}
+
+function Routed({ routing, lang }: { routing: RoutingResult | null; lang: Lang }) {
+  const why = routing?.reasons.map((r) => r.replaceAll("_", " ")).join(", ");
+  return (
+    <div role="status" className="flex flex-col gap-2 rounded-lg border bg-muted/50 p-3 text-sm">
+      {!routing || routing.status === "routing" ? <p>Finding an attorney’s office…</p> : routing.status === "assigned" ? (
+        <>
+          <p className="font-semibold">Assigned to {routing.firm}</p>
+          <p className="text-xs text-muted-foreground">Tell the caller:</p>
+          <p lang={lang} className="text-base leading-relaxed">{closingLine(routing.practice, routing.state, lang)}</p>
+        </>
+      ) : (
+        <>
+          <p className="font-semibold">{routing.status === "not_qualified" ? "Not qualified" : "Waiting for staff review"}</p>
+          <p>Reason: {why}</p>
+          <p className="text-xs text-amber-800">Do not tell the caller that an office will contact them.</p>
+        </>
+      )}
     </div>
   );
 }

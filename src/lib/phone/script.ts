@@ -37,5 +37,29 @@ export const T = {
   choose: { en: "Choose…", es: "Elija…" },
 } satisfies Record<string, Record<Lang, string>>;
 
+// The closing line, said ONLY once a firm has been assigned. It promises contact, never representation.
+const CASE: Record<string, Record<Lang, string>> = {
+  "car-accidents": { en: "car accident", es: "accidentes de auto" },
+  "truck-accidents": { en: "truck accident", es: "accidentes de camión" },
+  "motorcycle-accidents": { en: "motorcycle accident", es: "accidentes de motocicleta" },
+  "rideshare-accidents": { en: "rideshare accident", es: "accidentes de Uber y Lyft" },
+  "pedestrian-accidents": { en: "pedestrian accident", es: "accidentes de peatones" },
+  "slip-and-fall": { en: "slip and fall", es: "resbalones y caídas" },
+  "workplace-injuries": { en: "workplace injury", es: "lesiones en el trabajo" },
+  "construction-accidents": { en: "construction accident", es: "accidentes de construcción" },
+  "dog-bites": { en: "dog bite", es: "mordeduras de perro" },
+  "wrongful-death": { en: "wrongful death", es: "muerte por negligencia" },
+};
+const STATE: Record<string, Record<Lang, string>> = {
+  FL: { en: "Florida", es: "Florida" }, GA: { en: "Georgia", es: "Georgia" }, NC: { en: "North Carolina", es: "Carolina del Norte" }, TN: { en: "Tennessee", es: "Tennessee" },
+  SC: { en: "South Carolina", es: "Carolina del Sur" }, AL: { en: "Alabama", es: "Alabama" }, MS: { en: "Mississippi", es: "Misisipi" }, LA: { en: "Louisiana", es: "Luisiana" },
+};
+export function closingLine(practice: string, state: string, lang: Lang): string {
+  const type = CASE[practice]?.[lang], place = STATE[state]?.[lang];
+  return lang === "es"
+    ? `Una oficina de abogados que atiende casos${type ? ` de ${type}` : ""}${place ? ` en ${place}` : ""} se comunicará con usted pronto.`
+    : `An attorney's office that handles ${type ? `${type} ` : ""}cases${place ? ` in ${place}` : ""} will contact you shortly.`;
+}
+
 export interface Answers { name: string; phone: string; state: string; accidentType: string; injured: string; represented: string; accidentWhen: string; fault: string; otherPartyType: string; otherPartyCompany: string }
 export const emptyAnswers = (phone: string): Answers => ({ name: "", phone, state: "", accidentType: "", injured: "", represented: "", accidentWhen: "", fault: "", otherPartyType: "", otherPartyCompany: "" });
