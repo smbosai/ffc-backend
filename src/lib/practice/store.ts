@@ -2,6 +2,7 @@
 // a database or in production. Before real firms: DB tables, an email sender and REQUIRED 2FA (design review).
 // Tenant rule: practiceStore(actor) is the only way practice routes reach data, and the firm id comes from the session.
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { invoiceById, invoices, view as invoiceView, type Invoice } from "../billing/invoices";
 import { billingStatus, charges, chargeLeadFee, chargeOf, leadRef, openDispute } from "../billing/ledger";
 import { isFinal } from "../messaging/followups";
 import { recordUpdate, type UpdateKind } from "../messaging/outcomes";
@@ -163,6 +164,12 @@ export function practiceStore(actor: PracticeActor) {
   };
 }
 
+// Staff-only details (who raised a credit note, provider ids) stay out of the firm's copy.
+const view_ = (i: Invoice) => {
+  const { number, period, status, lines, issuedAt, dueOn, paidAt, creditNotes, totalCents, dueCents, shown, id, firm } = invoiceView(i);
+  return { id, firm, number, period, status, shown, issuedAt, dueOn, paidAt, totalCents, dueCents, lines: lines.map(({ text, ref, amountCents, termsVersion }) => ({ text, ref, amountCents, termsVersion })), creditNotes: creditNotes.map(({ number, amountCents, reason, at }) => ({ number, amountCents, reason, at })) };
+};
+
 // ---- Billing, as the firm's owner sees it. The firm id comes from the session; no lead ids or personal details.
 
 export function practiceBilling(actor: PracticeActor) {
@@ -174,8 +181,14 @@ export function practiceBilling(actor: PracticeActor) {
         const a = acceptanceOf(firm, t.version);
         return { version: t.version, effectiveOn: t.effectiveOn, current: t.version === current?.version, text: termsText(t), hash: textHash(t), acceptedAt: a?.at ?? null };
       });
-      const ledger = charges(firm).map(({ id, ref, type, amountCents, termsVersion, status, at, dispute }) => ({ id, ref, type, amountCents, termsVersion, status, at, dispute: dispute ? { note: dispute.note, resolution: dispute.resolution, resolutionNote: dispute.resolutionNote } : null }));
+      const ledger = charges(firm).map(({ id, ref, type, amountCents, termsVersion, status, at, dispute, invoiceId }) => ({ id, ref, type, amountCents, termsVersion, status, at, invoiced: Boolean(invoiceId && invoiceById(invoiceId)?.status !== "draft"), dispute: dispute ? { note: dispute.note, resolution: dispute.resolution, resolutionNote: dispute.resolutionNote } : null }));
       return { versions, ledger };
+    },
+    // Invoices: never drafts, and only this firm's (an id from another firm looks like a made-up one).
+    invoices: () => invoices(firm).filter((i) => i.status !== "draft").map(view_),
+    invoice(id: string) {
+      const i = invoiceById(id);
+      return i && i.attorneyId === firm && i.status !== "draft" ? view_(i) : null;
     },
     dispute: (chargeId: string, note: string) => openDispute(firm, chargeId, note, `practice:${actor.memberId}`),
     /** `hash` is of the words they were shown, so nobody accepts text they did not see. */

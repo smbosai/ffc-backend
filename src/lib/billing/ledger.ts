@@ -13,10 +13,11 @@ export interface Dispute { note: string; by: string; at: string; resolution: "" 
 export interface Charge {
   id: string; attorneyId: string; referralId: string; leadId: string; ref: string; type: ChargeType;
   amountCents: number; termsVersion: number; status: "accrued" | "disputed" | "void"; at: string; dispute?: Dispute;
+  invoiceId?: string; // the invoice that has billed it (see ./invoices)
 }
 
 const g = globalThis as unknown as { __ffcLedger?: Map<string, Charge> }; // key: referral + type, so nothing is charged twice
-const rows = () => (g.__ffcLedger ??= new Map());
+const rows = (): Map<string, Charge> => (g.__ffcLedger ??= new Map());
 
 /** The only name for a lead on money screens and invoices: tells nothing about the person. */
 export const leadRef = (referralId: string) => `R-${createHash("sha256").update(referralId).digest("hex").slice(0, 8).toUpperCase()}`;
@@ -103,7 +104,7 @@ export async function resolveDispute(attorneyId: string, chargeId: string, resol
   if (resolution === "adjust" && !(Number.isInteger(newCents) && newCents >= 0 && newCents < c.amountCents)) return "bad_amount";
   c.status = resolution === "void" ? "void" : "accrued";
   Object.assign(c.dispute!, { resolution: resolution === "keep" ? "kept" : resolution === "void" ? "voided" : "adjusted", resolutionNote: text, resolvedBy: actor });
-  if (resolution === "adjust") rows().set(`${c.referralId}:adjustment:${c.type}`, { ...c, id: crypto.randomUUID(), type: "adjustment", amountCents: newCents - c.amountCents, status: "accrued", at: new Date().toISOString(), dispute: undefined });
+  if (resolution === "adjust") rows().set(`${c.referralId}:adjustment:${c.type}`, { ...c, id: crypto.randomUUID(), type: "adjustment", amountCents: newCents - c.amountCents, status: "accrued", at: new Date().toISOString(), dispute: undefined, invoiceId: undefined });
   await store.record({ leadId: c.leadId, actor, action: "billing.dispute_resolved", detail: { attorneyId, referralId: c.referralId, type: c.type, resolution, ...(resolution === "adjust" ? { cents: String(newCents) } : {}) } });
   return "ok";
 }
