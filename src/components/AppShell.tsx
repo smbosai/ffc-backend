@@ -2,15 +2,17 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Bell, Building2, CalendarDays, Inbox, ListChecks, LogOut, Send, Settings, Sparkles, UserCog, Users, type LucideIcon } from "lucide-react";
+import { Bell, Building2, CalendarDays, Inbox, ListChecks, LogOut, Phone, Send, Settings, Sparkles, UserCog, Users, type LucideIcon } from "lucide-react";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { PresenceSwitch } from "@/components/PresenceSwitch";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { api, clearToken, getToken } from "@/lib/client";
 
-type Item = { label: string; icon: LucideIcon; href?: string; adminOnly?: boolean };
+type Item = { label: string; icon: LucideIcon; href?: string; adminOnly?: boolean; staffOnly?: boolean };
 // Items without an href are planned screens: shown greyed out so nobody clicks into nothing.
 const MAIN: Item[] = [
   { label: "Leads", icon: Inbox, href: "/" },
+  { label: "Phone", icon: Phone, href: "/phone", staffOnly: true },
   { label: "AI Review", icon: Sparkles },
   { label: "Referrals", icon: Send },
   { label: "Attorneys", icon: Users, href: "/attorneys" },
@@ -41,7 +43,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   const menu = (items: Item[]) => (
     <SidebarMenu>
-      {items.filter((i) => !i.adminOnly || me.role === "admin").map(({ label, icon: Icon, href }) => (
+      {items.filter((i) => (!i.adminOnly || me.role === "admin") && (!i.staffOnly || me.role === "admin" || me.role === "agent")).map(({ label, icon: Icon, href }) => (
         <SidebarMenuItem key={label}>
           {href ? (
             <SidebarMenuButton asChild isActive={href === "/" ? path === "/" || path.startsWith("/leads") : path.startsWith(href)}>
@@ -68,6 +70,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               </Link>
               <SidebarTrigger />
             </div>
+            <PresenceSwitch className="w-full px-1" />
           </SidebarHeader>
           <SidebarContent>
             <SidebarGroup><SidebarGroupContent>{menu(MAIN)}</SidebarGroupContent></SidebarGroup>

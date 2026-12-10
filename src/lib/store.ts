@@ -10,7 +10,7 @@ import { DbStore } from "./store-db";
 import { practiceSlug } from "./practices";
 import { matchAttorneys, snapshotOf } from "./referrals";
 
-export interface IntakeMeta { ip: string; userAgent: string; key?: string }
+export interface IntakeMeta { ip: string; userAgent: string; key?: string; actor?: string /* staff id when a person typed it in */ }
 
 export interface LeadStore {
   list(f: LeadFilters): Promise<Lead[]>;
@@ -123,7 +123,7 @@ class MemoryStore implements LeadStore {
     };
     this.leads.set(lead.id, lead);
     if (meta.key) this.keys.set(meta.key, lead.id);
-    await this.record({ leadId: lead.id, actor: "intake", action: "lead.created", detail: { channel } });
+    await this.record({ leadId: lead.id, actor: meta.actor ?? "intake", action: "lead.created", detail: { channel } });
     return lead;
   }
   async setStatus(id: string, status: LeadStatus, actor: string, expected?: LeadStatus) {
