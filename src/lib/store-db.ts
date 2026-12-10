@@ -2,6 +2,7 @@ import { canComplete, emptyOnly } from "./intake-complete";
 import type { Answers } from "./validate";
 import { firmAudit } from "./firm-audit";
 import { isReceiving } from "./receiving";
+import { termsOk } from "./billing/terms";
 import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
@@ -216,6 +217,7 @@ export class DbStore implements LeadStore {
     const block = referBlock(lead); if (block) return block; // has a lawyer, or not qualified yet
     if (!a.active) return "inactive" as const;
     if (!isReceiving(a.id)) return "paused" as const;
+    if (!termsOk(a.id)) return "no_terms" as const; // always true with a database until billing is built there
     if (!matchAttorneys([a], lead).length) return "not_a_match" as const;
     const fields = o.fields ?? DEFAULT_SHARED;
     const [r] = await db().insert(referrals).values({ leadId, attorneyId, sentBy: actor, method: o.method, sharedFields: fields, snapshot: snapshotOf(lead, fields), note: o.note }).returning();

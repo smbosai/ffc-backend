@@ -23,12 +23,14 @@ export default function Attorneys() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [err, setErr] = useState("");
   const [paused, setPaused] = useState<Record<string, Pause>>({});
+  const [noTerms, setNoTerms] = useState<string[]>([]);
 
   const load = useCallback(async () => {
-    const { status, data } = await api<{ attorneys: Attorney[]; paused?: Record<string, Pause> }>("/api/v1/attorneys");
+    const { status, data } = await api<{ attorneys: Attorney[]; paused?: Record<string, Pause>; noTerms?: string[] }>("/api/v1/attorneys");
     if (status === 401) { clearToken(); router.replace("/sign-in"); return; }
     setList(data.attorneys ?? []);
     setPaused(data.paused ?? {});
+    setNoTerms(data.noTerms ?? []);
     const me = await api<{ role?: string }>("/api/v1/me");
     setIsAdmin(me.data.role === "admin");
   }, [router]);
@@ -86,7 +88,7 @@ export default function Attorneys() {
         <ul className="flex flex-col gap-2">{list?.map((a) => (
           <li key={a.id} className={card}>
             <div className="flex items-center justify-between gap-2"><Link href={`/attorneys/${a.id}`} className="flex min-h-11 items-center font-bold underline-offset-4 hover:underline">{a.firm}</Link>
-              <span className="flex gap-1">{!a.active && <Badge variant="secondary">Account off</Badge>}<ReceivingBadge on={a.active && !paused[a.id]} /></span></div>
+              <span className="flex gap-1">{!a.active && <Badge variant="secondary">Account off</Badge>}{noTerms.includes(a.id) && <Badge className="bg-amber-100 text-amber-900">Terms not accepted</Badge>}<ReceivingBadge on={a.active && !paused[a.id] && !noTerms.includes(a.id)} /></span></div>
             {isAdmin && a.active && <ReceivingSwitch on={!paused[a.id]} firm={a.firm} onChange={(body) => setReceiving(a, body)} />}
             {paused[a.id] && <div className="text-xs text-slate-500">{pausedLine(paused[a.id])}</div>}
             <div className="text-xs text-slate-500"><StateBadges states={a.states} /> {a.languages.join("/").toUpperCase()} · {a.accidentTypes.length ? a.accidentTypes.join(", ") : "all types"}{a.cities.length ? ` · ${a.cities.join(", ")}` : ""}</div>

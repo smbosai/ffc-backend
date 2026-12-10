@@ -8,6 +8,7 @@ const { parseModelOutput } = require("../src/lib/qualifier/model");
 const { start, step } = require("../src/lib/qualifier/orchestrator");
 const { BANNED, fakeLead, runAll } = require("../src/lib/qualifier/eval");
 const { mockModel } = require("../src/lib/qualifier/mock-model");
+const { acceptTerms } = require("./terms-helper");
 const cases = require("../eval/qualifier-cases.json");
 
 test("redaction: phone, email, SSN, card, address, url in English and Spanish", () => {
@@ -72,7 +73,7 @@ test("suggestions: staff accept applies (with edits), reject changes nothing, re
   const { store } = require("../src/lib/store");
   const { ACTOR, start: st, step: sp, buildProposal } = require("../src/lib/qualifier/orchestrator");
   const l = await store.create({ name: "FAKE Review", phone: "5550100077", email: "", bestTime: "", accidentType: "Car Accidents", date: "", where: "", description: "", policeReport: "", injured: "", treatment: "", fault: "", represented: "", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state: "FL", city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
-  const att = await store.createAttorney({ firm: "FAKE Firm", contactName: "x", phone: "5550100078", email: "a@example.test", states: ["FL"], cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t");
+  const att = acceptTerms(await store.createAttorney({ firm: "FAKE Firm", contactName: "x", phone: "5550100078", email: "a@example.test", states: ["FL"], cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t"));
   const lead = await store.get(l.id);
   let r = st(lead); let s = r.state; const replies = ["no", "2026-11-20", "Miami", "yes", "yes", "the other driver", "yes", "yes", "morning", "yes"]; let prop = null;
   for (const t of replies) { r = await sp(s, t, mockModel); s = r.state; prop = r.proposal ?? prop; }
@@ -95,7 +96,7 @@ test("suggestions: staff accept applies (with edits), reject changes nothing, re
 test("suggestions: a stale suggestion cannot undo 'already has a lawyer'; old -> new is audited", async () => {
   const { store } = require("../src/lib/store");
   const l = await store.create({ name: "FAKE Stale", phone: "5550100080", email: "", bestTime: "", accidentType: "Car Accidents", date: "", where: "", description: "", policeReport: "", injured: "", treatment: "", fault: "", represented: "", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state: "FL", city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
-  const att = await store.createAttorney({ firm: "FAKE Firm 2", contactName: "x", phone: "5550100081", email: "b@example.test", states: ["FL"], cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t");
+  const att = acceptTerms(await store.createAttorney({ firm: "FAKE Firm 2", contactName: "x", phone: "5550100081", email: "b@example.test", states: ["FL"], cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t"));
   for (const edits of [undefined, { represented: "no", injured: "yes" }]) {
     const s = await store.addSuggestion(l.id, { source: "ai:test", fields: { represented: "no", injured: "yes" }, unmapped: {}, transcript: [] });
     await store.updateQualifier(l.id, { represented: "yes" }, "staff-1"); // learned after the AI ran

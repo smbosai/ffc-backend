@@ -1,3 +1,4 @@
+import { acceptTerms } from "./terms-helper";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 delete process.env.FFC_LEADS_DATABASE_URL;
@@ -15,7 +16,7 @@ const input = (o: Partial<IntakeInput> = {}, state = "FL", lang: "en" | "es" = "
 });
 const create = (i: IntakeInput) => store.create(i, "website", { ip: "", userAgent: "" });
 const firmFor = (states: string[], extra: Partial<(typeof SAMPLE_ATTORNEYS)[number]> = {}) =>
-  store.createAttorney({ firm: "FAKE Route Firm", contactName: "x", phone: "5550100181", email: "r@example.com", states, cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "", ...extra }, "t");
+  store.createAttorney({ firm: "FAKE Route Firm", contactName: "x", phone: "5550100181", email: "r@example.com", states, cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "", ...extra }, "t").then((a) => acceptTerms(a));
 const verified = { capacity: 5, licenseVerified: true };
 
 test("rules: qualified, not qualified with a reason, needs review", async () => {

@@ -1,4 +1,5 @@
 // Tenant isolation: a practice user reaches ONLY leads referred to their own firm. Written before the code.
+import { acceptTerms } from "./terms-helper";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -33,7 +34,7 @@ const newLead = async (state: string, name: string) => store.create({
   source: { url: "", state, city: "", practice: "car-accidents", lang: "en", utm: {} },
 }, "website", { ip: "", userAgent: "" });
 const makeFirm = async (name: string, states: string[]) => {
-  const a = await store.createAttorney({ firm: name, contactName: "x", phone: "5550100191", email: "f@example.com", states, cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t");
+  const a = acceptTerms(await store.createAttorney({ firm: name, contactName: "x", phone: "5550100191", email: "f@example.com", states, cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t"));
   setProfile(a.id, { capacity: 20, licenseVerified: true });
   return a;
 };

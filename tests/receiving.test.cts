@@ -1,4 +1,5 @@
 // "Receiving leads: ON / OFF" per firm.
+import { acceptTerms } from "./terms-helper";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 delete process.env.FFC_LEADS_DATABASE_URL;
@@ -17,7 +18,7 @@ const ctx = (id: string) => ({ params: Promise.resolve({ id }) }) as never;
 const req = (token: string, body?: unknown) => new Request("http://x/", { method: body ? "POST" : "GET", headers: { authorization: `Bearer ${token}` }, body: body ? JSON.stringify(body) : undefined });
 const off = { on: false, reason: "capacity" };
 const firm = async (n: string) => {
-  const a = await store.createAttorney({ firm: `FAKE ${n}`, contactName: "", phone: "", email: "", states: ["MS"], cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t");
+  const a = acceptTerms(await store.createAttorney({ firm: `FAKE ${n}`, contactName: "", phone: "", email: "", states: ["MS"], cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t"));
   setProfile(a.id, { capacity: 20, licenseVerified: true });
   const email = `${n}@example.com`.toLowerCase();
   await accept(req("", { token: await createFirstOwner(a.id, email, "FAKE", "t"), password: "sample-password-1" }));

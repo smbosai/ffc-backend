@@ -1,4 +1,5 @@
 // What a firm may be sent (states, accident types, languages): admin-only, audited old -> new, honoured everywhere.
+import { acceptTerms } from "./terms-helper";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 delete process.env.FFC_LEADS_DATABASE_URL;
@@ -10,7 +11,7 @@ const ctx = (id: string) => ({ params: Promise.resolve({ id }) }) as never;
 const patch = (token: string, body: unknown) => new Request("http://x/", { method: "PATCH", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
 
 test("a firm without FL is never picked or offered for an FL lead; only an admin can change that", async () => {
-  const a = await store.createAttorney({ firm: "FAKE Cover", contactName: "", phone: "", email: "", states: ["GA"], cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t");
+  const a = acceptTerms(await store.createAttorney({ firm: "FAKE Cover", contactName: "", phone: "", email: "", states: ["GA"], cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t"));
   setProfile(a.id, { capacity: 20, licenseVerified: true });
   const lead = await store.create({ name: "FAKE FL", phone: "5550100181", email: "", bestTime: "", accidentType: "Car Accidents", date: new Date().toISOString().slice(0, 10), where: "", description: "", policeReport: "", injured: "yes", treatment: "", fault: "no", represented: "no", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state: "FL", city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
   const offered = async () => (await store.matches(lead)).some((x) => x.id === a.id);

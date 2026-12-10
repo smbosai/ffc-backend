@@ -18,7 +18,7 @@ export const releasesFirm = (from: LeadStatus, to: LeadStatus) => withFirm(from)
 export const needsReason = (from: LeadStatus, to: LeadStatus) => from !== to && (to === "closed_lost" || releasesFirm(from, to));
 export const MOVE_REASONS = {
   no_contact: "Could not reach the person", firm_declined: "The firm declined or could not help", not_a_fit: "Not a fit",
-  changed_mind: "The person changed their mind", mistake: "Moved by mistake", other: "Other",
+  changed_mind: "The person changed their mind", mistake: "Moved by mistake", duplicate: "Duplicate lead", invalid_contact: "Wrong or invalid contact details", test: "Test lead", other: "Other",
 } as const;
 export type MoveReason = keyof typeof MOVE_REASONS;
 

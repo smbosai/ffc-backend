@@ -1,3 +1,4 @@
+import { termsOk } from "@/lib/billing/terms";
 import { pauseOf } from "@/lib/receiving";
 import { store } from "@/lib/store";
 import { forbidden, requireStaff, json, unauthorized, unavailable } from "@/lib/session";
@@ -10,7 +11,7 @@ export async function GET(req: Request) {
   if (!(await requireStaff(req))) return unauthorized(req);
   const attorneys = await store.attorneys();
   const paused = Object.fromEntries(attorneys.map((a) => [a.id, pauseOf(a.id)]).filter(([, p]) => p));
-  return json({ ok: true, attorneys, paused });
+  return json({ ok: true, attorneys, paused, noTerms: attorneys.filter((a) => !termsOk(a.id)).map((a) => a.id) });
 }
 
 export async function POST(req: Request) {

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { use, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CoverageCard } from "@/components/CoverageCard";
+import { TermsCard } from "@/components/TermsCard";
 import { ReceivingBadge, ReceivingSwitch } from "@/components/ReceivingSwitch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -55,6 +56,7 @@ export default function Firm({ params }: { params: Promise<{ id: string }> }) {
           await load();
           return r.status === 200;
         }} />
+        {admin && <TermsCard firmId={a.id} />}
         <Card size="sm"><CardContent className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">Account</h2><Badge variant="secondary">{a.active ? "On" : "Off"}</Badge></div>
           <p className="text-muted-foreground">{[a.contactName, a.phone, a.email].filter(Boolean).join(" · ") || "No contact details."}</p>

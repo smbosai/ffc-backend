@@ -1,5 +1,6 @@
 // Qualify then assign. SAMPLE MODE ONLY for now: the extra attorney fields and the timestamps live in memory, so no
 // database migration happens before the design is reviewed. With a database nothing here runs.
+import { creditOnWithdraw } from "../billing/ledger";
 import { usingDatabase } from "../mode";
 import { moveError } from "../moves";
 import { matchAttorneys } from "../referrals";
@@ -136,6 +137,7 @@ export async function withdraw(leadId: string, actor: string, detail: Record<str
     if (st.revokedAt) continue;
     st.revokedAt = new Date(Date.now()).toISOString(); // claimed before any await
     await store.setReferralOutcome(ref.id, "withdrawn", actor);
+    await creditOnWithdraw(ref, detail.reason ?? "", actor);
     await store.record({ leadId, actor, action: "practice.revoked", detail: { ...detail, referralId: ref.id, attorneyId: ref.attorneyId } });
     n++;
   }
