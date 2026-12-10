@@ -134,15 +134,15 @@ test("a declined call is logged as declined, not as nobody available", async () 
   assert.equal(getCall(id)!.state, "declined");
 });
 
-test("the agent sees the routing result, and the closing line never promises representation", async () => {
+test("the agent sees the routing result, and the closing line promises nothing it cannot keep", async () => {
   const id = await answered();
   const leadId = (await (await createLead(req(AGENT, "POST", { ...answers, represented: "yes" }), ctx(id))).json()).id as string;
   const board = async () => (await (await calls(req(AGENT))).json()).routing;
-  assert.equal((await board()).status, "routing");
+  assert.deepEqual((await board()).reasons, ["auto_assign_off"]); // tests run with automatic assignment off
   await processLead(leadId);
   const r = await board();
   assert.equal(r.status, "not_qualified");
   assert.deepEqual(r.reasons, ["has_lawyer"]);
-  assert.equal(closingLine("car-accidents", "FL", "en"), "An attorney's office that handles car accident cases in Florida will contact you shortly.");
-  assert.equal(closingLine("", "", "es"), "Una oficina de abogados que atiende casos se comunicará con usted pronto.");
+  assert.equal(closingLine("car-accidents", "FL", "en"), "We've passed your request to an independent attorney's office that handles car accident cases in Florida. They should contact you soon. If you don't hear from them, call us back.");
+  assert.equal(closingLine("", "", "es"), "Hemos enviado su solicitud a una oficina de abogados independiente que atiende casos. Deberían comunicarse con usted pronto. Si no tiene noticias, vuelva a llamarnos.");
 });

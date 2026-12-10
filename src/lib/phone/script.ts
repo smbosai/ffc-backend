@@ -37,7 +37,8 @@ export const T = {
   choose: { en: "Choose…", es: "Elija…" },
 } satisfies Record<string, Record<Lang, string>>;
 
-// The closing line, said ONLY once a firm has been assigned. It promises contact, never representation.
+// The closing line, said ONLY once a firm has been assigned. "Assigned" is not yet accepted (the firm can decline or
+// time out), so it promises neither contact nor representation. Reviewer wording, 2026-12-10; counsel to confirm.
 const CASE: Record<string, Record<Lang, string>> = {
   "car-accidents": { en: "car accident", es: "accidentes de auto" },
   "truck-accidents": { en: "truck accident", es: "accidentes de camión" },
@@ -57,8 +58,8 @@ const STATE: Record<string, Record<Lang, string>> = {
 export function closingLine(practice: string, state: string, lang: Lang): string {
   const type = CASE[practice]?.[lang], place = STATE[state]?.[lang];
   return lang === "es"
-    ? `Una oficina de abogados que atiende casos${type ? ` de ${type}` : ""}${place ? ` en ${place}` : ""} se comunicará con usted pronto.`
-    : `An attorney's office that handles ${type ? `${type} ` : ""}cases${place ? ` in ${place}` : ""} will contact you shortly.`;
+    ? `Hemos enviado su solicitud a una oficina de abogados independiente que atiende casos${type ? ` de ${type}` : ""}${place ? ` en ${place}` : ""}. Deberían comunicarse con usted pronto. Si no tiene noticias, vuelva a llamarnos.`
+    : `We've passed your request to an independent attorney's office that handles ${type ? `${type} ` : ""}cases${place ? ` in ${place}` : ""}. They should contact you soon. If you don't hear from them, call us back.`;
 }
 
 export interface Answers { name: string; phone: string; state: string; accidentType: string; injured: string; represented: string; accidentWhen: string; fault: string; otherPartyType: string; otherPartyCompany: string }
