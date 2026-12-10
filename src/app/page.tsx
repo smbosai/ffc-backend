@@ -24,6 +24,8 @@ const pref = (k: string) => (typeof window === "undefined" ? null : localStorage
 
 type RoutingData = { autoAssign: boolean; records: Routing[]; stats: { n: number; median: number; p90: number } | null };
 
+const secs = (s: number) => (s < 1 ? "under 1 s" : `${s} s`);
+
 export default function Page() {
   return <Suspense><Inbox /></Suspense>;
 }
@@ -105,7 +107,7 @@ function Inbox() {
           {routing?.autoAssign && (
             <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
               <p className="mr-auto text-muted-foreground">Submit → assigned:{" "}
-                {routing.stats ? <span className="font-mono text-foreground">median {routing.stats.median} s · p90 {routing.stats.p90} s · {routing.stats.n} assigned</span> : "no leads routed yet"}
+                {routing.stats ? <span className="font-mono text-foreground">median {secs(routing.stats.median)} · p90 {secs(routing.stats.p90)} · {routing.stats.n} assigned</span> : "no leads routed yet"}
               </p>
               <Button variant="outline" className="h-9" onClick={() => void sendTestLead()}>Send test lead</Button>
             </div>
