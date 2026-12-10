@@ -12,9 +12,7 @@ function isCron(req: Request): boolean {
 
 async function run() {
   if (!practicesOn()) return json({ ok: false, error: "not_available" }, 404); // sample mode only until reviewed
-  const res = json({ ok: true, released: await sweep() });
-  res.headers.set("cache-control", "no-store");
-  return res;
+  return json({ ok: true, released: await sweep() }); // json() sends cache-control: no-store
 }
 const denied = () => json({ ok: false, error: "unauthorized" }, 401);
 
