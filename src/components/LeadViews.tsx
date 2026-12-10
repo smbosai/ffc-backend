@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Sla } from "@/components/Sla";
+import { ValueBadge } from "@/components/LeadValue";
 import { age, isLate } from "@/lib/lead-filters";
 import type { Lead } from "@/lib/types";
 
@@ -52,7 +53,7 @@ export function LeadGrid({ leads, now }: { leads: Lead[]; now: number }) {
                 <span className="text-muted-foreground">{type(l)} · {place(l)}</span>
                 {l.otherPartyType === "company" && <span className="truncate text-muted-foreground">Against a company{l.otherPartyCompany ? `: ${l.otherPartyCompany}` : ""}</span>}
                 <span className="text-muted-foreground"><span className="font-mono">{l.phone}</span> · {l.language.toUpperCase()}</span>
-                <span className="flex flex-wrap gap-1.5"><StatusBadge status={l.status} /><LawyerFlag l={l} /></span>
+                <span className="flex flex-wrap gap-1.5"><StatusBadge status={l.status} /><LawyerFlag l={l} /><ValueBadge l={l} /></span>
                 <Sla id={l.id} now={now} />
               </Link>
               <div className="mt-auto border-t pt-3"><Actions l={l} /></div>
@@ -77,7 +78,7 @@ export function LeadTable({ leads, now }: { leads: Lead[]; now: number }) {
               <TableCell>{type(l)}<div className="text-xs text-muted-foreground">{place(l)}</div></TableCell>
               <TableCell className="font-mono">{l.phone}</TableCell>
               <TableCell>{l.language.toUpperCase()}</TableCell>
-              <TableCell><div className="flex gap-1.5"><StatusBadge status={l.status} /><LawyerFlag l={l} /></div><Sla id={l.id} now={now} /></TableCell>
+              <TableCell><div className="flex flex-wrap gap-1.5"><StatusBadge status={l.status} /><LawyerFlag l={l} /><ValueBadge l={l} /></div><Sla id={l.id} now={now} /></TableCell>
               <TableCell><Actions l={l} compact /></TableCell>
             </TableRow>
           ))}

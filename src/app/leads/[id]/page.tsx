@@ -7,6 +7,7 @@ import { moveError, needsReason } from "@/lib/moves";
 import { MoveReasonDialog, type PendingMove } from "@/components/MoveReasonDialog";
 import { FAULT_LABEL, OTHER_PARTY_LABEL, STATUSES, STATUS_LABEL, WHEN_LABEL, type AuditEvent, type Lead, type LeadStatus, type Note } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
+import { ValueCard } from "@/components/LeadValue";
 import { AiReviewCard } from "@/components/AiReviewCard";
 import { ChatCard } from "@/components/ChatCard";
 import { QualifierCard } from "@/components/QualifierCard";
@@ -70,6 +71,7 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
           <a href={`tel:${tel}`} className="flex min-h-12 items-center justify-center rounded-lg bg-emerald-600 font-semibold text-white">Call</a>
           <a href={`sms:${tel}`} className="flex min-h-12 items-center justify-center rounded-lg bg-slate-800 font-semibold text-white">Text</a>
         </div>
+        <ValueCard l={l} />
         <section className="rounded-xl bg-white p-3 shadow-sm">
           <h2 className="mb-1 font-semibold">Move to</h2>
           <div className="flex flex-wrap gap-2">

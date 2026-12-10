@@ -35,15 +35,21 @@ export function limitYears(state: string, slug: string, accidentDate: string): n
 const addYears = (d: string, n: number) => { const x = new Date(d + "T00:00:00Z"); x.setUTCFullYear(x.getUTCFullYear() + n); return x; };
 const DAY = 86_400_000;
 
+/** Whole days until the filing deadline (negative = passed), with the period used; null when it cannot be worked out. */
+export function deadline(state: string, practice: string, accidentDate: string, now: Date = new Date()): { years: number; days: number } | null {
+  const years = limitYears(state, practice, accidentDate);
+  return years === null ? null : { years, days: Math.floor((addYears(accidentDate, years).getTime() - now.getTime()) / DAY) };
+}
+
 export function computeFlags(l: Pick<Lead, "represented" | "state" | "accidentDate" | "fault" | "source">, now: Date = new Date()): Flag[] {
   const out: Flag[] = [];
   if (l.represented === "yes") out.push({ code: "represented", level: "urgent", text: "Already has a lawyer: do not refer." });
   if (l.source.practice === "wrongful-death") out.push({ code: "third_party_or_death", level: "urgent", text: "Wrongful death: human contact only, careful wording." });
-  const yrs = limitYears(l.state, l.source.practice, l.accidentDate);
-  if (yrs === null) {
+  const due = deadline(l.state, l.source.practice, l.accidentDate, now);
+  if (due === null) {
     if (l.state) out.push({ code: "deadline_unknown", level: "info", text: "No accident date: deadline cannot be checked." });
   } else {
-    const days = Math.floor((addYears(l.accidentDate, yrs).getTime() - now.getTime()) / DAY);
+    const { years: yrs, days } = due;
     if (days < 0) out.push({ code: "deadline_passed", level: "urgent", text: `Filing deadline (${yrs} yr, draft table) appears to have passed ${-days} days ago. Staff/counsel to check.` });
     else if (days <= DEADLINE_CLOSE_DAYS) out.push({ code: "deadline_close", level: "urgent", text: `Filing deadline (${yrs} yr, draft table) is about ${days} days away. Prioritise.` });
   }
