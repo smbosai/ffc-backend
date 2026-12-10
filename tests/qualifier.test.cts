@@ -92,6 +92,22 @@ test("suggestions: staff accept applies (with edits), reject changes nothing, re
   void buildProposal;
 });
 
+test("suggestions: a stale suggestion cannot undo 'already has a lawyer'; old -> new is audited", async () => {
+  const { store } = require("../src/lib/store");
+  const l = await store.create({ name: "FAKE Stale", phone: "5550100080", email: "", bestTime: "", accidentType: "Car Accidents", date: "", where: "", description: "", policeReport: "", injured: "", treatment: "", fault: "", represented: "", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state: "FL", city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
+  const att = await store.createAttorney({ firm: "FAKE Firm 2", contactName: "x", phone: "5550100081", email: "b@example.test", states: ["FL"], cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t");
+  for (const edits of [undefined, { represented: "no", injured: "yes" }]) {
+    const s = await store.addSuggestion(l.id, { source: "ai:test", fields: { represented: "no", injured: "yes" }, unmapped: {}, transcript: [] });
+    await store.updateQualifier(l.id, { represented: "yes" }, "staff-1"); // learned after the AI ran
+    const out = await store.reviewSuggestion(s.id, "accept", "staff-2", edits);
+    assert.deepEqual(out.kept, ["represented"]);
+    assert.equal((await store.get(l.id)).represented, "yes");
+    assert.equal(await store.refer(l.id, att.id, "staff", { fields: null, method: "manual", note: "" }), "represented");
+  }
+  const ev = (await store.audit(l.id)).filter((e: { action: string }) => e.action === "ai.review_approved");
+  assert.ok(ev.some((e: { detail: { changes: string; kept: string } }) => e.detail.changes === "injured: (empty) -> yes" && e.detail.kept === "represented"), JSON.stringify(ev));
+});
+
 test("eval set: size, language balance and structured expectations", () => {
   const chat = cases.filter((c: { kind?: string }) => c.kind !== "rules"), es = chat.filter((c: { lang: string }) => c.lang === "es").length;
   assert.ok(chat.length >= 150, "chat cases: " + chat.length); assert.ok(es / chat.length >= 0.45, "ES share " + es / chat.length);

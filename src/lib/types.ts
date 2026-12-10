@@ -77,7 +77,7 @@ export interface Note {
   createdAt: string;
 }
 
-export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added" | "staff.created" | "staff.role_changed" | "staff.password_changed" | "staff.password_reset" | "staff.deactivated" | "staff.reactivated" | "attorney.created" | "attorney.updated" | "referral.created" | "referral.outcome" | "ai.suggestion_created" | "ai.review_approved" | "ai.review_rejected";
+export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added" | "staff.created" | "staff.role_changed" | "staff.password_changed" | "staff.password_reset" | "staff.deactivated" | "staff.reactivated" | "attorney.created" | "attorney.updated" | "referral.created" | "referral.outcome" | "ai.suggestion_created" | "ai.review_approved" | "ai.review_rejected" | "auth.dev_bypass";
 
 export interface AuditEvent {
   id: string;
@@ -138,6 +138,13 @@ export interface Referral {
 }
 
 // ---- AI qualifier suggestions. The AI never writes to the lead: it proposes, staff accept or edit.
+/** Fields whose old/new values are safe to put in the audit trail (enums and dates; no free text). */
+const AUDIT_VALUES = ["accidentType", "accidentDate", "state", "injured", "treatment", "fault", "represented", "policeReport", "language"];
+export function auditChanges(before: object, patch: object): string {
+  const b = before as Record<string, unknown>;
+  return Object.entries(patch).filter(([k, v]) => String(b[k] ?? "") !== String(v ?? ""))
+    .map(([k, v]) => (AUDIT_VALUES.includes(k) ? `${k}: ${b[k] || "(empty)"} -> ${v || "(empty)"}` : `${k}: changed`)).join("; ");
+}
 export type SuggestionStatus = "pending" | "accepted" | "rejected";
 export interface AiSuggestion {
   id: string; leadId: string; createdAt: string;

@@ -28,8 +28,9 @@ export function AiReviewCard({ lead, onChanged }: { lead: Lead; onChanged: () =>
     const fields = decision === "accept"
       ? Object.fromEntries(Object.entries({ ...s.fields, ...(edits[s.id] ?? {}) }).filter(([k]) => !(off[s.id] ?? {})[k] && !SKIP.has(k)))
       : undefined;
-    const { status } = await api(`/api/v1/leads/${lead.id}/suggestions/${s.id}`, { method: "POST", body: JSON.stringify({ decision, fields }) });
-    setMsg(status === 200 ? (decision === "accept" ? "Applied." : "Rejected.") : "Could not save (check the values).");
+    const { status, data } = await api<{ kept?: string[] }>(`/api/v1/leads/${lead.id}/suggestions/${s.id}`, { method: "POST", body: JSON.stringify({ decision, fields }) });
+    const kept = data?.kept?.includes("represented") ? " “Already has a lawyer” stayed yes: change it on the lead itself if that is wrong." : "";
+    setMsg(status === 200 ? (decision === "accept" ? "Applied." + kept : "Rejected.") : "Could not save (check the values).");
     if (status === 200) { await load(); onChanged(); }
   }
 

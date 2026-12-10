@@ -1,7 +1,7 @@
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
-import { DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
+import { auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
 import type { AttorneyInput, IntakeInput, QualifierPatch } from "./validate";
 import { practiceSlug } from "./practices";
 import { matchAttorneys, snapshotOf } from "./referrals";
@@ -119,9 +119,25 @@ export class DbStore implements LeadStore {
     const [r] = await db().update(aiSuggestions).set({ status: decision === "accept" ? "accepted" : "rejected", reviewedBy: actor, reviewedAt: new Date() })
       .where(and(eq(aiSuggestions.id, id), eq(aiSuggestions.status, "pending"))).returning();
     if (!r) { const [e] = await db().select().from(aiSuggestions).where(eq(aiSuggestions.id, id)); return e ? ("already_reviewed" as const) : ("not_found" as const); }
-    if (decision === "accept") { const patch = edits ?? (r.fields as AiSuggestion["fields"]); if (Object.keys(patch).length) await this.updateQualifier(r.leadId, patch, actor); }
-    await this.record({ leadId: r.leadId, actor, action: decision === "accept" ? "ai.review_approved" : "ai.review_rejected", detail: { suggestionId: id } });
-    return toSuggestion(r);
+    const kept: string[] = [];
+    let changes = "";
+    if (decision === "accept") {
+      const { represented, ...patch } = edits ?? (r.fields as AiSuggestion["fields"]);
+      const before = await this.get(r.leadId);
+      // The suggestion may be stale: it can never undo "already has a lawyer". The condition is in the UPDATE itself,
+      // so a lawyer recorded between the read and the write still wins. Staff change that answer on the lead itself.
+      let applied: AiSuggestion["fields"] = patch;
+      if (represented !== undefined) {
+        const set = await db().update(leads).set({ represented, updatedAt: new Date() })
+          .where(and(eq(leads.id, r.leadId), represented === "yes" ? undefined : ne(leads.represented, "yes"))).returning({ id: leads.id });
+        if (set.length) applied = { ...patch, represented };
+        else kept.push("represented");
+      }
+      if (before) changes = auditChanges(before, applied);
+      if (Object.keys(applied).length) await this.updateQualifier(r.leadId, patch, actor);
+    }
+    await this.record({ leadId: r.leadId, actor, action: decision === "accept" ? "ai.review_approved" : "ai.review_rejected", detail: { suggestionId: id, changes, kept: kept.join(",") } });
+    return { ...toSuggestion(r), kept };
   }
   async allow(key: string, limit: number, windowSec: number) {
     // One atomic upsert: start a new window if the old one expired, else increment.

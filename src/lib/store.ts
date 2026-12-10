@@ -1,6 +1,6 @@
 // Repository interface + in-memory implementation with FAKE sample data.
 // Nothing outside this file knows where leads live.
-import { DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralOutcome, type ReferralMethod, type ShareableField } from "./types";
+import { auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralOutcome, type ReferralMethod, type ShareableField } from "./types";
 import { type AttorneyInput, type IntakeInput, type QualifierPatch } from "./validate";
 import { usingDatabase } from "./mode";
 import { DbStore } from "./store-db";
@@ -32,7 +32,7 @@ export interface LeadStore {
   /** AI proposals. The AI never edits the lead: staff accept (optionally with edits) or reject. */
   addSuggestion(leadId: string, s: { source: string; fields: QualifierPatch; unmapped: Record<string, string>; transcript: AiSuggestion["transcript"] }): Promise<AiSuggestion | null>;
   suggestions(leadId: string): Promise<AiSuggestion[]>;
-  reviewSuggestion(id: string, decision: "accept" | "reject", actor: string, edits?: QualifierPatch): Promise<AiSuggestion | "not_found" | "already_reviewed">;
+  reviewSuggestion(id: string, decision: "accept" | "reject", actor: string, edits?: QualifierPatch): Promise<(AiSuggestion & { kept?: string[] }) | "not_found" | "already_reviewed">;
   /** Fixed-window rate limit. Returns false when `key` has used up `limit` hits in the current window. */
   allow(key: string, limit: number, windowSec: number): Promise<boolean>;
 }
@@ -173,13 +173,19 @@ class MemoryStore implements LeadStore {
   async reviewSuggestion(id: string, decision: "accept" | "reject", actor: string, edits?: QualifierPatch) {
     const x = this._suggestions.find((y) => y.id === id); if (!x) return "not_found" as const;
     if (x.status !== "pending") return "already_reviewed" as const;
+    const kept: string[] = [];
+    let changes = "";
     if (decision === "accept") {
-      const patch = edits ?? x.fields;
+      const patch = { ...(edits ?? x.fields) };
+      const before = { ...this.leads.get(x.leadId)! };
+      // The suggestion may be stale: it can never undo "already has a lawyer". Staff change that on the lead itself.
+      if (before.represented === "yes" && patch.represented !== undefined && patch.represented !== "yes") { delete patch.represented; kept.push("represented"); }
+      changes = auditChanges(before, patch);
       if (Object.keys(patch).length) await this.updateQualifier(x.leadId, patch, actor);
     }
     x.status = decision === "accept" ? "accepted" : "rejected"; x.reviewedBy = actor; x.reviewedAt = now();
-    await this.record({ leadId: x.leadId, actor, action: decision === "accept" ? "ai.review_approved" : "ai.review_rejected", detail: { suggestionId: id } });
-    return x;
+    await this.record({ leadId: x.leadId, actor, action: decision === "accept" ? "ai.review_approved" : "ai.review_rejected", detail: { suggestionId: id, changes, kept: kept.join(",") } });
+    return { ...x, kept };
   }
   private hits = new Map<string, { start: number; n: number }>();
   async allow(key: string, limit: number, windowSec: number) {

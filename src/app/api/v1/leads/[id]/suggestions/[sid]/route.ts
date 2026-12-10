@@ -25,5 +25,5 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/s
   const out = await store.reviewSuggestion(sid, b.decision, actor.id, edits);
   if (out === "not_found") return json({ ok: false, error: "not_found" }, 404);
   if (out === "already_reviewed") return json({ ok: false, error: "already_reviewed" }, 409);
-  return json({ ok: true, suggestion: out, lead: await store.get(id) });
+  return json({ ok: true, suggestion: out, kept: out.kept ?? [], lead: await store.get(id) });
 }
