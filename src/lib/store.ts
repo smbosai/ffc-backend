@@ -67,6 +67,19 @@ const seed: Lead[] = [
   sample(5, { name: "Test Person Six", status: "closed_lost", state: "FL", city: "Orlando", represented: "yes" }),
 ];
 
+// Invented firms for the local demo: "(Sample)" in every name, 555-01xx phones, example.com addresses, no bar numbers.
+const firm = (n: number, name: string, contactName: string, states: string[], accidentTypes: string[], active = true): Attorney => ({
+  id: `sample-attorney-${n}`, createdAt: ago(n * 24), firm: `${name} (Sample)`, contactName, phone: `(555) 010-017${n}`, email: `intake${n}@example.com`,
+  states, cities: [], accidentTypes, languages: n % 2 ? ["en", "es"] : ["en"], active, notes: "FAKE sample record. Not a real attorney or firm.",
+});
+export const SAMPLE_ATTORNEYS: Attorney[] = [
+  firm(1, "Testerly Injury Group", "Alex Placeholder", ["FL"], ["car-accidents", "truck-accidents", "slip-and-fall"]),
+  firm(2, "Demo & Mockwell", "Jordan Sampleton", ["GA"], ["car-accidents", "slip-and-fall", "motorcycle-accidents"]),
+  firm(3, "Fictional Riders Law", "Casey Notreal", ["NC"], ["motorcycle-accidents", "car-accidents"]),
+  firm(4, "Parish Placeholder Counsel", "Robin Exampleaux", ["LA"], ["car-accidents"], false), // paused, to see that guard
+  firm(5, "Mockingdale Workplace Law", "Sam Dummyfield", ["TN"], ["workplace-injuries"]),
+];
+
 class MemoryStore implements LeadStore {
   private leads = new Map<string, Lead>(seed.map((l) => [l.id, l]));
   private keys = new Map<string, string>(); // Idempotency-Key -> lead id
@@ -117,7 +130,8 @@ class MemoryStore implements LeadStore {
   }
   async audit(leadId: string) { return this._audit.filter((e) => e.leadId === leadId); }
   async record(e: Omit<AuditEvent, "id" | "at">) { this._audit.push({ ...e, id: uid(), at: now() }); }
-  private _attorneys = new Map<string, Attorney>();
+  // Only the dev server gets the demo firms; tests start with none.
+  private _attorneys = new Map<string, Attorney>(process.env.NODE_ENV === "development" ? SAMPLE_ATTORNEYS.map((a) => [a.id, { ...a }]) : []);
   private _referrals: Referral[] = [];
   async updateQualifier(id: string, patch: QualifierPatch, actor: string) {
     const l = this.leads.get(id); if (!l) return null;
