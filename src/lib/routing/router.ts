@@ -111,8 +111,8 @@ export async function release(referralId: string, leadId: string, why: "expired"
   const st = referralState(referralId);
   if (st.revokedAt) return false;
   st.revokedAt = new Date(Date.now()).toISOString(); // claimed before any await
-  await store.setReferralOutcome(referralId, why, "system:router");
-  await store.record({ leadId, actor: "system:router", action: "practice.revoked", detail: { referralId, why: cause } });
+  const taken = await store.setReferralOutcome(referralId, why, "system:router");
+  await store.record({ leadId, actor: "system:router", action: "practice.revoked", detail: { referralId, attorneyId: taken?.attorneyId ?? "", why: cause } });
   const others = (await store.referrals(leadId)).some((x) => x.id !== referralId && !referralState(x.id).revokedAt);
   if (others) return true; // staff also sent it elsewhere
   const r = state().records.get(leadId);

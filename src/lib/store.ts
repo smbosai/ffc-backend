@@ -1,5 +1,6 @@
 import { canComplete, emptyOnly } from "./intake-complete";
 import type { Answers } from "./validate";
+import { ACTIVITY_ACTIONS } from "./activity";
 import { firmAudit } from "./firm-audit";
 import { isReceiving } from "./receiving";
 import { pinTerms, termsOk } from "./billing/terms";
@@ -25,6 +26,8 @@ export interface LeadStore {
   addNote(leadId: string, author: string, body: string): Promise<Note | null>;
   audit(leadId: string): Promise<AuditEvent[]>;
   record(e: Omit<AuditEvent, "id" | "at">): Promise<void>;
+  /** The business events about one lead or one firm, newest first. */
+  activity(of: { leadId: string } | { attorneyId: string }, limit: number): Promise<AuditEvent[]>;
   updateQualifier(id: string, patch: QualifierPatch, actor: string): Promise<Lead | null>;
   attorneys(): Promise<Attorney[]>;
   attorney(id: string): Promise<Attorney | null>;
@@ -157,6 +160,10 @@ class MemoryStore implements LeadStore {
     return n;
   }
   async audit(leadId: string) { return this._audit.filter((e) => e.leadId === leadId); }
+  async activity(of: { leadId: string } | { attorneyId: string }, limit: number) {
+    const about = (e: AuditEvent) => ("leadId" in of ? e.leadId === of.leadId : e.detail.attorneyId === of.attorneyId);
+    return this._audit.filter((e) => (ACTIVITY_ACTIONS as readonly string[]).includes(e.action) && about(e)).slice(-limit).reverse();
+  }
   async record(e: Omit<AuditEvent, "id" | "at">) { this._audit.push({ ...e, id: uid(), at: now() }); }
   // Only the dev server gets the demo firms; tests start with none.
   private _attorneys = new Map<string, Attorney>(process.env.NODE_ENV === "development" ? SAMPLE_ATTORNEYS.map((a) => [a.id, { ...a }]) : []);
