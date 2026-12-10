@@ -1,6 +1,6 @@
 import { consentText } from "./consent";
 import { PRACTICE_SLUGS, STATES, practiceSlug } from "./practices";
-import { ACCIDENT_WHEN, FAULTS, LANGS, REFERRAL_METHODS, REFERRAL_OUTCOMES, SHAREABLE_FIELDS, STATUSES, SYSTEM_OUTCOMES, type Lang, type LeadStatus, type ReferralMethod, type ReferralOutcome, type ShareableField, type AccidentWhen, type Fault, type OtherPartyType } from "./types";
+import { SPAM_REASONS, type SpamSuspect, ACCIDENT_WHEN, FAULTS, LANGS, REFERRAL_METHODS, REFERRAL_OUTCOMES, SHAREABLE_FIELDS, STATUSES, SYSTEM_OUTCOMES, type Lang, type LeadStatus, type ReferralMethod, type ReferralOutcome, type ShareableField, type AccidentWhen, type Fault, type OtherPartyType } from "./types";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -14,6 +14,7 @@ export interface IntakeInput {
   policeReport: "yes" | "no" | "";
   injured: "yes" | "no" | ""; treatment: "yes" | "notyet" | "no" | ""; fault: Fault; represented: "yes" | "no" | "";
   accidentWhen?: AccidentWhen; otherPartyType?: OtherPartyType; otherPartyCompany?: string;
+  spamSuspect?: SpamSuspect; // set by the website server; intake() ignores it from anyone else
   consentVersion: string; consentText: string;
   source: { url: string; state: string; city: string; practice: string; lang: Lang; utm: Record<string, string> };
 }
@@ -57,6 +58,7 @@ export function parseIntake(data: unknown): Result<IntakeInput> {
       fault: oneOf(d.fault, FAULTS, ""),
       represented: oneOf(d.represented, ["", "yes", "no"] as const, ""),
       ...parseNewAnswers(d),
+      spamSuspect: parseSpam(d),
       consentVersion,
       consentText: text,
       source: {
@@ -66,6 +68,9 @@ export function parseIntake(data: unknown): Result<IntakeInput> {
     },
   };
 }
+
+// Only a real boolean true flags; nothing in a body can un-flag.
+const parseSpam = (d: Record<string, unknown>): SpamSuspect => (d.spam_suspect === true ? (SPAM_REASONS.find((r) => r === d.spam_reason) ?? "unknown") : "");
 
 function parseNewAnswers(d: Record<string, unknown>) {
   const otherPartyType = oneOf(d.otherPartyType, ["", "person", "company", "unsure"] as const, "");
@@ -93,6 +98,7 @@ export function parseAnswers(data: Record<string, unknown>) {
     email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? email : "",
     bestTime: oneOf(data.bestTime, ["", "morning", "afternoon", "evening"] as const, ""),
     ...parseNewAnswers(data),
+    spamSuspect: parseSpam(data), // reached only on the intake-secret path (see the leads route)
   };
 }
 export type Answers = ReturnType<typeof parseAnswers>;

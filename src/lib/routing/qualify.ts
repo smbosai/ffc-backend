@@ -11,6 +11,8 @@ export type Outcome = "qualified" | "not_qualified" | "needs_review";
 export interface Qualification { outcome: Outcome; reasons: string[] }
 
 export function qualify(l: Lead, now: Date = new Date()): Qualification {
+  // Possible spam is looked at by a person first. Every routing path (first run, step 2, the sweeper) comes through here.
+  if (l.spamSuspect) return { outcome: "needs_review", reasons: ["possible_spam"] };
   const no: string[] = [];
   const review: string[] = [];
   const death = l.source.practice === "wrongful-death" || practiceSlug("", l.accidentType) === "wrongful-death" || /wrongful|muerte/i.test(l.accidentType);

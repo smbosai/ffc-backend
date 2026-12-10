@@ -1,0 +1,1 @@
+ALTER TABLE "leads" ADD COLUMN "spam_suspect" text DEFAULT '' NOT NULL;

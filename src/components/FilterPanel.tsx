@@ -40,6 +40,11 @@ export function FilterPanel({ value, search, onSearch, onApply, sources }: { val
           </Label>
         ))}
       </Group>
+      <Group title="Spam check">
+        <Label className="flex min-h-6 items-center gap-2 font-normal">
+          <Checkbox checked={f.spam === "yes"} onCheckedChange={(on) => set("spam", on ? "yes" : "")} />Possible spam
+        </Label>
+      </Group>
       <Group title="Language">
         <ToggleGroup type="single" variant="outline" size="sm" value={f.language} onValueChange={(v) => set("language", v as Filters["language"])} aria-label="Language">
           <ToggleGroupItem value="en">EN</ToggleGroupItem><ToggleGroupItem value="es">ES</ToggleGroupItem>

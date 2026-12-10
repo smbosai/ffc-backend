@@ -30,6 +30,12 @@ export type OtherPartyType = "person" | "company" | "unsure" | "";
 export const WHEN_LABEL = { week: "Within the last week", month: "Within the last month", year: "Within the last year", older: "Over a year ago", "": "" } as const;
 export const OTHER_PARTY_LABEL = { person: "A person", company: "A company or business", unsure: "Not sure", "": "" } as const;
 
+// Why the website thought a submission might be automated. "unknown" = flagged with a reason we do not know: still held.
+export const SPAM_REASONS = ["honeypot", "too_fast"] as const;
+export type SpamSuspect = (typeof SPAM_REASONS)[number] | "unknown" | "";
+export const SPAM_LABEL: Record<SpamSuspect, string> = { "": "", honeypot: "filled a hidden field", too_fast: "sent in under 2 seconds", unknown: "flagged by the website" };
+export const SPAM_CLEAR_REASONS = { reached_them: "Reached the person", details_check_out: "The details check out", other: "Other" } as const;
+
 export interface Consent {
   given: boolean;
   version: string; // id in src/lib/consent.ts
@@ -76,6 +82,7 @@ export interface Lead {
   accidentWhen: AccidentWhen;
   otherPartyType: OtherPartyType; // informational: not used for routing yet
   otherPartyCompany: string; // PII-adjacent: a firm sees it only after acknowledging
+  spamSuspect: SpamSuspect; // "" = not flagged. A flagged lead is held for staff and can reach no firm
   qualifiedAt: string | null; // when the basic non-medical questions were completed
   qualifiedBy: "" | "form" | "ai" | "staff";
   consent: Consent;
@@ -90,7 +97,7 @@ export interface Note {
   createdAt: string;
 }
 
-export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added" | "staff.created" | "staff.role_changed" | "staff.password_changed" | "staff.password_reset" | "staff.deactivated" | "staff.reactivated" | "attorney.created" | "attorney.updated" | "referral.created" | "referral.outcome" | "ai.suggestion_created" | "ai.review_approved" | "ai.review_rejected" | "auth.dev_bypass" | "lead.rules_checked" | "lead.assigned" | "lead.queued" | "practice.login" | "practice.invited" | "practice.joined" | "practice.member_deactivated" | "practice.member_reactivated" | "practice.listed" | "practice.viewed" | "practice.acknowledged" | "practice.declined" | "practice.outcome" | "practice.note" | "practice.revoked" | "lead.move_reason" | "sms.opt_out" | "firm.paused" | "firm.resumed" | "billing.terms_published" | "billing.terms_accepted" | "billing.charged" | "billing.credited" | "billing.voided" | "billing.signer_unclear" | "referral.confirmed_by_staff" | "phone.presence" | "phone.answered" | "phone.declined" | "phone.ended" | "phone.disposition";
+export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added" | "staff.created" | "staff.role_changed" | "staff.password_changed" | "staff.password_reset" | "staff.deactivated" | "staff.reactivated" | "attorney.created" | "attorney.updated" | "referral.created" | "referral.outcome" | "ai.suggestion_created" | "ai.review_approved" | "ai.review_rejected" | "auth.dev_bypass" | "lead.rules_checked" | "lead.assigned" | "lead.queued" | "practice.login" | "practice.invited" | "practice.joined" | "practice.member_deactivated" | "practice.member_reactivated" | "practice.listed" | "practice.viewed" | "practice.acknowledged" | "practice.declined" | "practice.outcome" | "practice.note" | "practice.revoked" | "lead.move_reason" | "sms.opt_out" | "firm.paused" | "firm.resumed" | "billing.terms_published" | "billing.terms_accepted" | "billing.charged" | "billing.credited" | "billing.voided" | "billing.signer_unclear" | "referral.confirmed_by_staff" | "phone.presence" | "phone.answered" | "phone.declined" | "phone.ended" | "phone.disposition" | "lead.spam_cleared";
 
 export interface AuditEvent {
   id: string;
