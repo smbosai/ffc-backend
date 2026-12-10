@@ -2,6 +2,7 @@ import { store } from "@/lib/store";
 import { getActor, json, unauthorized, unavailable } from "@/lib/session";
 import { parseQualifier, parseStatus } from "@/lib/validate";
 import { moveError } from "@/lib/moves";
+import type { LeadStatus } from "@/lib/types";
 
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]">) {
   const down = unavailable(); if (down) return down;
@@ -27,22 +28,26 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/leads/[id]"
   if (!q.ok) return json({ ok: false, error: q.error }, 422);
   const hasQ = Object.keys(q.value).length > 0;
   if (b.status === undefined && b.note === undefined && !hasQ) return json({ ok: false, error: "nothing_to_update" }, 422);
+  // Check the move before writing anything; write the status last, so a refused or failed move leaves it alone.
+  // (Answers and note are separate writes: if a later one fails, earlier ones stay.)
+  let move: { to: LeadStatus; from: LeadStatus } | null = null;
   if (b.status !== undefined) {
-    const s = parseStatus(b.status);
-    if (!s) return json({ ok: false, error: "invalid_status" }, 422);
+    const to = parseStatus(b.status);
+    if (!to) return json({ ok: false, error: "invalid_status" }, 422);
     const lead = await store.get(id);
     if (!lead) return json({ ok: false, error: "not_found" }, 404);
-    const why = moveError(lead, s);
+    const why = moveError(lead, to);
     if (why) return json({ ok: false, error: "move_not_allowed", message: why }, 409);
-    if (s !== lead.status) {
-      const out = await store.setStatus(id, s, actor.id, lead.status); // only if nobody moved it meanwhile
-      if (out === "conflict") return json({ ok: false, error: "status_changed", message: "Someone else just moved this lead. Check it and try again." }, 409);
-      if (!out) return json({ ok: false, error: "not_found" }, 404);
-    }
+    if (to !== lead.status) move = { to, from: lead.status };
   }
   if (hasQ && !(await store.updateQualifier(id, q.value, actor.id))) return json({ ok: false, error: "not_found" }, 404);
   if (typeof b.note === "string" && b.note.trim()) {
     if (!(await store.addNote(id, actor.id, b.note.trim().slice(0, 4000)))) return json({ ok: false, error: "not_found" }, 404);
+  }
+  if (move) {
+    const out = await store.setStatus(id, move.to, actor.id, move.from); // only if nobody moved it meanwhile
+    if (out === "conflict") return json({ ok: false, error: "status_changed", message: "Someone else just moved this lead. Check it and try again." }, 409);
+    if (!out) return json({ ok: false, error: "not_found" }, 404);
   }
   return json({ ok: true, lead: await store.get(id), notes: await store.notes(id) });
 }

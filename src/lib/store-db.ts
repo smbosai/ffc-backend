@@ -156,13 +156,14 @@ export class DbStore implements LeadStore {
   }
   async updateQualifier(id: string, patch: QualifierPatch, actor: string) {
     if (!uuidRe.test(id)) return null;
+    const before = await this.get(id);
     const { accidentDate, ...rest } = patch;
     const [r] = await db().update(leads).set({
       ...rest, ...(rest.accidentType !== undefined ? { sourcePractice: practiceSlug("", rest.accidentType) } : {}), ...(accidentDate !== undefined ? { accidentDate: accidentDate || null } : {}),
       updatedAt: new Date(), qualifiedAt: new Date(), qualifiedBy: actor === "ai" ? "ai" : "staff",
     }).where(eq(leads.id, id)).returning();
     if (!r) return null;
-    await this.record({ leadId: id, actor, action: "lead.updated", detail: { fields: Object.keys(patch).join(",") } });
+    await this.record({ leadId: id, actor, action: "lead.updated", detail: { fields: Object.keys(patch).join(","), changes: before ? auditChanges(before, patch) : "" } });
     return toLead(r);
   }
   async attorneys() { return (await db().select().from(attorneys).orderBy(asc(attorneys.firm))).map(toAttorney); }

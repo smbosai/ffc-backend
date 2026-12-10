@@ -137,8 +137,9 @@ class MemoryStore implements LeadStore {
   private _referrals: Referral[] = [];
   async updateQualifier(id: string, patch: QualifierPatch, actor: string) {
     const l = this.leads.get(id); if (!l) return null;
+    const changes = auditChanges(l, patch);
     Object.assign(l, patch); if (patch.accidentType !== undefined) l.source.practice = practiceSlug("", patch.accidentType); l.updatedAt = now(); l.qualifiedAt = now(); l.qualifiedBy = actor === "ai" ? "ai" : "staff";
-    await this.record({ leadId: id, actor, action: "lead.updated", detail: { fields: Object.keys(patch).join(",") } });
+    await this.record({ leadId: id, actor, action: "lead.updated", detail: { fields: Object.keys(patch).join(","), changes } });
     return l;
   }
   async attorneys() { return [...this._attorneys.values()]; }
