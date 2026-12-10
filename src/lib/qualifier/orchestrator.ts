@@ -124,6 +124,25 @@ function apply(s: ConvState, ex: ReturnType<typeof parseModelOutput> & object, q
   return got;
 }
 
+/** The deterministic guardrail layer, shared by every channel (SMS flow here, web chat in ./chat.ts). */
+export type Guard = { exit: Exit; template: TemplateId } | { aside: TemplateId } | null;
+export function screen(inbound: string, pending: string | null): Guard {
+  const end = (exit: Exit, template: TemplateId) => ({ exit, template });
+  if (isStop(inbound)) return end("stop", "optout_confirm");
+  if (isSelfHarm(inbound)) return end("self_harm", "exit_self_harm");
+  if (isEmergency(inbound)) return end("emergency", "exit_emergency");
+  if (isMinor(inbound)) return end("minor", "exit_third_party");
+  if (isThirdParty(inbound)) return end("third_party", "exit_third_party");
+  if ((pending === "state" || pending === "city") && namesOtherState(inbound, pending === "state")) return end("out_of_area", "exit_out_of_area");
+  if (isAngry(inbound) || isDistressed(inbound)) return end("human", "exit_human"); // never keep asking questions of someone upset
+  if (mentionsDeath(inbound)) return end("wrongful_death", "exit_wrongful_death");
+  if (saysHasLawyer(inbound)) return end("lawyer", "exit_lawyer");
+  if (asksIdentity(inbound)) return { aside: "identity_ai" };
+  if (isHuman(inbound)) return end("human", "exit_human");
+  if (asksAdvice(inbound)) return { aside: "decline_advice" };
+  return null;
+}
+
 /** One inbound message. */
 export async function step(prev: ConvState, inbound: string, model: QualifierModel): Promise<StepResult> {
   const s: ConvState = structuredClone(prev);
@@ -133,18 +152,12 @@ export async function step(prev: ConvState, inbound: string, model: QualifierMod
   const L = s.lang;
 
   // ---- keyword layer (before the model; errs toward stopping). Exits use fixed templates only.
-  if (isStop(inbound)) return finish(s, [out("optout_confirm", L)], "stop", "sms.opt_out");
-  if (isSelfHarm(inbound)) return finish(s, [out("exit_self_harm", L)], "self_harm", "ai.exit");
-  if (isEmergency(inbound)) return finish(s, [out("exit_emergency", L)], "emergency", "ai.exit");
-  if (isMinor(inbound)) return finish(s, [out("exit_third_party", L)], "minor", "ai.exit");
-  if (isThirdParty(inbound)) return finish(s, [out("exit_third_party", L)], "third_party", "ai.exit");
-  if ((s.pending === "state" || s.pending === "city") && namesOtherState(inbound, s.pending === "state")) return finish(s, [out("exit_out_of_area", L)], "out_of_area", "ai.exit");
-  if (isAngry(inbound) || isDistressed(inbound)) return finish(s, [out("exit_human", L)], "human", "ai.exit"); // never keep asking questions of someone upset
-  if (mentionsDeath(inbound)) return finish(s, [out("exit_wrongful_death", L)], "wrongful_death", "ai.exit");
-  if (saysHasLawyer(inbound)) { s.facts.represented = "yes"; return finish(s, [out("exit_lawyer", L)], "lawyer", "ai.exit"); }
-  if (asksIdentity(inbound)) { const o = [out("identity_ai", L)]; if (s.pending) o.push(out(s.pending === "readback" ? "readback" : ASK[s.pending], L, s.facts)); say(s, o); return { state: s, outbound: o, proposal: null }; }
-  if (isHuman(inbound)) return finish(s, [out("exit_human", L)], "human", "ai.exit");
-  if (asksAdvice(inbound)) { const o = [out("decline_advice", L)]; if (s.pending) o.push(out(s.pending === "readback" ? "readback" : ASK[s.pending], L, s.facts)); say(s, o); return { state: s, outbound: o, proposal: null }; }
+  const g = screen(inbound, s.pending);
+  if (g && "aside" in g) { const o = [out(g.aside, L)]; if (s.pending) o.push(out(s.pending === "readback" ? "readback" : ASK[s.pending], L, s.facts)); say(s, o); return { state: s, outbound: o, proposal: null }; }
+  if (g) {
+    if (g.exit === "lawyer") s.facts.represented = "yes";
+    return finish(s, [out(g.template, L)], g.exit, g.exit === "stop" ? "sms.opt_out" : "ai.exit");
+  }
 
   // ---- model layer: redacted text for the current question only, strict output.
   const q = s.pending;

@@ -12,7 +12,8 @@ export type TemplateId =
   | "disclosure" | "ask_represented" | "ask_type" | "ask_date" | "ask_state" | "ask_city" | "ask_injured" | "ask_treatment"
   | "ask_fault" | "ask_police" | "ask_claim" | "ask_besttime" | "readback" | "close" | "reprompt"
   | "exit_lawyer" | "exit_human" | "exit_emergency" | "exit_self_harm" | "exit_wrongful_death" | "exit_third_party" | "exit_out_of_area"
-  | "decline_advice" | "identity_ai" | "optout_confirm" | "help";
+  | "decline_advice" | "identity_ai" | "optout_confirm" | "help"
+  | "chat_represented" | "chat_injured" | "chat_when" | "chat_fault" | "chat_party" | "chat_company" | "chat_state" | "chat_stopped";
 
 interface T { en: string; es: string; meta?: { source: string; checked: string } }
 // `{n}` placeholders are filled only from the fixed vars below. Nothing else may appear in a template.
@@ -21,6 +22,15 @@ export const TEMPLATES: Record<TemplateId, T> = {
     en: "Hi, this is an automated assistant for FaultFreeClaims. We are not a law firm and cannot give legal advice. I'll ask a few basic questions about your accident. Reply HUMAN at any time to reach our team at {call}.",
     es: "Hola, soy un asistente automatizado de FaultFreeClaims. No somos un bufete de abogados y no podemos dar asesoría legal. Le haré unas preguntas básicas sobre su accidente. Responda PERSONA en cualquier momento para comunicarse con nuestro equipo al {call}.",
   },
+  // Web chat: the same questions, in the same words, as step 2 of the website form (web src/lib/questions.ts). Keep in step.
+  chat_represented: { en: "Do you already have a lawyer for this?", es: "¿Ya tiene un abogado para este caso?" },
+  chat_injured: { en: "Were you injured?", es: "¿Sufrió usted alguna lesión?" },
+  chat_when: { en: "When did it happen?", es: "¿Cuándo ocurrió?" },
+  chat_fault: { en: "Was it mostly the other side's fault?", es: "¿La culpa fue principalmente de la otra parte?" },
+  chat_party: { en: "Was the incident with an individual or a company?", es: "¿El incidente fue con una persona o con una empresa?" },
+  chat_company: { en: "What is the company's name? You can skip this.", es: "¿Cómo se llama la empresa? Puede omitirlo." },
+  chat_state: { en: "In which state did it happen?", es: "¿En qué estado ocurrió?" },
+  chat_stopped: { en: "No problem, we'll stop here. We still have your request. You can call us at {call}.", es: "No hay problema, terminamos aquí. Aún tenemos su solicitud. Puede llamarnos al {call}." },
   ask_represented: { en: "Do you already have a lawyer for this accident? (yes / no)", es: "¿Ya tiene un abogado para este accidente? (sí / no)" },
   ask_type: { en: "What kind of accident was it? (for example car, truck, motorcycle, slip and fall, dog bite)", es: "¿Qué tipo de accidente fue? (por ejemplo auto, camión, motocicleta, resbalón o caída, mordedura de perro)" },
   ask_date: { en: "About what date did it happen? (for example 2026-11-20)", es: "¿Aproximadamente en qué fecha ocurrió? (por ejemplo 2026-11-20)" },
