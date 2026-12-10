@@ -2,6 +2,8 @@
 // a database or in production. Before real firms: DB tables, an email sender and REQUIRED 2FA (design review).
 // Tenant rule: practiceStore(actor) is the only way practice routes reach data, and the firm id comes from the session.
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { charges, chargeLeadFee, chargeOf, leadRef } from "../billing/ledger";
+import { acceptable, acceptanceOf, addAcceptance, billingOn, inForce, termsFor, termsText, textHash } from "../billing/terms";
 import { usingDatabase } from "../mode";
 import { PRACTICE_TOKEN_PREFIX, json } from "../session";
 import { acknowledged, release } from "../routing/router";
@@ -80,7 +82,7 @@ export function practiceStore(actor: PracticeActor) {
   const find = async (referralId: string) => (await mine()).find((r) => r.id === referralId) ?? null;
   const ackBy = (r: Referral) => (r.sentBy === "system:router" ? new Date(Date.parse(r.sentAt) + ACK_WINDOW_MS).toISOString() : null);
   const view = (r: Referral) => ({
-    id: r.id, assignedAt: r.sentAt, acknowledgeBy: ackBy(r), acknowledgedAt: referralState(r.id).acknowledgedAt, outcome: r.outcome,
+    id: r.id, ref: leadRef(r.id), assignedAt: r.sentAt, acknowledgeBy: ackBy(r), acknowledgedAt: referralState(r.id).acknowledgedAt, outcome: r.outcome,
     summary: Object.fromEntries(SUMMARY.map((k) => [k, r.snapshot[k] ?? ""])),
   });
 
@@ -113,11 +115,13 @@ export function practiceStore(actor: PracticeActor) {
       await store.setReferralOutcome(r.id, "accepted", `practice:${actor.memberId}`);
       acknowledged(r.leadId, st.acknowledgedAt);
       await audit(actor, "practice.acknowledged", r.leadId, { referralId });
+      await chargeLeadFee(r, `practice:${actor.memberId}`);
       return "ok";
     },
-    async decline(referralId: string): Promise<"ok" | "not_found"> {
+    async decline(referralId: string): Promise<"ok" | "not_found" | "already_charged"> {
       const r = await find(referralId);
       if (!r) return "not_found";
+      if (chargeOf(r.id, "lead_fee")) return "already_charged"; // after acknowledging, a charge is disputed, not declined away
       await audit(actor, "practice.declined", r.leadId, { referralId });
       await release(r.id, r.leadId, "declined");
       return "ok";
@@ -136,6 +140,31 @@ export function practiceStore(actor: PracticeActor) {
       if (!referralState(r.id).acknowledgedAt) return "acknowledge_first";
       state().notes.push({ practiceId: actor.practiceId, referralId, memberId: actor.memberId, body, at: new Date().toISOString() });
       await audit(actor, "practice.note", r.leadId, { referralId });
+      return "ok";
+    },
+  };
+}
+
+// ---- Billing, as the firm's owner sees it. The firm id comes from the session; no lead ids or personal details.
+
+export function practiceBilling(actor: PracticeActor) {
+  const firm = actor.practiceId;
+  return {
+    view() {
+      const current = inForce(firm);
+      const versions = termsFor(firm).filter((t) => t.version >= (current?.version ?? 1)).map((t) => {
+        const a = acceptanceOf(firm, t.version);
+        return { version: t.version, effectiveOn: t.effectiveOn, current: t.version === current?.version, text: termsText(t), hash: textHash(t), acceptedAt: a?.at ?? null };
+      });
+      return { versions, ledger: charges(firm).map(({ ref, type, amountCents, termsVersion, status, at }) => ({ ref, type, amountCents, termsVersion, status, at })) };
+    },
+    /** `hash` is of the words they were shown, so nobody accepts text they did not see. */
+    async accept(version: number, hash: string, meta: { ip: string; userAgent: string }): Promise<"ok" | "not_found" | "text_changed"> {
+      const t = acceptable(firm, version) ? termsFor(firm).find((x) => x.version === version) : null;
+      if (!billingOn() || !t) return "not_found";
+      if (textHash(t) !== hash) return "text_changed";
+      if (addAcceptance({ attorneyId: firm, version, memberId: actor.memberId, textHash: hash, ...meta }))
+        await audit(actor, "billing.terms_accepted", null, { attorneyId: firm, version: String(version) });
       return "ok";
     },
   };

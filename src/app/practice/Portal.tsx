@@ -9,12 +9,16 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { OTHER_PARTY_LABEL, WHEN_LABEL, type AccidentWhen, type OtherPartyType } from "@/lib/types";
+import { StateBadges } from "@/components/CoverageCard";
+import { PRACTICES } from "@/lib/practices";
+import { ReceivingBadge, ReceivingSwitch } from "@/components/ReceivingSwitch";
+import { Billing } from "./Billing";
 import { PRACTICE_KEY, practiceApi } from "./client";
 
-type Row = { id: string; assignedAt: string; acknowledgeBy: string | null; acknowledgedAt: string | null; outcome: string; summary: Record<string, string> };
+type Row = { id: string; ref: string; assignedAt: string; acknowledgeBy: string | null; acknowledgedAt: string | null; outcome: string; summary: Record<string, string> };
 type Detail = Row & { contact: Record<string, string> | null; notes: { body: string; at: string; by: string }[] };
 type Member = { id: string; email: string; name: string; role: string; active: boolean };
-type Me = { role: "owner" | "staff"; firm: string; name: string; referrals: Row[] };
+type Me = { role: "owner" | "staff"; firm: string; name: string; receiving: boolean; pausedBy: "" | "ffc" | "firm"; resumeOn: string; coverage: { states: string[]; accidentTypes: string[]; languages: string[] }; termsNeeded: boolean; termsDue: { version: number; effectiveOn: string } | null; referrals: Row[] };
 const control = "min-h-11 text-base";
 const yes = (v: string) => (v === "yes" ? "yes" : v === "no" ? "no" : v === "notyet" ? "not yet" : "unknown");
 
@@ -47,13 +51,21 @@ export default function Portal({ samplePassword }: { samplePassword: string }) {
         </div>
       </header>
       <main className="mx-auto w-full max-w-3xl p-3 pb-16">
+        <div className="mb-3 flex flex-wrap items-center gap-x-3 text-sm">
+          <ReceivingBadge on={me.receiving && !me.termsNeeded} />
+          {me.role === "owner" && <ReceivingSwitch on={me.receiving} firm={me.firm} locked={me.pausedBy === "ffc"} onChange={async (b) => { await practiceApi("/receiving", { method: "POST", body: JSON.stringify(b) }); await load(); }} />}
+          {!me.receiving && <span className="text-muted-foreground">{me.pausedBy === "ffc" ? "Paused by FaultFreeClaims. Contact us to change it." : "Paused by your firm."}{me.resumeOn ? ` Resumes ${me.resumeOn}.` : ""}</span>}
+        </div>
+        <p className="mb-3 text-sm text-muted-foreground">You receive leads from <StateBadges states={me.coverage.states} /> · {me.coverage.accidentTypes.length ? me.coverage.accidentTypes.map((t) => PRACTICES.find((p) => p.slug === t)?.name ?? t).join(", ") : "all accident types"} · {me.coverage.languages.map((l) => (l === "es" ? "Spanish" : "English")).join(" and ")}. To change this, contact FaultFreeClaims.</p>
+        {me.termsNeeded && <p role="alert" className="mb-3 rounded-lg bg-amber-100 p-2 text-sm text-amber-900">You will not receive new leads until {me.role === "owner" ? "you accept your current terms, under Billing." : "an owner accepts your firm's current terms."}</p>}
+        {me.termsDue && <p role="alert" className="mb-3 rounded-lg bg-amber-100 p-2 text-sm text-amber-900">Accept terms version {me.termsDue.version} before {me.termsDue.effectiveOn}, under Billing, or your firm stops receiving new leads that day.</p>}
         <Tabs defaultValue="leads">
-          <TabsList><TabsTrigger value="leads">Leads{waiting ? ` (${waiting} waiting)` : ""}</TabsTrigger>{me.role === "owner" && <TabsTrigger value="team">Team</TabsTrigger>}</TabsList>
+          <TabsList><TabsTrigger value="leads">Leads{waiting ? ` (${waiting} waiting)` : ""}</TabsTrigger>{me.role === "owner" && <><TabsTrigger value="billing">Billing</TabsTrigger><TabsTrigger value="team">Team</TabsTrigger></>}</TabsList>
           <TabsContent value="leads">
             {me.referrals.length === 0 && <p className="p-2 text-sm text-muted-foreground">No leads have been referred to your firm yet.</p>}
             <ul className="flex flex-col gap-3">{me.referrals.map((r) => <li key={r.id}><LeadRow row={r} owner={me.role === "owner"} now={now} reload={load} /></li>)}</ul>
           </TabsContent>
-          {me.role === "owner" && <TabsContent value="team"><Team /></TabsContent>}
+          {me.role === "owner" && <><TabsContent value="billing"><Billing onAccepted={load} /></TabsContent><TabsContent value="team"><Team /></TabsContent></>}
         </Tabs>
       </main>
     </div>
@@ -81,7 +93,7 @@ function LeadRow({ row, owner, now, reload }: { row: Row; owner: boolean; now: n
         <span className="font-medium">{s.accidentType || "Accident"} · {[s.city, s.state].filter(Boolean).join(", ")}</span>
         {row.acknowledgedAt ? <Badge variant="secondary">Acknowledged</Badge> : left !== null && <Badge className={`font-mono ${left <= 5 ? "bg-red-100 text-red-900" : "bg-amber-100 text-amber-900"}`}>{left > 0 ? `${left} min left` : "Time is up"}</Badge>}
       </div>
-      <p className="text-muted-foreground">Accident: {s.accidentDate || WHEN_LABEL[s.accidentWhen as AccidentWhen] || "date unknown"} · {s.accidentType?.match(/wrongful|muerte/i) ? "Family member passed away" : "Injured"}: {yes(s.injured)} · Treated: {yes(s.treatment)} · {(s.language || "en").toUpperCase()}</p>
+      <p className="text-muted-foreground">Accident: {s.accidentDate || WHEN_LABEL[s.accidentWhen as AccidentWhen] || "date unknown"} · {s.accidentType?.match(/wrongful|muerte/i) ? "Family member passed away" : "Injured"}: {yes(s.injured)} · Treated: {yes(s.treatment)} · {(s.language || "en").toUpperCase()} · <span className="font-mono">{row.ref}</span></p>
       {!row.acknowledgedAt ? (
         <>
           <p className="text-xs text-muted-foreground">Name and contact details appear after you acknowledge.</p>
@@ -178,7 +190,7 @@ function SignIn({ samplePassword, onDone }: { samplePassword: string; onDone: ()
         {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
         <Button type="submit" className="min-h-11" disabled={!password}>Sign in</Button>
       </form>
-      <p className="rounded-lg border border-dashed p-2 text-xs text-muted-foreground">Fake sample accounts: owner1@example.com to owner5@example.com and intake1@ to intake5@, password <span className="font-mono">{samplePassword}</span>. Firms: 1 Florida, 2 Georgia, 3 North Carolina, 4 Louisiana (paused), 5 Tennessee.</p>
+      <p className="rounded-lg border border-dashed p-2 text-xs text-muted-foreground">Fake sample accounts: owner1@example.com to owner5@example.com and intake1@ to intake5@, password <span className="font-mono">{samplePassword}</span>. Firms: 1 Florida, 2 Georgia, 3 North Carolina, 4 Louisiana (paused), 5 Tennessee (terms not accepted yet).</p>
     </main>
   );
 }

@@ -1,13 +1,22 @@
+import { referralState } from "@/lib/practice/referral-state";
+import { practicesOn } from "@/lib/practice/store";
 import { store } from "@/lib/store";
 import { requireStaff, json, unauthorized, unavailable } from "@/lib/session";
 import { parseReferral } from "@/lib/validate";
 
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/referrals">) {
   const down = unavailable(); if (down) return down;
-  if (!(await requireStaff(req))) return unauthorized(req);
+  const actor = await requireStaff(req);
+  if (!actor) return unauthorized(req);
   const { id } = await ctx.params;
-  if (!(await store.get(id))) return json({ ok: false, error: "not_found" }, 404);
-  return json({ ok: true, referrals: await store.referrals(id) });
+  const lead = await store.get(id);
+  if (!lead) return json({ ok: false, error: "not_found" }, 404);
+  const open = practicesOn() && actor.role === "admin" && (lead.status === "sent_to_attorney" || lead.status === "signed");
+  const referrals = (await store.referrals(id)).map((r) => {
+    const st = referralState(r.id);
+    return { ...r, acknowledgedAt: st.acknowledgedAt, confirmedBy: st.confirmedBy ?? "", canConfirm: open && !st.acknowledgedAt && !st.revokedAt };
+  });
+  return json({ ok: true, referrals });
 }
 
 // Body: { attorneyId, fields?: ShareableField[], method?, note? }. Records what was shared (snapshot),
@@ -27,6 +36,8 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/r
   if (out === "represented") return json({ ok: false, error: "already_represented" }, 409);
   if (out === "not_qualified") return json({ ok: false, error: "not_qualified" }, 409);
   if (out === "inactive") return json({ ok: false, error: "attorney_inactive" }, 409);
+  if (out === "paused") return json({ ok: false, error: "attorney_paused" }, 409);
+  if (out === "no_terms") return json({ ok: false, error: "terms_not_accepted" }, 409);
   if (out === "not_a_match") return json({ ok: false, error: "attorney_not_a_match" }, 409);
   return json({ ok: true, referral: out }, 201);
 }

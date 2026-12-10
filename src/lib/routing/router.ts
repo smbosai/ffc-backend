@@ -1,8 +1,10 @@
 // Qualify then assign. SAMPLE MODE ONLY for now: the extra attorney fields and the timestamps live in memory, so no
 // database migration happens before the design is reviewed. With a database nothing here runs.
+import { creditOnWithdraw } from "../billing/ledger";
 import { usingDatabase } from "../mode";
 import { moveError } from "../moves";
 import { matchAttorneys } from "../referrals";
+import { pauses, resumeDue, type Pause } from "../receiving";
 import { store } from "../store";
 import type { Attorney, Lead } from "../types";
 import { ACK_WINDOW_MS, referralState } from "../practice/referral-state";
@@ -10,15 +12,15 @@ import { qualify, RULES_VERSION, type Outcome } from "./qualify";
 
 export const MAX_ASSIGNMENTS_PER_HOUR = 60; // a flood goes to the staff queue, not to firms
 export const MAX_REASSIGNMENTS = 2;
-export interface Profile { accepting: boolean; capacity: number; licenseVerified: boolean }
+export interface Profile { capacity: number; licenseVerified: boolean } // pausing is in ../receiving
 export interface Routing {
   leadId: string; submittedAt: string; qualifiedAt: string | null; assignedAt: string | null; acknowledgedAt: string | null;
   outcome: Outcome | "error"; reasons: string[]; attorneyId: string; firm: string; queue: string; // queue "" = not waiting for staff
   reassigned: number;
 }
 
-const DEFAULT_PROFILE: Profile = { accepting: true, capacity: 20, licenseVerified: false }; // an unverified firm never gets auto-assigned
-const SAMPLE_PROFILES: Record<string, Profile> = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`sample-attorney-${n}`, { accepting: true, capacity: n === 3 ? 1 : 20, licenseVerified: true }]));
+const DEFAULT_PROFILE: Profile = { capacity: 20, licenseVerified: false }; // an unverified firm never gets auto-assigned
+const SAMPLE_PROFILES: Record<string, Profile> = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`sample-attorney-${n}`, { capacity: n === 3 ? 1 : 20, licenseVerified: true }]));
 
 const g = globalThis as unknown as { __ffcRouting?: { records: Map<string, Routing>; profiles: Map<string, Profile>; last: Map<string, number>; times: number[]; seq: number; pending: Set<string> } };
 const state = () => (g.__ffcRouting ??= { records: new Map(), profiles: new Map(Object.entries(SAMPLE_PROFILES)), last: new Map(), times: [], seq: 0, pending: new Set() });
@@ -39,9 +41,9 @@ async function openReferrals(attorneyId: string, leads: Lead[]): Promise<number>
 export async function candidates(lead: Lead): Promise<Attorney[]> {
   const leads = await store.list({});
   const ok: Attorney[] = [];
-  for (const a of matchAttorneys(await store.attorneys(), lead)) { // active + state + language + practice + city
+  for (const a of matchAttorneys(await store.attorneys(), lead)) { // active + receiving + state + language + practice + city
     const p = profileOf(a.id);
-    if (p.accepting && p.licenseVerified && (await openReferrals(a.id, leads)) < p.capacity) ok.push(a);
+    if (p.licenseVerified && (await openReferrals(a.id, leads)) < p.capacity) ok.push(a);
   }
   return ok.sort((x, y) => (state().last.get(x.id) ?? 0) - (state().last.get(y.id) ?? 0) || x.id.localeCompare(y.id));
 }
@@ -105,12 +107,12 @@ async function assign(r: Routing): Promise<Routing> {
  * Take a referral away from a firm (no answer in time, or declined). The firm loses access at once. An automatic
  * assignment moves on to the next firm; otherwise, or after MAX_REASSIGNMENTS, the lead goes back to staff.
  */
-export async function release(referralId: string, leadId: string, why: "expired" | "declined"): Promise<boolean> {
+export async function release(referralId: string, leadId: string, why: "expired" | "declined", cause: string = why): Promise<boolean> {
   const st = referralState(referralId);
   if (st.revokedAt) return false;
   st.revokedAt = new Date(Date.now()).toISOString(); // claimed before any await
   await store.setReferralOutcome(referralId, why, "system:router");
-  await store.record({ leadId, actor: "system:router", action: "practice.revoked", detail: { referralId, why } });
+  await store.record({ leadId, actor: "system:router", action: "practice.revoked", detail: { referralId, why: cause } });
   const others = (await store.referrals(leadId)).some((x) => x.id !== referralId && !referralState(x.id).revokedAt);
   if (others) return true; // staff also sent it elsewhere
   const r = state().records.get(leadId);
@@ -135,12 +137,29 @@ export async function withdraw(leadId: string, actor: string, detail: Record<str
     if (st.revokedAt) continue;
     st.revokedAt = new Date(Date.now()).toISOString(); // claimed before any await
     await store.setReferralOutcome(ref.id, "withdrawn", actor);
+    await creditOnWithdraw(ref, detail.reason ?? "", actor);
     await store.record({ leadId, actor, action: "practice.revoked", detail: { ...detail, referralId: ref.id, attorneyId: ref.attorneyId } });
     n++;
   }
   const r = state().records.get(leadId);
   if (r) Object.assign(r, { attorneyId: "", firm: "", acknowledgedAt: null, reasons: [], queue: "released_by_staff" });
   return n;
+}
+
+/** Switch a firm's lead assignment OFF. Referrals it has not acknowledged go back to routing at once. */
+export async function pauseFirm(attorneyId: string, pause: Omit<Pause, "at">, actor: string): Promise<number> {
+  pauses().set(attorneyId, { ...pause, at: new Date(Date.now()).toISOString() }); // first, so nothing new is assigned meanwhile
+  await store.record({ leadId: null, actor, action: "firm.paused", detail: { attorneyId, by: pause.by, reason: pause.reason, resumeOn: pause.resumeOn } });
+  let released = 0;
+  for (const l of await store.list({ status: "sent_to_attorney" }))
+    for (const ref of await store.referrals(l.id))
+      if (ref.attorneyId === attorneyId && ref.outcome === "pending" && !referralState(ref.id).acknowledgedAt && (await release(ref.id, l.id, "expired", "firm_paused"))) released++;
+  return released;
+}
+
+export async function resumeFirm(attorneyId: string, actor: string, why = "switched_on"): Promise<void> {
+  if (!pauses().delete(attorneyId)) return;
+  await store.record({ leadId: null, actor, action: "firm.resumed", detail: { attorneyId, why } });
 }
 
 export function acknowledged(leadId: string, at: string) {
@@ -153,6 +172,7 @@ export const expect = (leadId: string) => { state().pending.add(leadId); };
 
 /** The once-a-minute job: retry unprocessed leads, take back unanswered automatic assignments. Safe to run twice. */
 export async function sweep(now: number = Date.now()): Promise<number> {
+  for (const [id, pause] of [...pauses()]) if (resumeDue(pause, now)) await resumeFirm(id, "system:router", "resume_date");
   for (const id of [...state().pending]) { await processLead(id); state().pending.delete(id); }
   let released = 0;
   for (const l of await store.list({ status: "sent_to_attorney" }))

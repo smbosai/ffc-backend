@@ -1,3 +1,4 @@
+import { syncSigned } from "@/lib/billing/ledger";
 import { store } from "@/lib/store";
 import { requireStaff, json, unauthorized, unavailable } from "@/lib/session";
 import { parseQualifier, parseStatus } from "@/lib/validate";
@@ -57,6 +58,7 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/leads/[id]"
       await store.record({ leadId: id, actor: actor.id, action: "lead.move_reason", detail });
       if (typeof b.reasonNote === "string" && b.reasonNote.trim()) await store.addNote(id, actor.id, `${STATUS_LABEL[move.to]}: ${b.reasonNote.trim().slice(0, 1000)}`);
     }
+    if (move.to === "signed" || move.from === "signed") await syncSigned(id, actor.id);
   }
   return json({ ok: true, lead: await store.get(id), notes: await store.notes(id) });
 }
