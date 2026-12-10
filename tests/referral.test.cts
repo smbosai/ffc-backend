@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
+const { acceptTerms } = require("./terms-helper");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 
@@ -18,6 +19,7 @@ test("attorney matching, referral snapshot, status move and outcome", async () =
   const fl = await call(A, "POST", "/api/v1/attorneys", { firm: "FAKE Firm FL", states: ["FL"], languages: ["en"], accidentTypes: ["car-accidents"] });
   const tx = await call(A, "POST", "/api/v1/attorneys", { firm: "FAKE Firm MS", states: ["MS"], languages: ["es", "en"] });
   assert.equal(fl.status, 201);
+  acceptTerms(fl.data.attorney); acceptTerms(tx.data.attorney);
 
   // sample-0: FL / Miami / en / Car accident
   const m = await call("../src/app/api/v1/leads/[id]/matches/route", "GET", "/", undefined, "sample-0");
@@ -69,6 +71,7 @@ test("referral refused (409) when the lead already has a lawyer, or the firm is 
   const paused = await call(A, "POST", "/api/v1/attorneys", { firm: "FAKE Paused FL", states: ["FL"], languages: ["en"] });
   await call(AI, "PATCH", "/", { active: false }, paused.data.attorney.id);
   const far = await call(A, "POST", "/api/v1/attorneys", { firm: "FAKE LA only", states: ["LA"], languages: ["en"] });
+  for (const f of [live, paused, far]) acceptTerms(f.data.attorney);
 
   // sample-5: FL / en but already represented
   const rep = await call(R, "POST", "/", { attorneyId: live.data.attorney.id }, "sample-5");

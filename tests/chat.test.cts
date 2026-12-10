@@ -1,4 +1,5 @@
 // Web chat: same result as the form for the same answers, guardrails, human hand-off, nothing personal in logs.
+import { acceptTerms } from "./terms-helper";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -9,6 +10,11 @@ import { mockModel } from "../src/lib/qualifier/mock-model";
 import { screen } from "../src/lib/qualifier/orchestrator";
 import { qualify } from "../src/lib/routing/qualify";
 import { store } from "../src/lib/store";
+import { charges } from "../src/lib/billing/ledger";
+import { createFirstOwner } from "../src/lib/practice/store";
+import { POST as join } from "../src/app/api/v1/practice/invites/accept/route";
+import { POST as login } from "../src/app/api/v1/practice/login/route";
+import { POST as act } from "../src/app/api/v1/practice/referrals/[id]/route";
 import { parseAnswers, parseIntake } from "../src/lib/validate";
 
 let phones = 1000;
@@ -150,7 +156,7 @@ test("every pending question offers a way to a person", () => {
   assert.ok(chips(s).some((c) => c.label === "Quiero hablar con una persona"));
 });
 
-const firm = () => store.createAttorney({ firm: "Hold Test Firm", contactName: "x", phone: "5550100192", email: "g@example.com", states: ["FL"], cities: [], accidentTypes: [], languages: ["en", "es"], active: true, notes: "" }, "t");
+const firm = async () => acceptTerms(await store.createAttorney({ firm: "Hold Test Firm", contactName: "x", phone: "5550100192", email: "g@example.com", states: ["FL"], cities: [], accidentTypes: [], languages: ["en", "es"], active: true, notes: "" }, "t"));
 
 test("a later 'I have a lawyer' beats the earlier no, and holds the lead", async () => {
   const l = await newLead();
@@ -195,19 +201,31 @@ test("once the lead is closed or referred the chat ends and writes nothing", asy
   assert.equal((await store.get(l.id))!.represented, "");
 });
 
-test("a lead already with a firm is withdrawn when they say they have a lawyer, or say stop", async () => {
+const asFirm = (token: string, body?: unknown) => new Request("http://x/", { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body ?? {}) });
+
+test("lawyer or stop after the firm acknowledged: referral withdrawn and the lead fee credited back", async () => {
   for (const [text, reason] of [["I already have a lawyer", "client_has_lawyer"], ["stop contacting me", "do_not_contact"]] as const) {
+    const f = await firm();
+    const email = `${reason}@example.com`;
+    const invited = await createFirstOwner(f.id, email, "FAKE Owner", "staff-1");
+    await join(asFirm("", { token: invited, password: "sample-password-1" }));
+    const token = (await (await login(asFirm("", { email, password: "sample-password-1" }))).json()).token as string;
+
     const l = await newLead();
     await say(l.key, {});
     await say(l.key, { choice: "no" });
     await store.completeIntake(l.key, parseAnswers({ state: "FL" }));
     assert.ok(await store.setStatus(l.id, "qualified", "t", "new"));
-    const ref = await store.refer(l.id, (await firm()).id, "t", { fields: null, method: "portal", note: "" });
+    const ref = await store.refer(l.id, f.id, "t", { fields: null, method: "portal", note: "" });
     assert.ok(typeof ref !== "string", String(ref));
+    assert.equal((await act(asFirm(token, { action: "acknowledge" }), { params: Promise.resolve({ id: ref.id }) } as never)).status, 200);
+    assert.deepEqual(charges(f.id).map((c) => c.type), ["lead_fee"]);
+
     const r = await say(l.key, { text });
     assert.equal(r.done, true, text);
     assert.equal((await store.referrals(l.id))[0].outcome, "withdrawn", text);
-    assert.ok((await store.audit(l.id)).some((e) => e.action === "practice.revoked" && e.detail?.reason === reason && e.detail?.billable === "no"), text);
+    assert.deepEqual(charges(f.id).map((c) => [c.type, c.amountCents]).sort(), [["credit", -10000], ["lead_fee", 10000]], text);
+    assert.ok((await store.audit(l.id)).some((e) => e.action === "practice.revoked" && e.detail?.reason === reason), text);
     assert.equal((await store.get(l.id))!.status, "sent_to_attorney", "status is left for staff");
   }
 });

@@ -1,8 +1,9 @@
 import { after } from "next/server";
 import { store } from "@/lib/store";
-import { autoAssignOn, expect, processLead, reprocess, startSweeper } from "@/lib/routing/router";
+import { autoAssignOn, reprocess, startSweeper } from "@/lib/routing/router";
 import { clientMeta, requireStaff, idempotencyKey, isIntake, json, unauthorized, unavailable } from "@/lib/session";
-import { parseAnswers, parseIntake, parseStatus } from "@/lib/validate";
+import { parseAnswers, parseStatus } from "@/lib/validate";
+import { intake } from "@/lib/intake";
 import { LANGS, type Lang } from "@/lib/types";
 
 // Never log request or lead bodies (PII).
@@ -54,15 +55,9 @@ export async function POST(req: Request) {
     if (autoAssignOn()) { startSweeper(); after(() => reprocess(out.id)); }
     return json({ ok: true, id: out.id }, 200);
   }
-  const r = parseIntake(body);
+  const r = await intake(body, actor ? "manual" : "website", { ...clientMeta(req, !actor && isIntake(req)), key: idempotencyKey(req) });
   if (!r.ok) return json({ ok: false, error: r.error }, 422);
-  // Save first, alert second: persist before anything else (notifications, forwarding) can fail.
-  const lead = await store.create(r.value, actor ? "manual" : "website", { ...clientMeta(req, !actor && isIntake(req)), key: idempotencyKey(req) });
-  // Qualify and assign after the reply is sent: the website waits at most 3 s per try.
-  if (!lead.duplicate && autoAssignOn()) {
-    expect(lead.id); startSweeper();
-    after(() => processLead(lead.id));
-  }
+  const { lead } = r;
   // A retried submission (same Idempotency-Key) returns the lead already saved: 200, not a second row.
   return lead.duplicate ? json({ ok: true, id: lead.id, duplicate: true }, 200) : json({ ok: true, id: lead.id }, 201);
 }

@@ -1,6 +1,7 @@
 // Which status changes are allowed. ONE table, used by the server (PATCH and referrals) and by the screens.
 // Carlos, 2026-12-10: statuses move back and forth when things do not work out. Two guards protect data and the firm:
 // "Sent to attorney" is reached only by recording a referral, and leaving Sent/Signed takes the lead away from the firm.
+import { CREDIT_REASONS } from "./billing/reasons";
 import { STATUS_LABEL, type Lead, type LeadStatus } from "./types";
 
 export const MOVES: Record<LeadStatus, readonly LeadStatus[]> = {
@@ -18,7 +19,7 @@ export const releasesFirm = (from: LeadStatus, to: LeadStatus) => withFirm(from)
 export const needsReason = (from: LeadStatus, to: LeadStatus) => from !== to && (to === "closed_lost" || releasesFirm(from, to));
 export const MOVE_REASONS = {
   no_contact: "Could not reach the person", firm_declined: "The firm declined or could not help", not_a_fit: "Not a fit",
-  changed_mind: "The person changed their mind", mistake: "Moved by mistake", other: "Other",
+  changed_mind: "The person changed their mind", ...CREDIT_REASONS, other: "Other",
 } as const;
 export type MoveReason = keyof typeof MOVE_REASONS;
 

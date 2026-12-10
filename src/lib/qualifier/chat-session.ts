@@ -1,6 +1,7 @@
 // Server side of the web chat: one conversation per website submission, answers written through the same
 // fill-empty-only path as form step 2, then rules + router. SAMPLE MODE ONLY: conversations live in memory, so no
 // database migration happens before the design is reviewed. With a database or in production the chat is off.
+import type { CreditReason } from "../billing/reasons";
 import { canComplete } from "../intake-complete";
 import { usingDatabase } from "../mode";
 import { autoAssignOn, reprocess, withdraw } from "../routing/router";
@@ -57,7 +58,7 @@ const TASK: Partial<Record<ChatEnd, string>> = {
 
 /**
  * "I have a lawyer" and "stop contacting me" always win: over an earlier answer, a finished chat or a referral already
- * made. A firm that holds the lead loses access through the normal withdraw path; nothing is billable.
+ * made. A firm that holds the lead loses access through the normal withdraw path, with a credit reason code (billing/reasons).
  */
 async function honour(leadId: string, how: "lawyer" | "stop") {
   // The one answer the chat may change (no -> yes). Audited like any update.
@@ -65,7 +66,7 @@ async function honour(leadId: string, how: "lawyer" | "stop") {
   // Same event the text-message flow records; refer() refuses a lead (or phone number) that has it.
   if (how === "stop") await store.record({ leadId, actor: CHAT_ACTOR, action: "sms.opt_out", detail: { channel: "chat" } });
   // The status is left for staff: "qualified" would be the wrong label for either of these.
-  await withdraw(leadId, CHAT_ACTOR, { reason: how === "lawyer" ? "client_has_lawyer" : "do_not_contact", billable: "no" });
+  await withdraw(leadId, CHAT_ACTOR, { reason: (how === "lawyer" ? "client_has_lawyer" : "do_not_contact") satisfies CreditReason });
 }
 
 async function apply(leadId: string, key: string, step: ChatStep) {

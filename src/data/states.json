@@ -1,0 +1,180 @@
+{
+  "_meta": {
+    "purpose": "Legal + market facts per Southeast state. Each field is real, differentiated content that makes state/city pages non-duplicative (Helpful-Content defense). VERIFY with network counsel before publishing — laws change; SOL/fault rules confirmed as of 2026-07 but treat as draft.",
+    "scope": "Southeast US operating footprint. Core 8 states below. Expansion set (AR, KY, VA, WV) noted in 01-market-map.md.",
+    "verified": {
+      "FL_HB837": "Negligence SOL reduced 4yr -> 2yr, 2023. Confirmed flsenate.gov/Session/Bill/2023/837.",
+      "LA_prescription": "Tort prescriptive period 1yr -> 2yr, effective 2024-07-01. Confirmed legis.la.gov + keoghcox.com."
+    }
+  },
+  "states": [
+    {
+      "code": "FL", "name": "Florida", "slug": "florida", "tier": 1,
+      "es_name": "Florida",
+      "population_m": 22.6, "operating": true, "priority": 1,
+      "fault_system": "no-fault (PIP) for auto; modified comparative for liability",
+      "no_fault_auto": true,
+      "comparative_rule": "Modified comparative negligence, 51% bar (HB 837, 2023)",
+      "es_comparative_rule": "Negligencia comparativa modificada (sin compensación si tiene más del 50% de la culpa; HB 837, 2023)",
+      "sol_injury_years": 2,
+      "sol_note": "Reduced from 4 to 2 years by HB 837 (2023). Wrongful death 2 years. Medical 2 years.",
+      "es_sol_note": "Reducido de 4 a 2 años por la HB 837 (2023). Muerte por negligencia: 2 años. Reclamos médicos: 2 años.",
+      "pip_required_usd": 10000,
+      "differentiators": [
+        "The original no-fault / PIP state — every driver carries $10k Personal Injury Protection regardless of fault.",
+        "HB 837 (2023) was a landmark tort-reform: shorter deadline, comparative-fault bar, changed the whole calculus.",
+        "Massive uninsured-motorist rate (~20%+), heavy tourist-driver traffic."
+      ],
+      "brand_hook": "This is the 'no-fault' our name speaks to. Florida is the flagship market.",
+      "spanish_priority": "critical",
+      "major_courts": "County & Circuit Courts (e.g. Miami-Dade 11th Circuit)"
+    },
+    {
+      "code": "GA", "name": "Georgia", "slug": "georgia", "tier": 1,
+      "es_name": "Georgia",
+      "population_m": 11.0, "operating": true, "priority": 2,
+      "fault_system": "at-fault (tort)",
+      "no_fault_auto": false,
+      "comparative_rule": "Modified comparative negligence, 50% bar",
+      "es_comparative_rule": "Negligencia comparativa modificada (sin compensación si tiene el 50% o más de la culpa)",
+      "sol_injury_years": 2,
+      "sol_note": "2 years personal injury; 2 years wrongful death; property damage 4 years.",
+      "es_sol_note": "2 años por lesiones personales; 2 años por muerte por negligencia; 4 años por daños a la propiedad.",
+      "pip_required_usd": 0,
+      "differentiators": [
+        "At-fault state — the at-fault driver's insurer pays, opposite of Florida's model.",
+        "Atlanta is a top-5 US freight/logistics hub — high commercial truck accident volume.",
+        "2-year deadline with a hard modified-comparative 50% bar."
+      ],
+      "brand_hook": "Second-biggest current market; Atlanta metro alone is enormous.",
+      "spanish_priority": "high",
+      "major_courts": "State & Superior Courts (e.g. Fulton County)"
+    },
+    {
+      "code": "NC", "name": "North Carolina", "slug": "north-carolina", "tier": 1,
+      "es_name": "Carolina del Norte",
+      "population_m": 10.8, "operating": true, "priority": 3,
+      "fault_system": "at-fault (tort)",
+      "no_fault_auto": false,
+      "comparative_rule": "PURE CONTRIBUTORY NEGLIGENCE — 1% at fault bars all recovery",
+      "es_comparative_rule": "Negligencia contributiva pura — un 1% de culpa impide toda compensación",
+      "sol_injury_years": 3,
+      "sol_note": "3 years personal injury; wrongful death 2 years.",
+      "es_sol_note": "3 años por lesiones personales; 2 años por muerte por negligencia.",
+      "pip_required_usd": 0,
+      "differentiators": [
+        "One of only ~4 pure contributory-negligence states: if the victim is even 1% at fault, they recover NOTHING. Makes qualification and legal help uniquely critical.",
+        "This single rule is a whole content pillar — victims desperately need to understand it.",
+        "Research Triangle + Charlotte banking hub = dense, growing metros."
+      ],
+      "brand_hook": "The contributory-negligence rule is a genuine SEO goldmine — high-anxiety, high-search topic found nowhere else.",
+      "spanish_priority": "medium",
+      "major_courts": "District & Superior Courts"
+    },
+    {
+      "code": "TN", "name": "Tennessee", "slug": "tennessee", "tier": 1,
+      "es_name": "Tennessee",
+      "population_m": 7.2, "operating": true, "priority": 4,
+      "fault_system": "at-fault (tort)",
+      "no_fault_auto": false,
+      "comparative_rule": "Modified comparative negligence, 50% bar",
+      "es_comparative_rule": "Negligencia comparativa modificada (sin compensación si tiene el 50% o más de la culpa)",
+      "sol_injury_years": 1,
+      "sol_note": "ONLY 1 YEAR for personal injury — among the shortest in the nation. Wrongful death 1 year.",
+      "es_sol_note": "SOLO 1 AÑO por lesiones personales, uno de los plazos más cortos del país. Muerte por negligencia: 1 año.",
+      "pip_required_usd": 0,
+      "differentiators": [
+        "1-year statute of limitations — the tightest deadline in the Southeast. Urgency is the entire message.",
+        "Miss the 1-year window and the claim is dead — creates real speed-to-lead pressure that favors our AI intake model.",
+        "Nashville + Memphis + Knoxville + Chattanooga = four distinct metros."
+      ],
+      "brand_hook": "The 1-year deadline makes 'act now' literally true — perfect for urgency-driven conversion.",
+      "spanish_priority": "medium",
+      "major_courts": "Circuit & Chancery Courts"
+    },
+    {
+      "code": "SC", "name": "South Carolina", "slug": "south-carolina", "tier": 2,
+      "es_name": "Carolina del Sur",
+      "population_m": 5.4, "operating": true, "priority": 5,
+      "fault_system": "at-fault (tort)",
+      "no_fault_auto": false,
+      "comparative_rule": "Modified comparative negligence, 51% bar",
+      "es_comparative_rule": "Negligencia comparativa modificada (sin compensación si tiene más del 50% de la culpa)",
+      "sol_injury_years": 3,
+      "sol_note": "3 years personal injury; wrongful death 3 years.",
+      "es_sol_note": "3 años por lesiones personales; 3 años por muerte por negligencia.",
+      "pip_required_usd": 0,
+      "differentiators": [
+        "51% bar (not 50%) — a subtle but real difference from GA/TN worth its own explainer.",
+        "Charleston + Myrtle Beach = heavy tourism traffic and out-of-state drivers.",
+        "Fast-growing coastal population."
+      ],
+      "brand_hook": "Coastal tourism = out-of-state-driver accidents, a distinct content angle.",
+      "spanish_priority": "medium",
+      "major_courts": "Circuit Courts (Court of Common Pleas)"
+    },
+    {
+      "code": "AL", "name": "Alabama", "slug": "alabama", "tier": 2,
+      "es_name": "Alabama",
+      "population_m": 5.1, "operating": true, "priority": 6,
+      "fault_system": "at-fault (tort)",
+      "no_fault_auto": false,
+      "comparative_rule": "PURE CONTRIBUTORY NEGLIGENCE — 1% at fault bars all recovery",
+      "es_comparative_rule": "Negligencia contributiva pura — un 1% de culpa impide toda compensación",
+      "sol_injury_years": 2,
+      "sol_note": "2 years personal injury; wrongful death 2 years (measured from death).",
+      "es_sol_note": "2 años por lesiones personales; 2 años por muerte por negligencia (contados desde la muerte).",
+      "pip_required_usd": 0,
+      "differentiators": [
+        "The other pure contributory-negligence state alongside NC — same brutal 1% rule.",
+        "Birmingham + Huntsville (aerospace/tech boom) + Mobile (port) = varied accident profiles.",
+        "Contributory rule + 2-yr deadline makes qualified legal help essential."
+      ],
+      "brand_hook": "Pairs with NC for a shared contributory-negligence content pillar.",
+      "spanish_priority": "medium",
+      "major_courts": "Circuit Courts"
+    },
+    {
+      "code": "MS", "name": "Mississippi", "slug": "mississippi", "tier": 3,
+      "es_name": "Misisipi",
+      "population_m": 2.9, "operating": true, "priority": 7,
+      "fault_system": "at-fault (tort)",
+      "no_fault_auto": false,
+      "comparative_rule": "Pure comparative negligence — recover even if 99% at fault (reduced by your share)",
+      "es_comparative_rule": "Negligencia comparativa pura — puede recibir compensación aunque tenga el 99% de la culpa (reducida según su porcentaje)",
+      "sol_injury_years": 3,
+      "sol_note": "3 years personal injury (general); wrongful death 3 years.",
+      "es_sol_note": "3 años por lesiones personales (general); 3 años por muerte por negligencia.",
+      "pip_required_usd": 0,
+      "differentiators": [
+        "Pure comparative negligence — the most plaintiff-friendly rule in the region, opposite of neighboring AL.",
+        "Gulf Coast (Gulfport/Biloxi) casino-and-tourism corridor.",
+        "AL vs MS contrast (contributory vs pure-comparative) is a strong cross-state explainer."
+      ],
+      "brand_hook": "Smaller market but the pure-comparative rule differentiates content sharply from AL next door.",
+      "spanish_priority": "medium",
+      "major_courts": "Circuit Courts"
+    },
+    {
+      "code": "LA", "name": "Louisiana", "slug": "louisiana", "tier": 2,
+      "es_name": "Luisiana",
+      "population_m": 4.6, "operating": true, "priority": 8,
+      "fault_system": "at-fault (tort); unique civil-law system",
+      "no_fault_auto": false,
+      "comparative_rule": "Modified comparative negligence, 51% bar (since January 1, 2026)",
+      "es_comparative_rule": "Negligencia comparativa modificada (sin compensación si tiene el 51% o más de la culpa; desde el 1 de enero de 2026)",
+      "sol_injury_years": 2,
+      "sol_note": "'Prescriptive period' 2 years as of 2024-07-01 (was 1 year — a major recent change). Uses civil-law terminology.",
+      "es_sol_note": "'Periodo de prescripción' de 2 años desde el 1 de julio de 2024 (antes era de 1 año, un cambio reciente importante). Usa terminología de derecho civil.",
+      "pip_required_usd": 0,
+      "differentiators": [
+        "The only civil-law state in the US — 'prescription' not 'statute of limitations', 'delictual actions' not 'torts'. Genuinely unique vocabulary and law.",
+        "The 1yr -> 2yr change (2024) is very recent and high-search — most existing content is outdated. Freshness advantage.",
+        "New Orleans tourism + heavy commercial/port and petrochemical corridor traffic."
+      ],
+      "brand_hook": "Recent law change + unique civil-law system = content moat competitors' stale pages can't match.",
+      "spanish_priority": "medium",
+      "major_courts": "District Courts (Parishes, not Counties)"
+    }
+  ]
+}

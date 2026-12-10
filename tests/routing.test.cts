@@ -1,8 +1,10 @@
+import { acceptTerms } from "./terms-helper";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 delete process.env.FFC_LEADS_DATABASE_URL;
 import { store, SAMPLE_ATTORNEYS } from "../src/lib/store";
 import { qualify } from "../src/lib/routing/qualify";
+import { pauses } from "../src/lib/receiving";
 import { assignStats, candidates, processLead, setProfile } from "../src/lib/routing/router";
 import type { IntakeInput } from "../src/lib/validate";
 
@@ -14,15 +16,15 @@ const input = (o: Partial<IntakeInput> = {}, state = "FL", lang: "en" | "es" = "
 });
 const create = (i: IntakeInput) => store.create(i, "website", { ip: "", userAgent: "" });
 const firmFor = (states: string[], extra: Partial<(typeof SAMPLE_ATTORNEYS)[number]> = {}) =>
-  store.createAttorney({ firm: "FAKE Route Firm", contactName: "x", phone: "5550100181", email: "r@example.com", states, cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "", ...extra }, "t");
-const verified = { accepting: true, capacity: 5, licenseVerified: true };
+  store.createAttorney({ firm: "FAKE Route Firm", contactName: "x", phone: "5550100181", email: "r@example.com", states, cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "", ...extra }, "t").then((a) => acceptTerms(a));
+const verified = { capacity: 5, licenseVerified: true };
 
 test("rules: qualified, not qualified with a reason, needs review", async () => {
   const q = async (o: Partial<IntakeInput>, state = "FL") => qualify(await create(input(o, state)));
   assert.ok((await q({ accidentType: "Wrongful Death" })).reasons.includes("wrongful_death")); // from the type, not only the page
   assert.deepEqual(await q({}), { outcome: "qualified", reasons: [] });
   assert.deepEqual((await q({ represented: "yes" })).reasons, ["has_lawyer"]);
-  assert.equal((await q({ injured: "no" })).outcome, "not_qualified");
+  assert.deepEqual(await q({ injured: "no" }), { outcome: "needs_review", reasons: ["not_injured"] }); // not a hard fact
   assert.equal((await q({}, "TX")).outcome, "not_qualified");
   assert.ok((await q({ date: "" })).reasons.includes("missing_accident_date"));
   assert.ok((await q({}, "")).reasons.includes("missing_state"));
@@ -49,7 +51,7 @@ test("a qualified lead is assigned in under 90 s, through the referral service, 
 
 test("ineligible firms are never picked: paused, not accepting, full, unverified, wrong state", async () => {
   const paused = await firmFor(["SC"], { active: false }); setProfile(paused.id, verified);
-  const closed = await firmFor(["SC"]); setProfile(closed.id, { ...verified, accepting: false });
+  const closed = await firmFor(["SC"]); setProfile(closed.id, verified); pauses().set(closed.id, { by: "ffc", reason: "capacity", note: "", resumeOn: "", at: "" });
   const full = await firmFor(["SC"]); setProfile(full.id, { ...verified, capacity: 0 });
   await firmFor(["SC"]); // no profile = not license-verified
   const far = await firmFor(["MS"]); setProfile(far.id, verified);
