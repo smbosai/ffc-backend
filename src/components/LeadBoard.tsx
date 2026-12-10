@@ -24,7 +24,9 @@ function CardBody({ l, now, handle }: { l: Lead; now: number; handle?: React.Rea
         <span className="flex items-baseline justify-between gap-2"><span className="truncate font-medium">{l.name}</span><Age l={l} now={now} /></span>
         <span className="block text-xs text-muted-foreground">{[l.state || "State unknown", l.city, l.accidentType || "Type unknown"].filter(Boolean).join(" · ")}</span>
         <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">{l.language.toUpperCase()}
-          {l.represented === "yes" && <Badge className="h-auto bg-amber-100 py-0.5 text-amber-900"><Scale />Has a lawyer</Badge>}<ValueBadge l={l} /></span>
+          {l.represented === "yes" && <Badge className="h-auto bg-amber-100 py-0.5 text-amber-900"><Scale />Has a lawyer</Badge>}
+          {l.spamSuspect && <Badge className="h-auto bg-amber-100 py-0.5 text-amber-900">Possible spam</Badge>}
+          {l.doNotContact && <Badge className="h-auto bg-red-100 py-0.5 text-red-900">Do not contact</Badge>}<ValueBadge l={l} /></span>
         <Sla id={l.id} now={now} />
       </Link>
     </div>

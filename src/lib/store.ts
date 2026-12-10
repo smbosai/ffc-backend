@@ -25,6 +25,8 @@ export interface LeadStore {
   addNote(leadId: string, author: string, body: string): Promise<Note | null>;
   audit(leadId: string): Promise<AuditEvent[]>;
   record(e: Omit<AuditEvent, "id" | "at">): Promise<void>;
+  /** Has this phone number told us to stop? The one DNC check: referral and the screens both use it. */
+  isDoNotContact(phone: string): Promise<boolean>;
   updateQualifier(id: string, patch: QualifierPatch, actor: string): Promise<Lead | null>;
   attorneys(): Promise<Attorney[]>;
   attorney(id: string): Promise<Attorney | null>;
@@ -33,11 +35,13 @@ export interface LeadStore {
   /** Active attorneys whose states/cities/types/languages cover this lead. */
   matches(lead: Lead): Promise<Attorney[]>;
   /** Snapshots the chosen fields, records the referral, moves the lead to sent_to_attorney. */
-  refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string }): Promise<Referral | "no_lead" | "no_attorney" | "no_consent" | "represented" | "inactive" | "paused" | "no_terms" | "not_a_match" | "needs_review" | "not_qualified" | "do_not_contact">;
+  refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string }): Promise<Referral | "no_lead" | "no_attorney" | "no_consent" | "represented" | "inactive" | "paused" | "no_terms" | "not_a_match" | "needs_review" | "not_qualified" | "do_not_contact" | "possible_spam">;
   referrals(leadId: string): Promise<Referral[]>;
   setReferralOutcome(id: string, outcome: ReferralOutcome, actor: string, note?: string): Promise<Referral | null>;
   /** Website step 2: fill answers that are still empty on the lead saved under this intake key. Never overwrites. */
   completeIntake(key: string, answers: Answers): Promise<Lead | "not_found" | "closed">;
+  /** Staff say a flagged lead is real. Null if there is no such flagged lead. */
+  clearSpam(id: string, actor: string, reason: string): Promise<Lead | null>;
   /** AI proposals. The AI never edits the lead: staff accept (optionally with edits) or reject. */
   addSuggestion(leadId: string, s: { source: string; fields: QualifierPatch; unmapped: Record<string, string>; transcript: AiSuggestion["transcript"] }): Promise<AiSuggestion | null>;
   suggestions(leadId: string): Promise<AiSuggestion[]>;
@@ -48,6 +52,8 @@ export interface LeadStore {
 
 const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
+// US numbers: "+1 864..." and "(864)..." are the same line.
+const dncNumber = (phone: string) => phone.replace(/\D/g, "").slice(-10);
 const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 
 function sample(i: number, p: Partial<Lead> & { name: string }): Lead {
@@ -56,7 +62,7 @@ function sample(i: number, p: Partial<Lead> & { name: string }): Lead {
     id: `sample-${i}`, createdAt: created, updatedAt: created, status: "new",
     phone: "(555) 010-01" + String(10 + i), email: "", bestTime: "", language: "en",
     accidentType: "Car Accidents", state: "FL", city: "Miami", accidentDate: "", where: "", description: "",
-    injured: "yes", treatment: "yes", fault: "no", represented: "no", policeReport: "", accidentWhen: "", otherPartyType: "", otherPartyCompany: "", qualifiedAt: null, qualifiedBy: "",
+    injured: "yes", treatment: "yes", fault: "no", represented: "no", policeReport: "", accidentWhen: "", otherPartyType: "", otherPartyCompany: "", spamSuspect: "", qualifiedAt: null, qualifiedBy: "",
     consent: { given: true, version: "2026-12-v1", text: "FAKE SAMPLE consent text.", ip: "", userAgent: "", at: created, sourceUrl: "https://faultfreeclaims.com/get-started" },
     source: { url: "https://faultfreeclaims.com/get-started", state: "FL", city: "miami", practice: "car-accidents", lang: "en", utm: {}, channel: "website" },
     ...p,
@@ -95,12 +101,13 @@ class MemoryStore implements LeadStore {
   private _audit: AuditEvent[] = [];
 
   async list(f: LeadFilters) {
-    return [...this.leads.values()]
+    return Promise.all([...this.leads.values()]
       .filter((l) => (!f.status || l.status === f.status) && (!f.state || l.state === f.state) &&
         (!f.practice || l.source.practice === f.practice) && (!f.language || l.language === f.language))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((l) => this.mark(l)));
   }
-  async get(id: string) { return this.leads.get(id) ?? null; }
+  async get(id: string) { const l = this.leads.get(id); return l ? this.mark(l) : null; }
   async completeIntake(key: string, answers: Answers) {
     const l = this.leads.get(this.keys.get(key) ?? "");
     if (!l) return "not_found" as const;
@@ -108,6 +115,14 @@ class MemoryStore implements LeadStore {
     const patch = emptyOnly(l, answers);
     Object.assign(l, patch, { updatedAt: now() });
     await this.record({ leadId: l.id, actor: "intake", action: "lead.updated", detail: { fields: Object.keys(patch).join(",") } });
+    return l;
+  }
+  async clearSpam(id: string, actor: string, reason: string) {
+    const l = this.leads.get(id);
+    if (!l?.spamSuspect) return null;
+    const was = l.spamSuspect;
+    l.spamSuspect = ""; l.updatedAt = now();
+    await this.record({ leadId: id, actor, action: "lead.spam_cleared", detail: { was, reason } });
     return l;
   }
   async create(input: IntakeInput, channel: Lead["source"]["channel"], meta: IntakeMeta) {
@@ -120,7 +135,7 @@ class MemoryStore implements LeadStore {
       name: input.name, phone: input.phone, email: input.email, bestTime: input.bestTime, language: input.source.lang,
       accidentType: input.accidentType, state: place, city: input.source.city, accidentDate: input.date, where: input.where,
       description: input.description, injured: input.injured, treatment: input.treatment, fault: input.fault, represented: input.represented,
-      policeReport: input.policeReport, accidentWhen: input.accidentWhen ?? "", otherPartyType: input.otherPartyType ?? "", otherPartyCompany: input.otherPartyCompany ?? "", qualifiedAt: null, qualifiedBy: "",
+      policeReport: input.policeReport, accidentWhen: input.accidentWhen ?? "", otherPartyType: input.otherPartyType ?? "", otherPartyCompany: input.otherPartyCompany ?? "", spamSuspect: input.spamSuspect ?? "", qualifiedAt: null, qualifiedBy: "",
       consent: { given: true, version: input.consentVersion, text: input.consentText, ip: meta.ip, userAgent: meta.userAgent, at: t, sourceUrl: input.source.url },
       source: { url: input.source.url, state: input.source.state, city: input.source.city, practice: input.source.practice, lang: input.source.lang, utm: input.source.utm, channel },
     };
@@ -148,6 +163,12 @@ class MemoryStore implements LeadStore {
   }
   async audit(leadId: string) { return this._audit.filter((e) => e.leadId === leadId); }
   async record(e: Omit<AuditEvent, "id" | "at">) { this._audit.push({ ...e, id: uid(), at: now() }); }
+  // By number, not by lead: a duplicate or later lead from the same phone is covered too.
+  async isDoNotContact(phone: string) {
+    const number = dncNumber(phone);
+    return !!number && this._audit.some((e) => e.action === "sms.opt_out" && dncNumber(this.leads.get(e.leadId ?? "")?.phone ?? "") === number);
+  }
+  private async mark(l: Lead) { l.doNotContact = await this.isDoNotContact(l.phone); return l; }
   // Only the dev server gets the demo firms; tests start with none.
   private _attorneys = new Map<string, Attorney>(process.env.NODE_ENV === "development" ? SAMPLE_ATTORNEYS.map((a) => [a.id, { ...a }]) : []);
   private _referrals: Referral[] = [];
@@ -178,8 +199,7 @@ class MemoryStore implements LeadStore {
     const l = this.leads.get(leadId); if (!l) return "no_lead" as const;
     const a = this._attorneys.get(attorneyId); if (!a) return "no_attorney" as const;
     if (!l.consent.given) return "no_consent" as const;
-    const digits = l.phone.replace(/\D/g, "");
-    if (this._audit.some((e) => e.action === "sms.opt_out" && (this.leads.get(e.leadId ?? "")?.phone.replace(/\D/g, "") === digits))) return "do_not_contact" as const; // same number, any lead
+    if (await this.isDoNotContact(l.phone)) return "do_not_contact" as const;
     if (this._suggestions.some((x) => x.leadId === leadId && x.status === "pending")) return "needs_review" as const; // AI answers not yet reviewed by staff
     const block = referBlock(l); if (block) return block; // has a lawyer, or not qualified yet
     if (!a.active) return "inactive" as const;

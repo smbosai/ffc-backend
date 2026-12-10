@@ -104,9 +104,11 @@ export function practiceStore(actor: PracticeActor) {
       const notes = state().notes.filter((n) => n.practiceId === actor.practiceId && n.referralId === referralId).map((n) => ({ body: n.body, at: n.at, by: state().members.get(n.memberId)?.name ?? "" }));
       return { ...v, contact: r.snapshot, notes };
     },
-    async acknowledge(referralId: string): Promise<"ok" | "not_found" | "window_closed"> {
+    async acknowledge(referralId: string): Promise<"ok" | "not_found" | "window_closed" | "possible_spam"> {
       const r = await find(referralId);
       if (!r) return "not_found";
+      // A flagged lead should never have a referral; if one slipped through, the firm gets no details and no fee.
+      if ((await store.get(r.leadId))?.spamSuspect) return "possible_spam";
       const st = referralState(r.id);
       if (st.acknowledgedAt) return "ok";
       const by = ackBy(r);

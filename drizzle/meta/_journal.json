@@ -71,6 +71,13 @@
       "when": 1796943257424,
       "tag": "0009_sparkling_boomerang",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796945618446,
+      "tag": "0010_optimal_garia",
+      "breakpoints": true
     }
   ]
 }

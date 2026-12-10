@@ -23,7 +23,7 @@ function toLead(r: Row): Lead {
     accidentType: r.accidentType, state: r.state, city: r.city, accidentDate: r.accidentDate ?? "", where: r.where,
     description: r.description, injured: r.injured as Lead["injured"], treatment: r.treatment as Lead["treatment"],
     fault: r.fault as Lead["fault"], represented: r.represented as Lead["represented"],
-    policeReport: r.policeReport as Lead["policeReport"], accidentWhen: r.accidentWhen as Lead["accidentWhen"], otherPartyType: r.otherPartyType as Lead["otherPartyType"], otherPartyCompany: r.otherPartyCompany, qualifiedAt: r.qualifiedAt ? iso(r.qualifiedAt) : null, qualifiedBy: r.qualifiedBy as Lead["qualifiedBy"],
+    policeReport: r.policeReport as Lead["policeReport"], accidentWhen: r.accidentWhen as Lead["accidentWhen"], otherPartyType: r.otherPartyType as Lead["otherPartyType"], otherPartyCompany: r.otherPartyCompany, spamSuspect: r.spamSuspect as Lead["spamSuspect"], qualifiedAt: r.qualifiedAt ? iso(r.qualifiedAt) : null, qualifiedBy: r.qualifiedBy as Lead["qualifiedBy"],
     consent: { given: r.consentGiven, version: r.consentVersion, text: r.consentText, ip: r.consentIp, userAgent: r.consentUserAgent, at: iso(r.consentAt), sourceUrl: r.consentSourceUrl },
     source: {
       url: r.sourceUrl, state: r.state, city: r.city, practice: r.sourcePractice, lang: r.language as Lead["language"],
@@ -75,6 +75,14 @@ export class DbStore implements LeadStore {
     await this.record({ leadId: l.id, actor: "intake", action: "lead.updated", detail: { fields: Object.keys(patch).join(",") } });
     return toLead(r);
   }
+  async clearSpam(id: string, actor: string, reason: string) {
+    const before = await this.get(id);
+    if (!before?.spamSuspect) return null;
+    const [r] = await db().update(leads).set({ spamSuspect: "", updatedAt: new Date() }).where(and(eq(leads.id, id), ne(leads.spamSuspect, ""))).returning();
+    if (!r) return null; // someone else cleared it first: one audit entry, not two
+    await this.record({ leadId: id, actor, action: "lead.spam_cleared", detail: { was: before.spamSuspect, reason } });
+    return toLead(r);
+  }
   async create(input: IntakeInput, channel: Lead["source"]["channel"], meta: IntakeMeta) {
     const t = new Date();
     const key = meta.key || null;
@@ -88,7 +96,7 @@ export class DbStore implements LeadStore {
       accidentType: input.accidentType, state: input.source.state, city: input.source.city,
       accidentDate: input.date || null, where: input.where, description: input.description,
       injured: input.injured, treatment: input.treatment, fault: input.fault, represented: input.represented, policeReport: input.policeReport,
-      accidentWhen: input.accidentWhen ?? "", otherPartyType: input.otherPartyType ?? "", otherPartyCompany: input.otherPartyCompany ?? "",
+      accidentWhen: input.accidentWhen ?? "", otherPartyType: input.otherPartyType ?? "", otherPartyCompany: input.otherPartyCompany ?? "", spamSuspect: input.spamSuspect ?? "",
       consentGiven: true, consentVersion: input.consentVersion, consentText: input.consentText, consentIp: meta.ip, consentUserAgent: meta.userAgent, consentAt: t, consentSourceUrl: input.source.url,
       sourceUrl: input.source.url, sourceChannel: channel, sourcePractice: input.source.practice, utm: input.source.utm,
     }).onConflictDoNothing({ target: leads.intakeKey }).returning();
@@ -124,6 +132,8 @@ export class DbStore implements LeadStore {
     const rows = await db().select().from(auditEvents).where(eq(auditEvents.leadId, leadId)).orderBy(asc(auditEvents.at));
     return rows.map((e) => ({ id: e.id, leadId: e.leadId, actor: e.actor, action: e.action as AuditEvent["action"], detail: e.detail, at: iso(e.at) }));
   }
+  // Not built: needs the by-number DNC table (roadmap, with the DB tables). Nothing writes an opt-out in DB mode yet.
+  async isDoNotContact(): Promise<boolean> { return false; }
   async record(e: Omit<AuditEvent, "id" | "at">) {
     await db().insert(auditEvents).values({ leadId: e.leadId, actor: e.actor, action: e.action, detail: e.detail });
   }

@@ -12,7 +12,7 @@ export function ValueBadge({ l }: { l: Lead }) {
   if (!v.tier) return null;
   return <>
     <Badge className={`h-auto py-0.5 ${STYLE[v.tier]}`} title="Internal sorting aid">Value: {LABEL[v.tier]}</Badge>
-    {v.urgent && <Badge className="h-auto bg-red-100 py-0.5 text-red-900">Deadline close</Badge>}
+    {v.flag && <Badge className="h-auto bg-red-100 py-0.5 text-red-900">{v.flag}</Badge>}
   </>;
 }
 

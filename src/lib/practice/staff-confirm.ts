@@ -8,10 +8,11 @@ import { referralState } from "./referral-state";
 export const CONFIRM_METHODS = ["phone", "email"] as const;
 export type ConfirmMethod = (typeof CONFIRM_METHODS)[number];
 
-export async function confirmByStaff(leadId: string, referralId: string, staffId: string, how: ConfirmMethod, note: string): Promise<"ok" | "not_found" | "already" | "not_live"> {
+export async function confirmByStaff(leadId: string, referralId: string, staffId: string, how: ConfirmMethod, note: string): Promise<"ok" | "not_found" | "already" | "not_live" | "possible_spam"> {
   const lead = await store.get(leadId);
   const r = lead ? (await store.referrals(leadId)).find((x) => x.id === referralId) : undefined;
   if (!lead || !r) return "not_found";
+  if (lead.spamSuspect) return "possible_spam"; // no fee and no contact details until an admin clears the flag
   const st = referralState(r.id);
   if (st.revokedAt || (lead.status !== "sent_to_attorney" && lead.status !== "signed")) return "not_live";
   if (st.acknowledgedAt) return "already";
