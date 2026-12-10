@@ -47,7 +47,7 @@ export function computeFlags(l: Pick<Lead, "represented" | "state" | "accidentDa
     if (days < 0) out.push({ code: "deadline_passed", level: "urgent", text: `Filing deadline (${yrs} yr, draft table) appears to have passed ${-days} days ago. Staff/counsel to check.` });
     else if (days <= DEADLINE_CLOSE_DAYS) out.push({ code: "deadline_close", level: "urgent", text: `Filing deadline (${yrs} yr, draft table) is about ${days} days away. Prioritise.` });
   }
-  if (CONTRIBUTORY.includes(l.state) && (l.fault === "partly" || l.fault === "yes" || (l.fault as string) === "mostly"))
+  if (CONTRIBUTORY.includes(l.state) && ["partly", "partly_me", "mostly", "mostly_me", "other_side_mostly", "not_sure"].includes(l.fault))
     out.push({ code: "contributory_fault", level: "warn", text: `${l.state}: any fault by the claimant can bar recovery (contributory negligence). Check before referring.` });
   return out;
 }

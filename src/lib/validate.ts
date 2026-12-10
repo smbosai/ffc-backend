@@ -1,6 +1,6 @@
 import { consentText } from "./consent";
 import { PRACTICE_SLUGS, STATES, practiceSlug } from "./practices";
-import { ACCIDENT_WHEN, LANGS, REFERRAL_METHODS, REFERRAL_OUTCOMES, SHAREABLE_FIELDS, STATUSES, SYSTEM_OUTCOMES, type Lang, type LeadStatus, type ReferralMethod, type ReferralOutcome, type ShareableField, type AccidentWhen, type Fault, type OtherPartyType } from "./types";
+import { ACCIDENT_WHEN, FAULTS, LANGS, REFERRAL_METHODS, REFERRAL_OUTCOMES, SHAREABLE_FIELDS, STATUSES, SYSTEM_OUTCOMES, type Lang, type LeadStatus, type ReferralMethod, type ReferralOutcome, type ShareableField, type AccidentWhen, type Fault, type OtherPartyType } from "./types";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -67,7 +67,6 @@ export function parseIntake(data: unknown): Result<IntakeInput> {
   };
 }
 
-const FAULTS = ["", "no", "partly", "yes", "unsure"] as const;
 function parseNewAnswers(d: Record<string, unknown>) {
   const otherPartyType = oneOf(d.otherPartyType, ["", "person", "company", "unsure"] as const, "");
   return {
@@ -88,7 +87,7 @@ export function parseAnswers(data: Record<string, unknown>) {
     represented: oneOf(data.represented, ["", "yes", "no"] as const, ""),
     fault: oneOf(data.fault, FAULTS, ""),
     accidentDate: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "",
-    state: /^[A-Z]{2}$/.test(state) ? state : "",
+    state: (STATES as readonly string[]).includes(state) ? state : "",
     accidentType: str(data.accidentType, 120),
     description: str(data.desc, 4000),
     email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? email : "",
