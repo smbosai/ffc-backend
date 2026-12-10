@@ -78,3 +78,7 @@ test("Louisiana: 51% bar for accidents from 2026-01-01 (the website's data); ear
   assert.equal(la("2025-12-31").reasons.includes("older_fault_rule"), true);
   assert.equal(la("2026-01-01").reasons.includes("older_fault_rule"), false);
 });
+
+test("every state we serve has a fault rule: a reworded states.json must not silently drop the NC/AL check", () => {
+  for (const code of ["FL", "GA", "NC", "TN", "SC", "AL", "MS", "LA"]) assert.notEqual(faultRule(code), null, code);
+});
