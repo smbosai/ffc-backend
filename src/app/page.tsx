@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PhoneCall, SlidersHorizontal } from "lucide-react";
 import { FilterPanel } from "@/components/FilterPanel";
-import { StatusBadge } from "@/components/StatusBadge";
+import { LeadGrid } from "@/components/LeadViews";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -23,6 +23,8 @@ function Inbox() {
   const [leads, setLeads] = useState<Lead[] | null>(null);
   const [search, setSearch] = useState("");
   const [sheet, setSheet] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
 
   const load = useCallback(async () => {
     const { status, data } = await api<{ leads: Lead[] }>("/api/v1/leads");
@@ -60,16 +62,7 @@ function Inbox() {
         </header>
         <main className="pb-safe p-3 pb-16 md:p-4">
           {leads !== null && shown.length === 0 && <p className="text-sm text-muted-foreground">No leads match.</p>}
-          <ul className="grid gap-3 xl:grid-cols-2">
-            {shown.map((l) => (
-              <li key={l.id}>
-                <Link href={`/leads/${l.id}`} className="flex min-h-16 flex-col gap-1 rounded-xl p-3 ring-1 ring-foreground/10 hover:bg-muted/50">
-                  <span className="flex items-center justify-between gap-2"><span className="font-medium">{l.name}</span><StatusBadge status={l.status} /></span>
-                  <span className="text-sm text-muted-foreground">{l.accidentType || "Type unknown"} · {[l.city, l.state].filter(Boolean).join(", ") || "Place unknown"} · {l.language.toUpperCase()}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <LeadGrid leads={shown} now={now} />
         </main>
       </div>
     </div>

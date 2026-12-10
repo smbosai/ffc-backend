@@ -36,6 +36,10 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
     void load(); // eslint-disable-line react-hooks/set-state-in-effect -- fetch on mount; state is set after the await
   }, [load, router]);
 
+  // "Refer" on an inbox card links to #refer; the section only exists once the lead has loaded.
+  const loaded = Boolean(d);
+  useEffect(() => { if (loaded && location.hash === "#refer") document.getElementById("refer")?.scrollIntoView(); }, [loaded]);
+
   async function patch(body: { status?: LeadStatus; note?: string }) {
     await api(`/api/v1/leads/${id}`, { method: "PATCH", body: JSON.stringify(body) });
     setNote("");
@@ -72,7 +76,7 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
         </section>
         <AiReviewCard key={`ai-${l.updatedAt}`} lead={l} onChanged={load} />
         <QualifierCard key={`q-${l.updatedAt}`} lead={l} onSaved={load} />
-        <ReferralCard lead={l} onChanged={load} />
+        <div id="refer" className="scroll-mt-16"><ReferralCard lead={l} onChanged={load} /></div>
         <section className="rounded-xl bg-white p-3 shadow-sm"><h2 className="font-semibold">Contact</h2><dl>
           <Row k="Phone" v={l.phone} /><Row k="Email" v={l.email} /><Row k="Best time" v={l.bestTime} /><Row k="Language" v={l.language.toUpperCase()} /></dl></section>
         <section className="rounded-xl bg-white p-3 shadow-sm"><h2 className="font-semibold">Accident</h2><dl>
