@@ -21,7 +21,7 @@ test("step 1 alone is saved and not qualified; step 2 fills the same lead withou
   const saved = (await store.get(first.body.id))!;
   assert.equal(qualify(saved).outcome, "needs_review");
 
-  const answers = { step: 2, injured: "yes", represented: "no", fault: "no", accidentWhen: "week", otherPartyType: "company", otherPartyCompany: "  FAKE\nHauling Co  " + "x".repeat(300), state: "ga", name: "Someone Else", phone: "000", consent: false };
+  const answers = { step: 2, injured: "yes", represented: "no", fault: "other_side_mostly", accidentWhen: "week", otherPartyType: "company", otherPartyCompany: "  FAKE\nHauling Co  " + "x".repeat(300), state: "zz", name: "Someone Else", phone: "000", consent: false };
   assert.equal((await post(answers, "key-two-step-0001")).status, 200);
   const l = (await store.get(first.body.id))!;
   assert.deepEqual([l.name, l.phone, l.state, l.injured, l.accidentWhen, l.otherPartyType], ["FAKE Two Step", "(555) 010-0160", "FL", "yes", "week", "company"]); // contact and state untouched
@@ -50,7 +50,25 @@ test("approximate timing feeds the deadline check; own fault and over a year go 
   assert.equal(qualify({ ...base, accidentDate: "" }).outcome, "qualified");
   assert.ok(qualify({ ...base, accidentWhen: "older" }).reasons.includes("over_a_year"));
   assert.ok(qualify({ ...base, accidentWhen: "year", state: "TN", source: { ...base.source, state: "TN" } }).reasons.some((r) => r.startsWith("deadline")));
-  assert.ok(qualify({ ...base, fault: "yes" }).reasons.includes("own_fault"));
   assert.ok(qualify({ ...base, accidentWhen: "", accidentDate: today }).outcome === "qualified");
   assert.equal(parseAnswers({ otherPartyType: "person", otherPartyCompany: "ignored" }).otherPartyCompany, "");
+});
+
+test("fault by state: contributory, 50/51% bar, pure comparative; wrongful death is not turned away", () => {
+  const lead = (state: string, fault: string, over: object = {}) => ({ represented: "no", injured: "yes", fault, state, accidentType: "Car Accidents", accidentDate: today, accidentWhen: "", description: "", where: "", source: { practice: "car-accidents", state }, ...over }) as never as Parameters<typeof qualify>[0];
+  const run = (state: string, fault: string) => { const q = qualify(lead(state, fault)); return [q.outcome, ...q.reasons]; };
+  for (const state of ["NC", "AL"]) {
+    assert.deepEqual(run(state, "no"), ["qualified"]); // only a confirmed "not at all" passes
+    for (const f of ["other_side_mostly", "partly_me", "not_sure", "partly", "unsure"]) assert.deepEqual(run(state, f), ["needs_review", "contributory_fault"], `${state} ${f}`);
+    assert.deepEqual(run(state, "mostly_me"), ["not_qualified", "fault_bars_recovery"]);
+  }
+  for (const state of ["FL", "GA", "TN", "SC"]) {
+    for (const f of ["other_side_mostly", "partly_me"]) assert.deepEqual(run(state, f), ["qualified"], `${state} ${f}`);
+    assert.deepEqual(run(state, "mostly_me"), ["not_qualified", "over_fault_bar"]);
+  }
+  assert.deepEqual(run("MS", "mostly_me"), ["qualified"]);
+  assert.deepEqual(run("LA", "mostly_me"), ["needs_review", "la_fault_bar_check"]);
+  const death = qualify(lead("FL", "other_side_mostly", { injured: "no", accidentType: "Wrongful Death", source: { practice: "wrongful-death", state: "FL" } }));
+  assert.deepEqual([death.outcome, death.reasons], ["needs_review", ["wrongful_death"]]);
+  assert.equal(parseAnswers({ state: "NY" }).state, "");
 });

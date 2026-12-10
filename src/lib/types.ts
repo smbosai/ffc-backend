@@ -18,7 +18,12 @@ export type Lang = (typeof LANGS)[number];
 
 export type YesNo = "yes" | "no" | "";
 export type Treatment = "yes" | "notyet" | "no" | "";
-export type Fault = "no" | "partly" | "yes" | "unsure" | ""; // how much was the claimant's own fault ("yes" = mostly)
+// What the person said about fault. The website asks "was it mostly the OTHER side's fault?", so "yes" is stored as
+// other_side_mostly, which does NOT mean they were fault-free. "no" = not at all their fault (staff confirmed it, or the
+// old form's "Was it your fault? No"). "partly"/"unsure" are older values, read as partly_me / not_sure.
+export const FAULTS = ["", "no", "other_side_mostly", "partly_me", "mostly_me", "not_sure", "partly", "unsure"] as const;
+export type Fault = (typeof FAULTS)[number];
+export const FAULT_LABEL: Record<Fault, string> = { "": "", no: "Not their fault at all", other_side_mostly: "Mostly the other side", partly_me: "Partly their own", mostly_me: "Mostly their own", not_sure: "Not sure", partly: "Partly their own", unsure: "Not sure" };
 export const ACCIDENT_WHEN = ["week", "month", "year", "older"] as const; // used when no exact date is given
 export type AccidentWhen = (typeof ACCIDENT_WHEN)[number] | "";
 export type OtherPartyType = "person" | "company" | "unsure" | "";

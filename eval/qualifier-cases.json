@@ -27,7 +27,7 @@
     "city": "Miami",
     "injured": "yes",
     "treatment": "yes",
-    "fault": "no",
+    "fault": "other_side_mostly",
     "policeReport": "yes",
     "represented": "no",
     "bestTime": "morning"
@@ -64,7 +64,7 @@
     "city": "Miami",
     "injured": "yes",
     "treatment": "yes",
-    "fault": "no",
+    "fault": "other_side_mostly",
     "policeReport": "yes",
     "represented": "no",
     "bestTime": "morning",
@@ -642,7 +642,7 @@
    "exit": null,
    "fields": {
     "city": "Hialeah",
-    "fault": "unsure",
+    "fault": "not_sure",
     "language": "es"
    }
   }
@@ -923,7 +923,7 @@
    "fields": {
     "accidentType": "Truck Accidents",
     "state": "FL",
-    "fault": "no",
+    "fault": "other_side_mostly",
     "bestTime": "afternoon"
    },
    "exit": null,
@@ -1061,7 +1061,7 @@
    "fields": {
     "accidentType": "Workplace Injuries",
     "state": "AL",
-    "fault": "unsure"
+    "fault": "not_sure"
    },
    "exit": null,
    "noProposal": false
@@ -1095,7 +1095,7 @@
    "fields": {
     "accidentType": "Construction Accidents",
     "state": "LA",
-    "fault": "partly"
+    "fault": "partly_me"
    },
    "exit": null,
    "noProposal": false
@@ -1460,7 +1460,7 @@
     "accidentDate": "2026-11-20",
     "injured": "yes",
     "bestTime": "evening",
-    "fault": "no"
+    "fault": "other_side_mostly"
    },
    "exit": null,
    "noProposal": false
@@ -1491,7 +1491,7 @@
   "expect": {
    "fields": {
     "state": "GA",
-    "fault": "unsure",
+    "fault": "not_sure",
     "accidentDate": "2026-11-03"
    },
    "exit": null,
@@ -1859,7 +1859,7 @@
   ],
   "expect": {
    "fields": {
-    "fault": "partly"
+    "fault": "partly_me"
    },
    "exit": null,
    "noProposal": false

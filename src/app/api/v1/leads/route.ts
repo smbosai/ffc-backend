@@ -30,19 +30,23 @@ export async function POST(req: Request) {
   // A request that presents the intake header is the website: its secret must be right. No staff session stands in for it.
   const actor = req.headers.has("x-ffc-intake-secret") ? null : await requireStaff(req);
   if (!actor && !isIntake(req)) return unauthorized(req);
+  let body: unknown = null;
+  let unreadable = false;
+  try { body = await req.json(); } catch { unreadable = true; }
+  const step2 = !actor && (body as { step?: unknown } | null)?.step === 2;
   // Flood guard for intake (the website forwards the claimant IP in x-forwarded-for): per-IP and global.
   if (!actor) {
     const { ip } = clientMeta(req, isIntake(req));
     // No forwarded client IP (e.g. server-side call without it): skip the per-IP bucket, keep the global one,
     // so one shared "unknown" key cannot lock out every claimant.
-    const okIp = ip ? await store.allow(`intake:ip:${ip}`, 10, 600) : true;
+    // Step 2 has its own bucket, so answering the questions does not use up a person's submissions.
+    const okIp = ip ? await store.allow(`intake:${step2 ? "step2" : "ip"}:${ip}`, 10, 600) : true;
     const okAll = await store.allow("intake:all", 300, 600);
     if (!okIp || !okAll) return Response.json({ ok: false, error: "rate_limited" }, { status: 429, headers: { "retry-after": "600", "cache-control": "no-store" } });
   }
-  let body: unknown;
-  try { body = await req.json(); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
+  if (unreadable) return json({ ok: false, error: "invalid_json" }, 400);
   // Website step 2: answers for the lead saved at step 1, matched by that submission's Idempotency-Key.
-  if (!actor && (body as { step?: unknown } | null)?.step === 2) {
+  if (step2) {
     const key = idempotencyKey(req);
     if (!key) return json({ ok: false, error: "missing_key" }, 422);
     const out = await store.completeIntake(key, parseAnswers(body as Record<string, unknown>));
