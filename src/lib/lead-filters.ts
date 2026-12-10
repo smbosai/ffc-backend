@@ -3,8 +3,8 @@
 // which must not end up in addresses, browser history or server logs.
 import { STATUSES, type Lead, type LeadStatus } from "./types";
 
-export interface Filters { state: string; practice: string; status: LeadStatus[]; language: "" | "en" | "es"; lawyer: "" | "yes" | "no" | "unknown"; from: string; to: string; source: string }
-export const NO_FILTERS: Filters = { state: "", practice: "", status: [], language: "", lawyer: "", from: "", to: "", source: "" };
+export interface Filters { state: string; practice: string; status: LeadStatus[]; language: "" | "en" | "es"; lawyer: "" | "yes" | "no" | "unknown"; from: string; to: string; source: string; spam: "" | "yes" }
+export const NO_FILTERS: Filters = { state: "", practice: "", status: [], language: "", lawyer: "", from: "", to: "", source: "", spam: "" };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const oneOf = <T extends string>(v: string | null, all: readonly T[]) => (all.includes(v as T) ? (v as T) : ("" as const));
@@ -15,7 +15,7 @@ export function fromQuery(q: { get(k: string): string | null }): Filters {
     state: q.get("state") ?? "", practice: q.get("practice") ?? "", source: q.get("source") ?? "",
     status: (q.get("status") ?? "").split(",").filter((s): s is LeadStatus => (STATUSES as readonly string[]).includes(s)),
     language: oneOf(q.get("language"), ["en", "es"] as const), lawyer: oneOf(q.get("lawyer"), ["yes", "no", "unknown"] as const),
-    from: day("from"), to: day("to"),
+    from: day("from"), to: day("to"), spam: oneOf(q.get("spam"), ["yes"] as const),
   };
 }
 
@@ -42,6 +42,7 @@ export function applyFilters(leads: Lead[], f: Filters, search: string): Lead[] 
     if (f.from && localDay(l.createdAt) < f.from) return false;
     if (f.to && localDay(l.createdAt) > f.to) return false;
     if (f.source && sourcePage(l) !== f.source) return false;
+    if (f.spam && !l.spamSuspect) return false;
     return true;
   });
 }
