@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Bell, Building2, CalendarDays, Inbox, ListChecks, LogOut, Phone, Send, Settings, Sparkles, UserCog, Users, type LucideIcon } from "lucide-react";
+import { Bell, Building2, CalendarDays, Inbox, ListChecks, LogOut, Phone, Receipt, Send, Settings, Sparkles, UserCog, Users, type LucideIcon } from "lucide-react";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { PresenceSwitch } from "@/components/PresenceSwitch";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -17,6 +17,7 @@ const MAIN: Item[] = [
   { label: "Referrals", icon: Send },
   { label: "Attorneys", icon: Users, href: "/attorneys" },
   { label: "Follow-ups", icon: ListChecks, href: "/follow-ups" },
+  { label: "Billing", icon: Receipt, href: "/billing", adminOnly: true },
   { label: "Calendar", icon: CalendarDays },
 ];
 const TEAM: Item[] = [
@@ -62,7 +63,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <TooltipProvider>
       <SidebarProvider style={{ "--sidebar-width": "17rem" } as React.CSSProperties}>
-        <Sidebar>
+        <Sidebar className="print:hidden">
           <SidebarHeader className="pt-safe">
             <div className="flex min-h-11 items-center gap-1 px-2">
               <span className="mr-auto font-semibold tracking-tight">FaultFreeClaims</span>
