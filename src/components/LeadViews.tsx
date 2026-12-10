@@ -71,7 +71,7 @@ export function LeadTable({ leads, now }: { leads: Lead[]; now: number }) {
         <TableBody>
           {leads.map((l) => (
             <TableRow key={l.id}>
-              <TableCell><Link href={`/leads/${l.id}`} className="font-medium underline-offset-4 hover:underline">{l.name}</Link></TableCell>
+              <TableCell><Link href={`/leads/${l.id}`} className="font-medium underline-offset-4 hover:underline max-md:flex max-md:min-h-11 max-md:items-center">{l.name}</Link></TableCell>
               <TableCell><Age l={l} now={now} /></TableCell>
               <TableCell>{type(l)}<div className="text-xs text-muted-foreground">{place(l)}</div></TableCell>
               <TableCell className="font-mono">{l.phone}</TableCell>

@@ -8,12 +8,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ReceivingBadge, ReceivingSwitch } from "@/components/ReceivingSwitch";
 import { PRACTICE_KEY, practiceApi } from "./client";
 
 type Row = { id: string; assignedAt: string; acknowledgeBy: string | null; acknowledgedAt: string | null; outcome: string; summary: Record<string, string> };
 type Detail = Row & { contact: Record<string, string> | null; notes: { body: string; at: string; by: string }[] };
 type Member = { id: string; email: string; name: string; role: string; active: boolean };
-type Me = { role: "owner" | "staff"; firm: string; name: string; referrals: Row[] };
+type Me = { role: "owner" | "staff"; firm: string; name: string; receiving: boolean; pausedBy: "" | "ffc" | "firm"; resumeOn: string; referrals: Row[] };
 const control = "min-h-11 text-base";
 const yes = (v: string) => (v === "yes" ? "yes" : v === "no" ? "no" : v === "notyet" ? "not yet" : "unknown");
 
@@ -46,6 +47,11 @@ export default function Portal({ samplePassword }: { samplePassword: string }) {
         </div>
       </header>
       <main className="mx-auto w-full max-w-3xl p-3 pb-16">
+        <div className="mb-3 flex flex-wrap items-center gap-x-3 text-sm">
+          <ReceivingBadge on={me.receiving} />
+          {me.role === "owner" && <ReceivingSwitch on={me.receiving} firm={me.firm} locked={me.pausedBy === "ffc"} onChange={async (b) => { await practiceApi("/receiving", { method: "POST", body: JSON.stringify(b) }); await load(); }} />}
+          {!me.receiving && <span className="text-muted-foreground">{me.pausedBy === "ffc" ? "Paused by FaultFreeClaims. Contact us to change it." : "Paused by your firm."}{me.resumeOn ? ` Resumes ${me.resumeOn}.` : ""}</span>}
+        </div>
         <Tabs defaultValue="leads">
           <TabsList><TabsTrigger value="leads">Leads{waiting ? ` (${waiting} waiting)` : ""}</TabsTrigger>{me.role === "owner" && <TabsTrigger value="team">Team</TabsTrigger>}</TabsList>
           <TabsContent value="leads">

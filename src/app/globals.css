@@ -29,6 +29,8 @@ body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -w
     min-height: 2.75rem;
     min-width: 2.75rem;
   }
-  [data-slot="checkbox"]::after { inset: -0.875rem; }
+  [data-slot="switch"]::after { inset: -0.875rem -0.5rem; }
   label:has([data-slot="checkbox"]) { min-height: 2.75rem; }
 }
+/* Checkboxes get a 44px hit area at every width (the desktop filter sidebar too). */
+[data-slot="checkbox"]::after { inset: -0.875rem; }
