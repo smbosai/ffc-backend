@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 type Board = { presence: Presence; ringing: CallView | null; current: CallView | null; log: CallView[] };
 const clock = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 const langName = (l: Lang) => (l === "es" ? "Spanish" : "English");
-const outcome = (c: CallView) => c.disposition ? DISPOSITION_LABEL[c.disposition] : c.state === "to_ai" ? "No one available (AI agent not built)" : c.state === "declined" ? "Declined" : c.state === "ended" ? "Wrapping up" : "On the call";
+const outcome = (c: CallView) => c.disposition ? DISPOSITION_LABEL[c.disposition] : c.state === "to_ai" ? "No one available (AI agent not built)" : c.state === "declined" ? "Declined (AI agent not built)" : c.state === "ended" ? "Wrapping up" : "On the call";
 
 export default function PhonePage() {
   const router = useRouter();

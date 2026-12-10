@@ -125,3 +125,10 @@ test("transfer only to a listed target", async () => {
 test("every script answer is a value intake keeps", () => {
   for (const o of QUESTIONS.find((q) => q.id === "fault")!.options) assert.ok((FAULTS as readonly string[]).includes(o.v), o.v);
 });
+
+test("a declined call is logged as declined, not as nobody available", async () => {
+  await available();
+  const { id } = await ringIn();
+  await act(req(AGENT, "POST", { action: "decline" }), ctx(id));
+  assert.equal(getCall(id)!.state, "declined");
+});

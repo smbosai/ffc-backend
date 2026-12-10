@@ -72,7 +72,7 @@ export async function act(id: string, action: Action, me: { id: string; name: st
   if (action === "decline") {
     if (c.state !== "ringing") return "wrong_state";
     c.declinedBy.push(me.id);
-    if (!takers(c).length) c.state = "to_ai";
+    if (!takers(c).length) c.state = "declined"; // TODO(ai-agent): nobody left to ring, hand it on
     await telephony().decline(c.id, me.id);
     await audit(me.id, "phone.declined", { callId: c.id });
     return c;
