@@ -6,7 +6,10 @@ import { Kanban, LayoutGrid, Link2, List, PhoneCall, SlidersHorizontal, X } from
 import { FilterPanel } from "@/components/FilterPanel";
 import { LeadBoard } from "@/components/LeadBoard";
 import { LeadGrid, LeadTable } from "@/components/LeadViews";
+import { RoutingContext } from "@/components/Sla";
 import { Toaster } from "@/components/ui/sonner";
+import type { Routing } from "@/lib/routing/router";
+import { sampleLead } from "@/lib/routing/sample-leads";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -18,6 +21,8 @@ import type { Lead } from "@/lib/types";
 const VIEWS = ["grid", "list", "board"];
 // The view is in the URL like the filters; the last one used is the default. The banner choice is per browser.
 const pref = (k: string) => (typeof window === "undefined" ? null : localStorage.getItem(k));
+
+type RoutingData = { autoAssign: boolean; records: Routing[]; stats: { n: number; median: number; p90: number } | null };
 
 export default function Page() {
   return <Suspense><Inbox /></Suspense>;
@@ -34,13 +39,25 @@ function Inbox() {
   const [sheet, setSheet] = useState(false);
   const [banner, setBanner] = useState(() => pref("ffc-banner-filters") !== "off");
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 10_000); return () => clearInterval(t); }, []);
 
+  const [routing, setRouting] = useState<RoutingData | null>(null);
+  const records = useMemo(() => new Map((routing?.records ?? []).map((r) => [r.leadId, r])), [routing]);
   const load = useCallback(async () => {
     const { status, data } = await api<{ leads: Lead[] }>("/api/v1/leads");
     if (status === 401) { clearToken(); router.replace("/sign-in"); return; }
     setLeads(data.leads ?? []);
+    const r = await api<Partial<RoutingData>>("/api/v1/routing");
+    if (r.status === 200) setRouting(r.data as RoutingData);
+    setNow(Date.now());
   }, [router]);
+
+  // Sample mode only: send a fake lead through the real intake and watch it get qualified and assigned.
+  async function sendTestLead() {
+    await api("/api/v1/leads", { method: "POST", body: JSON.stringify(sampleLead(routing?.records.length ?? 0)) });
+    await load();
+    setTimeout(() => void load(), 1500);
+  }
 
   useEffect(() => {
     if (!getToken()) { router.replace("/sign-in"); return; }
@@ -85,8 +102,18 @@ function Inbox() {
               <Button variant="ghost" size="icon" aria-label="Dismiss tip" onClick={() => { setBanner(false); localStorage.setItem("ffc-banner-filters", "off"); }}><X /></Button>
             </div>
           )}
+          {routing?.autoAssign && (
+            <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+              <p className="mr-auto text-muted-foreground">Submit → assigned:{" "}
+                {routing.stats ? <span className="font-mono text-foreground">median {routing.stats.median} s · p90 {routing.stats.p90} s · {routing.stats.n} assigned</span> : "no leads routed yet"}
+              </p>
+              <Button variant="outline" className="h-9" onClick={() => void sendTestLead()}>Send test lead</Button>
+            </div>
+          )}
+          <RoutingContext value={records}>
           {view === "board" ? <LeadBoard leads={shown} now={now} reload={() => void load()} onLocalStatus={(id, status) => setLeads((all) => all?.map((l) => (l.id === id ? { ...l, status } : l)) ?? all)} />
             : view === "list" ? <LeadTable leads={shown} now={now} /> : <LeadGrid leads={shown} now={now} />}
+          </RoutingContext>
         </main>
       </div>
       <Toaster position="top-center" />

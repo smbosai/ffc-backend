@@ -1,0 +1,32 @@
+// Rules qualifier (rules-v1): pure, instant, auditable. No AI here, so it can never hold up the 90-second path.
+// [COUNSEL] must confirm these rules and the deadline table before any real lead is assigned automatically.
+import { computeFlags } from "../qualifier/rules";
+import { isMinor, isThirdParty, namesOtherState } from "../qualifier/keywords";
+import { PRACTICE_SLUGS, STATES } from "../practices";
+import type { Lead } from "../types";
+
+export const RULES_VERSION = "rules-v1";
+export type Outcome = "qualified" | "not_qualified" | "needs_review";
+export interface Qualification { outcome: Outcome; reasons: string[] }
+
+export function qualify(l: Lead, now: Date = new Date()): Qualification {
+  const no: string[] = [];
+  const review: string[] = [];
+  if (l.represented === "yes") no.push("has_lawyer");
+  if (l.injured === "no") no.push("not_injured");
+  if (l.state && !(STATES as readonly string[]).includes(l.state)) no.push("state_not_covered");
+  if (no.length) return { outcome: "not_qualified", reasons: no };
+
+  for (const [name, value] of [["state", l.state], ["accident_type", l.accidentType], ["accident_date", l.accidentDate], ["injured", l.injured], ["has_lawyer", l.represented], ["fault", l.fault]])
+    if (!value) review.push(`missing_${name}`);
+  if (l.accidentType && !PRACTICE_SLUGS.includes(l.source.practice)) review.push("unknown_accident_type");
+  if (l.source.practice === "wrongful-death") review.push("wrongful_death");
+  for (const f of computeFlags(l, now))
+    if (f.code === "deadline_passed" || f.code === "deadline_close") review.push(f.code);
+  if ((l.state === "NC" || l.state === "AL") && (l.fault === "partly" || l.fault === "unsure")) review.push("contributory_fault");
+  const text = `${l.description} ${l.where}`;
+  if (isMinor(l.description)) review.push("minor");
+  if (isThirdParty(l.description)) review.push("third_party");
+  if (namesOtherState(text, false) || (l.source.state && l.state && l.source.state !== l.state)) review.push("crash_state_unclear");
+  return review.length ? { outcome: "needs_review", reasons: review } : { outcome: "qualified", reasons: [] };
+}

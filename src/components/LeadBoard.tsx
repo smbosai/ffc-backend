@@ -6,6 +6,7 @@ import { GripVertical, Scale } from "lucide-react";
 import { toast } from "sonner";
 import { ReferralCard } from "@/components/ReferralCard";
 import { Age } from "@/components/LeadViews";
+import { Sla } from "@/components/Sla";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { api } from "@/lib/client";
@@ -21,6 +22,7 @@ function CardBody({ l, now, handle }: { l: Lead; now: number; handle?: React.Rea
         <span className="block text-xs text-muted-foreground">{[l.state || "State unknown", l.city, l.accidentType || "Type unknown"].filter(Boolean).join(" · ")}</span>
         <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">{l.language.toUpperCase()}
           {l.represented === "yes" && <Badge className="h-auto bg-amber-100 py-0.5 text-amber-900"><Scale />Has a lawyer</Badge>}</span>
+        <Sla id={l.id} now={now} />
       </Link>
     </div>
   );
