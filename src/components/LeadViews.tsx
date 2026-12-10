@@ -13,8 +13,10 @@ import type { Lead } from "@/lib/types";
 const place = (l: Lead) => [l.city, l.state].filter(Boolean).join(", ") || "Place unknown";
 const type = (l: Lead) => l.accidentType || "Type unknown";
 const tel = (l: Lead) => `tel:${l.phone.replace(/[^\d+]/g, "")}`;
-const LawyerFlag = ({ l }: { l: Lead }) => l.represented === "yes"
-  ? <Badge className="h-auto bg-amber-100 py-0.5 text-amber-900"><Scale />Has a lawyer</Badge> : null;
+const Flags = ({ l }: { l: Lead }) => <>
+  {l.represented === "yes" && <Badge className="h-auto bg-amber-100 py-0.5 text-amber-900"><Scale />Has a lawyer</Badge>}
+  {l.doNotContact && <Badge className="h-auto bg-red-100 py-0.5 text-red-900">Do not contact</Badge>}
+</>;
 
 export function Age({ l, now }: { l: Lead; now: number }) {
   const late = isLate(l, now);
@@ -31,7 +33,9 @@ function Actions({ l, compact = false }: { l: Lead; compact?: boolean }) {
   const size = compact ? "size-9 p-0" : "h-9";
   return (
     <div className={`flex gap-2 ${compact ? "" : "flex-wrap"}`}>
-      <Button asChild variant="outline" className={size}><a href={tel(l)} title="Call"><Phone /><span className={text}>Call</span></a></Button>
+      {l.doNotContact
+        ? <Button variant="outline" className={size} disabled title="Do not contact"><Phone /><span className={text}>Call</span></Button>
+        : <Button asChild variant="outline" className={size}><a href={tel(l)} title="Call"><Phone /><span className={text}>Call</span></a></Button>}
       {l.represented === "yes"
         ? <Button variant="outline" className={size} disabled title="Already has a lawyer"><Send /><span className={text}>Refer</span></Button>
         : <Button asChild variant="outline" className={size}><Link href={`/leads/${l.id}#refer`} title="Refer"><Send /><span className={text}>Refer</span></Link></Button>}
@@ -52,7 +56,7 @@ export function LeadGrid({ leads, now }: { leads: Lead[]; now: number }) {
                 <span className="text-muted-foreground">{type(l)} · {place(l)}</span>
                 {l.otherPartyType === "company" && <span className="truncate text-muted-foreground">Against a company{l.otherPartyCompany ? `: ${l.otherPartyCompany}` : ""}</span>}
                 <span className="text-muted-foreground"><span className="font-mono">{l.phone}</span> · {l.language.toUpperCase()}</span>
-                <span className="flex flex-wrap gap-1.5"><StatusBadge status={l.status} /><LawyerFlag l={l} /></span>
+                <span className="flex flex-wrap gap-1.5"><StatusBadge status={l.status} /><Flags l={l} /></span>
                 <Sla id={l.id} now={now} />
               </Link>
               <div className="mt-auto border-t pt-3"><Actions l={l} /></div>
@@ -77,7 +81,7 @@ export function LeadTable({ leads, now }: { leads: Lead[]; now: number }) {
               <TableCell>{type(l)}<div className="text-xs text-muted-foreground">{place(l)}</div></TableCell>
               <TableCell className="font-mono">{l.phone}</TableCell>
               <TableCell>{l.language.toUpperCase()}</TableCell>
-              <TableCell><div className="flex gap-1.5"><StatusBadge status={l.status} /><LawyerFlag l={l} /></div><Sla id={l.id} now={now} /></TableCell>
+              <TableCell><div className="flex gap-1.5"><StatusBadge status={l.status} /><Flags l={l} /></div><Sla id={l.id} now={now} /></TableCell>
               <TableCell><Actions l={l} compact /></TableCell>
             </TableRow>
           ))}

@@ -60,6 +60,7 @@ export interface Lead {
   id: string;
   createdAt: string;
   updatedAt: string;
+  doNotContact?: boolean; // read from store.isDoNotContact(phone)
   status: LeadStatus;
   // contact
   name: string;
