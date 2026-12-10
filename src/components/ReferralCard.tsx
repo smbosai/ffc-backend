@@ -42,7 +42,7 @@ export function ReferralCard({ lead, onChanged, startOpen = false, onCancel }: {
     setMsg("Sending…");
     const { status, data } = await api<{ error?: string }>(`/api/v1/leads/${lead.id}/referrals`, { method: "POST", body: JSON.stringify({ attorneyId, fields, method, note }) });
     if (status === 201) { setOpen(false); setNote(""); setMsg(""); await load(); onChanged(); }
-    else setMsg(({ consent_required: "No stored consent for this lead.", already_represented: "This person already has a lawyer.", not_qualified: REFER_BLOCK_TEXT.not_qualified, ai_review_required: "Review the AI suggestion on this lead first.", attorney_inactive: "That attorney client is paused.", attorney_not_a_match: "That attorney does not cover this lead." } as Record<string, string>)[data.error ?? ""] ?? "Could not record the referral.");
+    else setMsg(({ do_not_contact: "This person asked us to stop contacting them (DNC).", consent_required: "No stored consent for this lead.", already_represented: "This person already has a lawyer.", not_qualified: REFER_BLOCK_TEXT.not_qualified, ai_review_required: "Review the AI suggestion on this lead first.", attorney_inactive: "That attorney client is paused.", attorney_not_a_match: "That attorney does not cover this lead." } as Record<string, string>)[data.error ?? ""] ?? "Could not record the referral.");
   }
   async function outcome(id: string, value: string) {
     await api(`/api/v1/referrals/${id}`, { method: "PATCH", body: JSON.stringify({ outcome: value }) });

@@ -90,7 +90,7 @@ export interface Note {
   createdAt: string;
 }
 
-export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added" | "staff.created" | "staff.role_changed" | "staff.password_changed" | "staff.password_reset" | "staff.deactivated" | "staff.reactivated" | "attorney.created" | "attorney.updated" | "referral.created" | "referral.outcome" | "ai.suggestion_created" | "ai.review_approved" | "ai.review_rejected" | "auth.dev_bypass" | "lead.rules_checked" | "lead.assigned" | "lead.queued" | "practice.login" | "practice.invited" | "practice.joined" | "practice.member_deactivated" | "practice.member_reactivated" | "practice.listed" | "practice.viewed" | "practice.acknowledged" | "practice.declined" | "practice.outcome" | "practice.note" | "practice.revoked" | "lead.move_reason";
+export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added" | "staff.created" | "staff.role_changed" | "staff.password_changed" | "staff.password_reset" | "staff.deactivated" | "staff.reactivated" | "attorney.created" | "attorney.updated" | "referral.created" | "referral.outcome" | "ai.suggestion_created" | "ai.review_approved" | "ai.review_rejected" | "auth.dev_bypass" | "lead.rules_checked" | "lead.assigned" | "lead.queued" | "practice.login" | "practice.invited" | "practice.joined" | "practice.member_deactivated" | "practice.member_reactivated" | "practice.listed" | "practice.viewed" | "practice.acknowledged" | "practice.declined" | "practice.outcome" | "practice.note" | "practice.revoked" | "lead.move_reason" | "sms.opt_out";
 
 export interface AuditEvent {
   id: string;

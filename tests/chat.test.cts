@@ -11,9 +11,10 @@ import { qualify } from "../src/lib/routing/qualify";
 import { store } from "../src/lib/store";
 import { parseAnswers, parseIntake } from "../src/lib/validate";
 
+let phones = 1000;
 async function newLead(o: { lang?: "en" | "es"; practice?: string; phone?: string } = {}) {
   const key = randomUUID();
-  const r = parseIntake({ name: "Zed Testperson", phone: o.phone ?? "(555) 010-9999", consent: true, consentVersion: "2026-12-v1", lang: o.lang ?? "en", accidentType: "Car Accidents", source: { practice: o.practice ?? "car-accidents", lang: o.lang ?? "en" } });
+  const r = parseIntake({ name: "Zed Testperson", phone: o.phone ?? `(555) 01${++phones}`, consent: true, consentVersion: "2026-12-v1", lang: o.lang ?? "en", accidentType: "Car Accidents", source: { practice: o.practice ?? "car-accidents", lang: o.lang ?? "en" } });
   assert.ok(r.ok);
   const lead = await store.create(r.value, "website", { ip: "", userAgent: "", key });
   return { key, id: lead.id };
@@ -147,4 +148,66 @@ test("personal details: redacted in the transcript, never logged", async () => {
 test("every pending question offers a way to a person", () => {
   const s = startChat(blank, "es").state;
   assert.ok(chips(s).some((c) => c.label === "Quiero hablar con una persona"));
+});
+
+const firm = () => store.createAttorney({ firm: "Hold Test Firm", contactName: "x", phone: "5550100192", email: "g@example.com", states: ["FL"], cities: [], accidentTypes: [], languages: ["en", "es"], active: true, notes: "" }, "t");
+
+test("a later 'I have a lawyer' beats the earlier no, and holds the lead", async () => {
+  const l = await newLead();
+  await say(l.key, {});
+  await say(l.key, { choice: "no" });
+  assert.equal((await store.get(l.id))!.represented, "no");
+  const r = await say(l.key, { text: "actually I already have a lawyer" });
+  assert.equal(r.done, true);
+  assert.equal((await store.get(l.id))!.represented, "yes");
+  assert.match((await store.notes(l.id))[0].body, /Do NOT refer/);
+  assert.equal(await store.refer(l.id, (await firm()).id, "t", { fields: null, method: "portal", note: "" }), "needs_review");
+  assert.ok((await store.audit(l.id)).some((e) => e.action === "lead.updated" && e.detail?.fields === "represented" && e.actor === "ai"));
+});
+
+test("stop means do not contact: opt-out recorded and the note never says call", async () => {
+  for (const [lang, text] of [["en", "stop contacting me"], ["es", "no me llamen"]] as const) {
+    const l = await newLead({ lang });
+    await say(l.key, {}, lang);
+    const r = await say(l.key, { text }, lang);
+    assert.equal(r.messages[0].template, "chat_stopped", text);
+    const note = (await store.notes(l.id))[0].body;
+    assert.match(note, /DO NOT CONTACT \(DNC\)/);
+    assert.doesNotMatch(note, /CALLBACK/);
+    // Staff cannot send it on even after clearing the review item, and neither can a second lead with the same number.
+    for (const s of await store.suggestions(l.id)) await store.reviewSuggestion(s.id, "reject", "t");
+    const f = await firm();
+    assert.equal(await store.refer(l.id, f.id, "t", { fields: null, method: "portal", note: "" }), "do_not_contact");
+    const again = await newLead({ lang, phone: (await store.get(l.id))!.phone });
+    assert.equal(await store.refer(again.id, f.id, "t", { fields: null, method: "portal", note: "" }), "do_not_contact");
+    assert.ok((await store.audit(l.id)).some((e) => e.action === "sms.opt_out"));
+  }
+});
+
+test("once the lead is closed or referred the chat ends and writes nothing", async () => {
+  const l = await newLead();
+  await say(l.key, {});
+  await store.setStatus(l.id, "closed_lost", "t", "new");
+  const r = await say(l.key, { text: "I want a person" });
+  assert.deepEqual([r.done, r.chips.length], [true, 0]);
+  assert.equal((await store.notes(l.id)).length, 0);
+  assert.equal((await store.suggestions(l.id)).length, 0);
+  assert.equal((await store.get(l.id))!.represented, "");
+});
+
+test("a lead already with a firm is withdrawn when they say they have a lawyer, or say stop", async () => {
+  for (const [text, reason] of [["I already have a lawyer", "client_has_lawyer"], ["stop contacting me", "do_not_contact"]] as const) {
+    const l = await newLead();
+    await say(l.key, {});
+    await say(l.key, { choice: "no" });
+    await store.completeIntake(l.key, parseAnswers({ state: "FL" }));
+    assert.ok(await store.setStatus(l.id, "qualified", "t", "new"));
+    const ref = await store.refer(l.id, (await firm()).id, "t", { fields: null, method: "portal", note: "" });
+    assert.ok(typeof ref !== "string", String(ref));
+    const r = await say(l.key, { text });
+    assert.equal(r.done, true, text);
+    assert.equal((await store.referrals(l.id))[0].outcome, "withdrawn", text);
+    assert.ok((await store.audit(l.id)).some((e) => e.action === "practice.revoked" && e.detail?.reason === reason && e.detail?.billable === "no"), text);
+    assert.equal((await store.get(l.id))!.status, "qualified");
+  }
 });

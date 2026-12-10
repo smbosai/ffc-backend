@@ -207,6 +207,7 @@ export class DbStore implements LeadStore {
     const lead = await this.get(leadId); if (!lead) return "no_lead" as const;
     const a = await this.attorney(attorneyId); if (!a) return "no_attorney" as const;
     if (!lead.consent.given) return "no_consent" as const;
+    if ((await this.audit(leadId)).some((e) => e.action === "sms.opt_out")) return "do_not_contact" as const; // per lead; a by-number store comes with texting
     const [pending] = await db().select({ id: aiSuggestions.id }).from(aiSuggestions).where(and(eq(aiSuggestions.leadId, leadId), eq(aiSuggestions.status, "pending"))).limit(1);
     if (pending) return "needs_review" as const; // AI answers not yet reviewed by staff
     const block = referBlock(lead); if (block) return block; // has a lawyer, or not qualified yet

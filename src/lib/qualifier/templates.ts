@@ -30,7 +30,7 @@ export const TEMPLATES: Record<TemplateId, T> = {
   chat_party: { en: "Was the incident with an individual or a company?", es: "¿El incidente fue con una persona o con una empresa?" },
   chat_company: { en: "What is the company's name? You can skip this.", es: "¿Cómo se llama la empresa? Puede omitirlo." },
   chat_state: { en: "In which state did it happen?", es: "¿En qué estado ocurrió?" },
-  chat_stopped: { en: "No problem, we'll stop here. We still have your request. You can call us at {call}.", es: "No hay problema, terminamos aquí. Aún tenemos su solicitud. Puede llamarnos al {call}." },
+  chat_stopped: { en: "Understood, we'll stop here. If you want to reach us, you can call {call}.", es: "Entendido, terminamos aquí. Si desea comunicarse con nosotros, puede llamar al {call}." },
   ask_represented: { en: "Do you already have a lawyer for this accident? (yes / no)", es: "¿Ya tiene un abogado para este accidente? (sí / no)" },
   ask_type: { en: "What kind of accident was it? (for example car, truck, motorcycle, slip and fall, dog bite)", es: "¿Qué tipo de accidente fue? (por ejemplo auto, camión, motocicleta, resbalón o caída, mordedura de perro)" },
   ask_date: { en: "About what date did it happen? (for example 2026-11-20)", es: "¿Aproximadamente en qué fecha ocurrió? (por ejemplo 2026-11-20)" },
