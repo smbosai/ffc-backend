@@ -22,7 +22,7 @@ export function PresenceSwitch({ className }: { className?: string }) {
     <ToggleGroup type="single" variant="outline" spacing={0} value={p} aria-label="Your phone status" className={className}
       onValueChange={(v) => { if (v) void api("/api/v1/phone/presence", { method: "PUT", body: JSON.stringify({ presence: v }) }).then(() => window.dispatchEvent(new Event(PRESENCE_EVENT))); }}>
       {PRESENCE.map((v) => (
-        <ToggleGroupItem key={v} value={v} className="h-9 flex-1 gap-1.5 px-2 text-xs pointer-coarse:h-11 max-md:h-11">
+        <ToggleGroupItem key={v} value={v} className="h-9 flex-auto gap-1.5 px-2.5 text-xs pointer-coarse:h-11 max-md:h-11">
           <span aria-hidden className={cn("size-2 rounded-full", p === v ? DOT[v] : "border border-neutral-400")} />{PRESENCE_LABEL[v]}
         </ToggleGroupItem>
       ))}
