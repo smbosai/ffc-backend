@@ -2,15 +2,19 @@
 import Link from "next/link";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { PhoneCall, SlidersHorizontal } from "lucide-react";
+import { LayoutGrid, Link2, List, PhoneCall, SlidersHorizontal, X } from "lucide-react";
 import { FilterPanel } from "@/components/FilterPanel";
-import { LeadGrid } from "@/components/LeadViews";
+import { LeadGrid, LeadTable } from "@/components/LeadViews";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { api, clearToken, getToken } from "@/lib/client";
 import { applyFilters, fromQuery, sourcePage, toQuery, type Filters } from "@/lib/lead-filters";
 import type { Lead } from "@/lib/types";
+
+// View and banner choices are per browser.
+const pref = (k: string) => (typeof window === "undefined" ? null : localStorage.getItem(k));
 
 export default function Page() {
   return <Suspense><Inbox /></Suspense>;
@@ -23,6 +27,8 @@ function Inbox() {
   const [leads, setLeads] = useState<Lead[] | null>(null);
   const [search, setSearch] = useState("");
   const [sheet, setSheet] = useState(false);
+  const [view, setView] = useState(() => (pref("ffc-view") === "list" ? "list" : "grid"));
+  const [banner, setBanner] = useState(() => pref("ffc-banner-filters") !== "off");
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
 
@@ -54,15 +60,26 @@ function Inbox() {
             <SidebarTrigger aria-label="Menu" />
             <h1 className="mr-auto text-sm text-muted-foreground">{leads === null ? "Loading…" : `${shown.length} ${shown.length === 1 ? "lead" : "leads"}`}</h1>
             <Sheet open={sheet} onOpenChange={setSheet}>
-              <SheetTrigger asChild><Button variant="outline" className="h-9 lg:hidden"><SlidersHorizontal />Filters</Button></SheetTrigger>
+              <SheetTrigger asChild><Button variant="outline" className="h-9 lg:hidden"><SlidersHorizontal /><span className="max-sm:sr-only">Filters</span></Button></SheetTrigger>
               <SheetContent side="left" className="overflow-y-auto p-4" aria-describedby={undefined}><SheetTitle className="sr-only">Filters</SheetTitle>{panel}</SheetContent>
             </Sheet>
-            {nextNew && <Button asChild className="h-9"><Link href={`/leads/${nextNew.id}`}><PhoneCall />Next new lead</Link></Button>}
+            <ToggleGroup type="single" variant="outline" value={view} onValueChange={(v) => { if (v) { setView(v); localStorage.setItem("ffc-view", v); } }} aria-label="View">
+              <ToggleGroupItem value="list" aria-label="List view" className="size-9"><List /></ToggleGroupItem>
+              <ToggleGroupItem value="grid" aria-label="Card view" className="size-9"><LayoutGrid /></ToggleGroupItem>
+            </ToggleGroup>
+            {nextNew && <Button asChild className="h-9"><Link href={`/leads/${nextNew.id}`}><PhoneCall /><span className="max-sm:sr-only">Next new lead</span></Link></Button>}
           </div>
         </header>
         <main className="pb-safe p-3 pb-16 md:p-4">
           {leads !== null && shown.length === 0 && <p className="text-sm text-muted-foreground">No leads match.</p>}
-          <LeadGrid leads={shown} now={now} />
+          {banner && (
+            <div className="mb-3 flex items-center gap-3 rounded-xl border border-dashed border-primary/40 bg-primary/5 p-2 pl-3 text-sm text-muted-foreground">
+              <Link2 className="size-4 shrink-0 text-primary" />
+              <p className="mr-auto"><strong className="text-foreground">Tip:</strong> applied filters are saved in the address bar, so you can bookmark or share a view.</p>
+              <Button variant="ghost" size="icon" aria-label="Dismiss tip" onClick={() => { setBanner(false); localStorage.setItem("ffc-banner-filters", "off"); }}><X /></Button>
+            </div>
+          )}
+          {view === "list" ? <LeadTable leads={shown} now={now} /> : <LeadGrid leads={shown} now={now} />}
         </main>
       </div>
     </div>

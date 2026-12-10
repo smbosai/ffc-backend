@@ -24,14 +24,17 @@ function Age({ l, now }: { l: Lead; now: number }) {
   );
 }
 
-function Actions({ l }: { l: Lead }) {
+/** `compact` = icon buttons for the table, so the three stay on one row. */
+function Actions({ l, compact = false }: { l: Lead; compact?: boolean }) {
+  const text = compact ? "sr-only" : "";
+  const size = compact ? "size-9 p-0" : "h-9";
   return (
-    <div className="flex flex-wrap gap-2">
-      <Button asChild variant="outline" className="h-9"><a href={tel(l)}><Phone />Call</a></Button>
+    <div className={`flex gap-2 ${compact ? "" : "flex-wrap"}`}>
+      <Button asChild variant="outline" className={size}><a href={tel(l)} title="Call"><Phone /><span className={text}>Call</span></a></Button>
       {l.represented === "yes"
-        ? <Button variant="outline" className="h-9" disabled title="Already has a lawyer"><Send />Refer</Button>
-        : <Button asChild variant="outline" className="h-9"><Link href={`/leads/${l.id}#refer`}><Send />Refer</Link></Button>}
-      <Button variant="outline" className="h-9" disabled title="Follow-up lists are not built yet"><ListPlus />Follow-up</Button>
+        ? <Button variant="outline" className={size} disabled title="Already has a lawyer"><Send /><span className={text}>Refer</span></Button>
+        : <Button asChild variant="outline" className={size}><Link href={`/leads/${l.id}#refer`} title="Refer"><Send /><span className={text}>Refer</span></Link></Button>}
+      <Button variant="outline" className={size} disabled title="Follow-up lists are not built yet"><ListPlus /><span className={text}>Follow-up</span></Button>
     </div>
   );
 }
@@ -72,7 +75,7 @@ export function LeadTable({ leads, now }: { leads: Lead[]; now: number }) {
               <TableCell className="font-mono">{l.phone}</TableCell>
               <TableCell>{l.language.toUpperCase()}</TableCell>
               <TableCell><div className="flex gap-1.5"><StatusBadge status={l.status} /><LawyerFlag l={l} /></div></TableCell>
-              <TableCell><Actions l={l} /></TableCell>
+              <TableCell><Actions l={l} compact /></TableCell>
             </TableRow>
           ))}
         </TableBody>
