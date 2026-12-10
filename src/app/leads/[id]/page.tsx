@@ -8,6 +8,7 @@ import { MoveReasonDialog, type PendingMove } from "@/components/MoveReasonDialo
 import { FAULT_LABEL, OTHER_PARTY_LABEL, STATUSES, STATUS_LABEL, WHEN_LABEL, type AuditEvent, type Lead, type LeadStatus, type Note } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
 import { AiReviewCard } from "@/components/AiReviewCard";
+import { ChatCard } from "@/components/ChatCard";
 import { QualifierCard } from "@/components/QualifierCard";
 import { ReferralCard } from "@/components/ReferralCard";
 
@@ -79,6 +80,7 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
         </section>
         <MoveReasonDialog move={pending} onCancel={() => setPending(null)} onConfirm={(m, reason, reasonNote) => { setPending(null); void patch({ status: m.to, reason, reasonNote }); }} />
         <AiReviewCard key={`ai-${l.updatedAt}`} lead={l} onChanged={load} />
+        <ChatCard key={`chat-${l.updatedAt}`} leadId={l.id} />
         <QualifierCard key={`q-${l.updatedAt}`} lead={l} onSaved={load} />
         <div id="refer" className="scroll-mt-16"><ReferralCard lead={l} onChanged={load} /></div>
         <section className="rounded-xl bg-white p-3 shadow-sm"><h2 className="font-semibold">Contact</h2><dl>
