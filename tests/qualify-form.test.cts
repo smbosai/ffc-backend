@@ -7,6 +7,7 @@ import { POST as intake } from "../src/app/api/v1/leads/route";
 import { store } from "../src/lib/store";
 import { qualify } from "../src/lib/routing/qualify";
 import { parseAnswers } from "../src/lib/validate";
+import { faultRule } from "../src/lib/routing/fault-rules";
 
 const post = async (body: unknown, key: string, secret = "intake-test-secret") => {
   const r = await intake(new Request("http://x/", { method: "POST", headers: { "x-ffc-intake-secret": secret, "idempotency-key": key, "content-type": "application/json" }, body: JSON.stringify(body) }));
@@ -54,21 +55,30 @@ test("approximate timing feeds the deadline check; own fault and over a year go 
   assert.equal(parseAnswers({ otherPartyType: "person", otherPartyCompany: "ignored" }).otherPartyCompany, "");
 });
 
-test("fault by state: contributory, 50/51% bar, pure comparative; wrongful death is not turned away", () => {
+test("the fault answer never turns a lead away; wrongful death is not turned away either", () => {
   const lead = (state: string, fault: string, over: object = {}) => ({ represented: "no", injured: "yes", fault, state, accidentType: "Car Accidents", accidentDate: today, accidentWhen: "", description: "", where: "", source: { practice: "car-accidents", state }, ...over }) as never as Parameters<typeof qualify>[0];
   const run = (state: string, fault: string) => { const q = qualify(lead(state, fault)); return [q.outcome, ...q.reasons]; };
+  for (const state of ["FL", "GA", "NC", "TN", "SC", "AL", "MS", "LA"]) assert.deepEqual(run(state, "mostly_me"), ["needs_review", "self_reported_fault"], state);
   for (const state of ["NC", "AL"]) {
     assert.deepEqual(run(state, "no"), ["qualified"]); // only a confirmed "not at all" passes
     for (const f of ["other_side_mostly", "partly_me", "not_sure", "partly", "unsure"]) assert.deepEqual(run(state, f), ["needs_review", "contributory_fault"], `${state} ${f}`);
-    assert.deepEqual(run(state, "mostly_me"), ["not_qualified", "fault_bars_recovery"]);
   }
-  for (const state of ["FL", "GA", "TN", "SC"]) {
-    for (const f of ["other_side_mostly", "partly_me"]) assert.deepEqual(run(state, f), ["qualified"], `${state} ${f}`);
-    assert.deepEqual(run(state, "mostly_me"), ["not_qualified", "over_fault_bar"]);
-  }
-  assert.deepEqual(run("MS", "mostly_me"), ["qualified"]);
-  assert.deepEqual(run("LA", "mostly_me"), ["needs_review", "la_fault_bar_check"]);
+  for (const state of ["FL", "GA", "TN", "SC", "MS", "LA"]) for (const f of ["other_side_mostly", "partly_me"]) assert.deepEqual(run(state, f), ["qualified"], `${state} ${f}`);
   const death = qualify(lead("FL", "other_side_mostly", { injured: "no", accidentType: "Wrongful Death", source: { practice: "wrongful-death", state: "FL" } }));
   assert.deepEqual([death.outcome, death.reasons], ["needs_review", ["wrongful_death"]]);
   assert.equal(parseAnswers({ state: "NY" }).state, "");
+});
+
+test("Louisiana: 51% bar for accidents from 2026-01-01 (the website's data); earlier accidents go to staff", () => {
+  assert.deepEqual(faultRule("LA"), { kind: "bar", percent: 51, since: "2026-01-01" });
+  assert.equal(faultRule("NC")?.kind, "contributory");
+  assert.deepEqual(faultRule("GA"), { kind: "bar", percent: 50, since: "" });
+  assert.equal(faultRule("MS")?.kind, "pure");
+  const la = (accidentDate: string) => qualify({ represented: "no", injured: "yes", fault: "other_side_mostly", state: "LA", accidentType: "Car Accidents", accidentDate, accidentWhen: "", description: "", where: "", source: { practice: "car-accidents", state: "LA" } } as never, new Date("2026-06-01"));
+  assert.equal(la("2025-12-31").reasons.includes("older_fault_rule"), true);
+  assert.equal(la("2026-01-01").reasons.includes("older_fault_rule"), false);
+});
+
+test("every state we serve has a fault rule: a reworded states.json must not silently drop the NC/AL check", () => {
+  for (const code of ["FL", "GA", "NC", "TN", "SC", "AL", "MS", "LA"]) assert.notEqual(faultRule(code), null, code);
 });

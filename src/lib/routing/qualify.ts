@@ -1,13 +1,12 @@
 // Rules qualifier (rules-v1): pure, instant, auditable. No AI here, so it can never hold up the 90-second path.
 // [COUNSEL] must confirm these rules and the deadline table before any real lead is assigned automatically.
+import { faultRule } from "./fault-rules";
 import { computeFlags } from "../qualifier/rules";
 import { isMinor, isThirdParty, namesOtherState } from "../qualifier/keywords";
 import { PRACTICE_SLUGS, STATES, practiceSlug } from "../practices";
 import type { Lead } from "../types";
 
 export const RULES_VERSION = "rules-v1";
-const CONTRIBUTORY = ["NC", "AL"];
-const OVER_HALF_BARRED = ["FL", "GA", "TN", "SC"]; // modified comparative; MS is pure comparative
 export type Outcome = "qualified" | "not_qualified" | "needs_review";
 export interface Qualification { outcome: Outcome; reasons: string[] }
 
@@ -15,17 +14,8 @@ export function qualify(l: Lead, now: Date = new Date()): Qualification {
   const no: string[] = [];
   const review: string[] = [];
   const death = l.source.practice === "wrongful-death" || practiceSlug("", l.accidentType) === "wrongful-death" || /wrongful|muerte/i.test(l.accidentType);
+  // Only hard facts turn a lead away.
   if (l.represented === "yes") no.push("has_lawyer");
-  if (l.injured === "no" && !death) no.push("not_injured"); // on wrongful death the question is about a family member: staff review
-  const fault = l.fault === "partly" ? "partly_me" : l.fault === "unsure" ? "not_sure" : l.fault;
-  // Fault bar by state (website states.json). [COUNSEL] to confirm.
-  if (CONTRIBUTORY.includes(l.state)) { // any fault at all bars recovery
-    if (fault === "mostly_me") no.push("fault_bars_recovery");
-    else if (fault && fault !== "no") review.push("contributory_fault");
-  } else if (fault === "mostly_me") {
-    if (OVER_HALF_BARRED.includes(l.state)) no.push("over_fault_bar");
-    else if (l.state === "LA") review.push("la_fault_bar_check"); // 51% bar for accidents from 2026; states.json predates it
-  }
   if (l.state && !(STATES as readonly string[]).includes(l.state)) no.push("state_not_covered");
   if (no.length) return { outcome: "not_qualified", reasons: no };
 
@@ -37,6 +27,13 @@ export function qualify(l: Lead, now: Date = new Date()): Qualification {
     if (!value) review.push(`missing_${name}`);
   if (l.accidentType && !PRACTICE_SLUGS.includes(l.source.practice)) review.push("unknown_accident_type");
   if (death) review.push("wrongful_death");
+  // The fault answer is a layperson's guess: it can send a lead to staff, never turn it away. [COUNSEL] to confirm.
+  const rule = faultRule(l.state);
+  if (l.fault === "mostly_me") review.push("self_reported_fault");
+  else if (rule?.kind === "contributory" && l.fault && l.fault !== "no") review.push("contributory_fault");
+  // A rule with a start date: earlier accidents fall under the old one, so staff look at them.
+  if (rule?.kind === "bar" && rule.since && when && when < rule.since) review.push("older_fault_rule");
+  if (l.injured === "no" && !death) review.push("not_injured");
   for (const f of computeFlags({ ...l, accidentDate: when }, now))
     if (f.code === "deadline_passed" || f.code === "deadline_close") review.push(f.code);
   const text = `${l.description} ${l.where}`;
