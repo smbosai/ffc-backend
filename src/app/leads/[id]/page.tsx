@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { api, clearToken, getToken } from "@/lib/client";
 import { moveError, needsReason } from "@/lib/moves";
 import { MoveReasonDialog, type PendingMove } from "@/components/MoveReasonDialog";
-import { STATUSES, STATUS_LABEL, type AuditEvent, type Lead, type LeadStatus, type Note } from "@/lib/types";
+import { OTHER_PARTY_LABEL, STATUSES, STATUS_LABEL, WHEN_LABEL, type AuditEvent, type Lead, type LeadStatus, type Note } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
 import { AiReviewCard } from "@/components/AiReviewCard";
 import { QualifierCard } from "@/components/QualifierCard";
@@ -84,8 +84,9 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
         <section className="rounded-xl bg-white p-3 shadow-sm"><h2 className="font-semibold">Contact</h2><dl>
           <Row k="Phone" v={l.phone} /><Row k="Email" v={l.email} /><Row k="Best time" v={l.bestTime} /><Row k="Language" v={l.language.toUpperCase()} /></dl></section>
         <section className="rounded-xl bg-white p-3 shadow-sm"><h2 className="font-semibold">Accident</h2><dl>
-          <Row k="Type" v={l.accidentType} /><Row k="Where" v={[l.city, l.state].filter(Boolean).join(", ")} /><Row k="Date" v={l.accidentDate} />
-          <Row k="Injured" v={l.injured} /><Row k="Treatment" v={l.treatment} /><Row k="Fault" v={l.fault} /><Row k="Has attorney" v={l.represented} /></dl>
+          <Row k="Type" v={l.accidentType} /><Row k="Where" v={[l.city, l.state].filter(Boolean).join(", ")} /><Row k="Date" v={l.accidentDate || WHEN_LABEL[l.accidentWhen]} />
+          <Row k="Injured" v={l.injured} /><Row k="Treatment" v={l.treatment} /><Row k="Fault" v={l.fault} /><Row k="Has attorney" v={l.represented} />
+          <Row k="Other party" v={OTHER_PARTY_LABEL[l.otherPartyType]} />{l.otherPartyCompany && <Row k="Company" v={l.otherPartyCompany} />}</dl>
           {l.description && <p className="mt-2 text-sm">{l.description}</p>}</section>
         <section className="rounded-xl bg-white p-3 shadow-sm"><h2 className="font-semibold">Consent &amp; source</h2><dl>
           <Row k="Consent given" v={new Date(l.consent.at).toLocaleString()} /><Row k="Channel" v={l.source.channel} />

@@ -64,6 +64,13 @@
       "when": 1796749573746,
       "tag": "0008_hard_betty_brant",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796943257424,
+      "tag": "0009_sparkling_boomerang",
+      "breakpoints": true
     }
   ]
 }

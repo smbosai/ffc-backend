@@ -52,7 +52,7 @@ export function QualifierCard({ lead, onSaved }: { lead: Lead; onSaved: () => vo
         <Label className="flex flex-col items-stretch gap-1 font-normal"><span className="text-muted-foreground">City</span><Input value={f.city} onChange={set("city")} className={control} /></Label>
         <Sel value={f.injured} onChange={set("injured")}  label="Injured" opts={YN} />
         <Sel value={f.treatment} onChange={set("treatment")}  label="Got treatment" opts={[["", "Unknown"], ["yes", "Yes"], ["notyet", "Not yet"], ["no", "No"]]} />
-        <Sel value={f.fault} onChange={set("fault")}  label="At fault" opts={[["", "Unknown"], ["no", "No"], ["partly", "Partly"], ["unsure", "Not sure"]]} />
+        <Sel value={f.fault} onChange={set("fault")}  label="At fault" opts={[["", "Unknown"], ["no", "No"], ["partly", "Partly"], ["yes", "Mostly"], ["unsure", "Not sure"]]} />
         <Sel value={f.represented} onChange={set("represented")}  label="Already has a lawyer" opts={YN} />
         <Sel value={f.policeReport} onChange={set("policeReport")}  label="Police report" opts={YN} />
       </div>

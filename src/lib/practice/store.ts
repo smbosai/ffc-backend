@@ -67,7 +67,7 @@ export const noPractice = () => json({ ok: false, error: "unauthorized" }, 401);
 
 // ---- Leads, as one firm sees them
 
-const SUMMARY = ["accidentType", "state", "city", "accidentDate", "injured", "treatment", "language"] as const; // nothing identifying
+const SUMMARY = ["accidentType", "state", "city", "accidentDate", "accidentWhen", "injured", "treatment", "language"] as const; // nothing identifying
 
 export function practiceStore(actor: PracticeActor) {
   const mine = async (): Promise<Referral[]> => {

@@ -29,7 +29,7 @@ const today = new Date().toISOString().slice(0, 10);
 
 const newLead = async (state: string, name: string) => store.create({
   name, phone: "5550100190", email: "secret-person@example.com", bestTime: "", accidentType: "Car Accidents", date: today, where: "123 Private Street", description: "private story",
-  policeReport: "", injured: "yes", treatment: "yes", fault: "no", represented: "no", consentVersion: "2026-12-v1", consentText: "FAKE",
+  policeReport: "", injured: "yes", treatment: "yes", fault: "no", represented: "no", otherPartyType: "company", otherPartyCompany: "FAKE Secret Trucking", consentVersion: "2026-12-v1", consentText: "FAKE",
   source: { url: "", state, city: "", practice: "car-accidents", lang: "en", utm: {} },
 }, "website", { ip: "", userAgent: "" });
 const makeFirm = async (name: string, states: string[]) => {
@@ -59,7 +59,7 @@ test("each firm lists only its own referral, and nothing identifying before ackn
   assert.deepEqual(out.body.referrals.map((r: { id: string }) => r.id), [w.ra]);
   const detail = await json(await one(req(w.a), ctx(w.ra)));
   for (const text of [JSON.stringify(out.body), JSON.stringify(detail.body)])
-    for (const secret of ["Alpha", "5550100190", "secret-person", "Private Street", "private story", w.la.id]) assert.equal(text.includes(secret), false, secret);
+    for (const secret of ["Secret Trucking", "Alpha", "5550100190", "secret-person", "Private Street", "private story", w.la.id]) assert.equal(text.includes(secret), false, secret);
   assert.equal(detail.body.referral.summary.state, "FL");
 });
 
@@ -80,6 +80,7 @@ test("acknowledge unlocks the contact details for that firm only, and is audited
   assert.equal((await act(req(w.a, "POST", { action: "acknowledge" }), ctx(w.ra))).status, 200);
   const d = await json(await one(req(w.a), ctx(w.ra)));
   assert.equal(d.body.referral.contact.name, "FAKE Alpha Person");
+  assert.equal(d.body.referral.contact.otherPartyCompany, "FAKE Secret Trucking");
   assert.equal(d.body.referral.contact.description, undefined); // free text was not shared
   assert.equal((await one(req(w.b), ctx(w.ra))).status, 404);
   const actions = (await store.audit(w.la.id)).filter((e) => e.actor.startsWith("practice:")).map((e) => e.action);

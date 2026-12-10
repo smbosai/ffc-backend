@@ -1,8 +1,8 @@
 import { after } from "next/server";
 import { store } from "@/lib/store";
-import { autoAssignOn, expect, processLead, startSweeper } from "@/lib/routing/router";
+import { autoAssignOn, expect, processLead, reprocess, startSweeper } from "@/lib/routing/router";
 import { clientMeta, requireStaff, idempotencyKey, isIntake, json, unauthorized, unavailable } from "@/lib/session";
-import { parseIntake, parseStatus } from "@/lib/validate";
+import { parseAnswers, parseIntake, parseStatus } from "@/lib/validate";
 import { LANGS, type Lang } from "@/lib/types";
 
 // Never log request or lead bodies (PII).
@@ -40,6 +40,16 @@ export async function POST(req: Request) {
   }
   let body: unknown;
   try { body = await req.json(); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
+  // Website step 2: answers for the lead saved at step 1, matched by that submission's Idempotency-Key.
+  if (!actor && (body as { step?: unknown } | null)?.step === 2) {
+    const key = idempotencyKey(req);
+    if (!key) return json({ ok: false, error: "missing_key" }, 422);
+    const out = await store.completeIntake(key, parseAnswers(body as Record<string, unknown>));
+    if (out === "not_found") return json({ ok: false, error: "not_found" }, 404);
+    if (out === "closed") return json({ ok: false, error: "closed" }, 409);
+    if (autoAssignOn()) { startSweeper(); after(() => reprocess(out.id)); }
+    return json({ ok: true, id: out.id }, 200);
+  }
   const r = parseIntake(body);
   if (!r.ok) return json({ ok: false, error: r.error }, 422);
   // Save first, alert second: persist before anything else (notifications, forwarding) can fail.

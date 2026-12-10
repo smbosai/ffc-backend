@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { OTHER_PARTY_LABEL, WHEN_LABEL, type AccidentWhen, type OtherPartyType } from "@/lib/types";
 import { PRACTICE_KEY, practiceApi } from "./client";
 
 type Row = { id: string; assignedAt: string; acknowledgeBy: string | null; acknowledgedAt: string | null; outcome: string; summary: Record<string, string> };
@@ -80,7 +81,7 @@ function LeadRow({ row, owner, now, reload }: { row: Row; owner: boolean; now: n
         <span className="font-medium">{s.accidentType || "Accident"} · {[s.city, s.state].filter(Boolean).join(", ")}</span>
         {row.acknowledgedAt ? <Badge variant="secondary">Acknowledged</Badge> : left !== null && <Badge className={`font-mono ${left <= 5 ? "bg-red-100 text-red-900" : "bg-amber-100 text-amber-900"}`}>{left > 0 ? `${left} min left` : "Time is up"}</Badge>}
       </div>
-      <p className="text-muted-foreground">Accident date {s.accidentDate || "unknown"} · Injured: {yes(s.injured)} · Treated: {yes(s.treatment)} · {(s.language || "en").toUpperCase()}</p>
+      <p className="text-muted-foreground">Accident: {s.accidentDate || WHEN_LABEL[s.accidentWhen as AccidentWhen] || "date unknown"} · Injured: {yes(s.injured)} · Treated: {yes(s.treatment)} · {(s.language || "en").toUpperCase()}</p>
       {!row.acknowledgedAt ? (
         <>
           <p className="text-xs text-muted-foreground">Name and contact details appear after you acknowledge.</p>
@@ -95,6 +96,7 @@ function LeadRow({ row, owner, now, reload }: { row: Row; owner: boolean; now: n
         <div className="flex flex-col gap-2 border-t pt-2">
           <p className="text-base font-medium">{detail.contact.name}</p>
           <p className="font-mono">{detail.contact.phone}{detail.contact.email ? ` · ${detail.contact.email}` : ""}</p>
+          {detail.contact.otherPartyType && <p className="text-muted-foreground">Other party: {OTHER_PARTY_LABEL[detail.contact.otherPartyType as OtherPartyType]}{detail.contact.otherPartyCompany ? ` (${detail.contact.otherPartyCompany})` : ""}</p>}
           <Button asChild variant="outline" className="min-h-11 self-start"><a href={`tel:${(detail.contact.phone ?? "").replace(/[^\d+]/g, "")}`}><Phone />Call</a></Button>
           <Label className="flex flex-col items-start gap-1 font-normal">Outcome
             <NativeSelect value={detail.outcome} onChange={(e) => void act({ action: "outcome", outcome: e.target.value })} className="[&>select]:min-h-11">

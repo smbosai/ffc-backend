@@ -17,11 +17,16 @@ export function qualify(l: Lead, now: Date = new Date()): Qualification {
   if (l.state && !(STATES as readonly string[]).includes(l.state)) no.push("state_not_covered");
   if (no.length) return { outcome: "not_qualified", reasons: no };
 
-  for (const [name, value] of [["state", l.state], ["accident_type", l.accidentType], ["accident_date", l.accidentDate], ["injured", l.injured], ["has_lawyer", l.represented], ["fault", l.fault]])
+  // Without an exact date, check the deadline against the OLDEST day their answer allows. Nothing is stored.
+  const oldest = { week: 7, month: 31, year: 365, older: 0, "": 0 }[l.accidentWhen];
+  const when = l.accidentDate || (oldest ? new Date(now.getTime() - oldest * 86_400_000).toISOString().slice(0, 10) : "");
+  if (!l.accidentDate && l.accidentWhen === "older") review.push("over_a_year");
+  if (l.fault === "yes") review.push("own_fault");
+  for (const [name, value] of [["state", l.state], ["accident_type", l.accidentType], ["accident_date", when || l.accidentWhen], ["injured", l.injured], ["has_lawyer", l.represented], ["fault", l.fault]])
     if (!value) review.push(`missing_${name}`);
   if (l.accidentType && !PRACTICE_SLUGS.includes(l.source.practice)) review.push("unknown_accident_type");
   if (l.source.practice === "wrongful-death" || practiceSlug("", l.accidentType) === "wrongful-death" || /wrongful|muerte/i.test(l.accidentType)) review.push("wrongful_death");
-  for (const f of computeFlags(l, now))
+  for (const f of computeFlags({ ...l, accidentDate: when }, now))
     if (f.code === "deadline_passed" || f.code === "deadline_close") review.push(f.code);
   if ((l.state === "NC" || l.state === "AL") && (l.fault === "partly" || l.fault === "unsure")) review.push("contributory_fault");
   const text = `${l.description} ${l.where}`;
