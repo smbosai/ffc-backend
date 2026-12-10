@@ -17,7 +17,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/practice/ref
   const b = await req.json().catch(() => null);
   const mine = practiceStore(actor);
   const { id } = await ctx.params;
-  if (!(await mine.get(id))) return notFound(); // checked first, so errors below reveal nothing about other firms
+  if (!(await mine.has(id))) return notFound(); // checked first, so errors below reveal nothing about other firms
   let out: string;
   if (b?.action === "acknowledge") out = await mine.acknowledge(id);
   else if (b?.action === "decline") {

@@ -90,6 +90,8 @@ export function practiceStore(actor: PracticeActor) {
       await audit(actor, "practice.listed", null, { count: String(rows.length) });
       return rows;
     },
+    /** Is this referral the firm's? Reads nothing out, so it is not logged as a view. */
+    has: async (referralId: string) => Boolean(await find(referralId)),
     async get(referralId: string) {
       const r = await find(referralId);
       if (!r) return null;

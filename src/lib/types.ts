@@ -98,7 +98,7 @@ export interface LeadFilters {
 // ---- Attorney clients and referrals. We CONNECT/REFER leads; we are not a law firm.
 export const REFERRAL_METHODS = ["email", "phone", "portal", "manual"] as const;
 export type ReferralMethod = (typeof REFERRAL_METHODS)[number];
-export const REFERRAL_OUTCOMES = ["pending", "accepted", "declined", "signed", "no_response"] as const;
+export const REFERRAL_OUTCOMES = ["pending", "accepted", "declined", "signed", "no_response", "expired"] as const; // expired = taken back by the router; no_response = the firm could not reach the person
 export type ReferralOutcome = (typeof REFERRAL_OUTCOMES)[number];
 
 /** Lead fields that may be shared with an attorney firm. Anything else is never copied. */

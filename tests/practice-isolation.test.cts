@@ -84,6 +84,7 @@ test("acknowledge unlocks the contact details for that firm only, and is audited
   assert.equal((await one(req(w.b), ctx(w.ra))).status, 404);
   const actions = (await store.audit(w.la.id)).filter((e) => e.actor.startsWith("practice:")).map((e) => e.action);
   assert.ok(actions.includes("practice.acknowledged") && actions.includes("practice.viewed"), actions.join());
+  assert.equal(actions.filter((a) => a === "practice.viewed").length, 1); // acting is not viewing
 });
 
 test("practice tokens open no staff route, and staff tokens open no practice route", async () => {
@@ -167,6 +168,7 @@ test("15 minutes without acknowledging: the firm loses the lead, the next firm g
   await sweep(later()); await sweep(later()); await sweep(later());
   const refs = await store.referrals(lead.id);
   assert.equal(refs.length, 3); // first assignment + 2 reassignments, never the same firm twice
+  assert.ok(refs.every((r) => r.outcome === "expired"));
   assert.equal(new Set(refs.map((r) => r.attorneyId)).size, 3);
   assert.equal((await store.get(lead.id))!.status, "qualified"); // back with staff
 });
@@ -189,7 +191,12 @@ test("the sweeper endpoint needs CRON_SECRET and fails closed without it", async
   process.env.CRON_SECRET = "cron-test-secret";
   assert.equal((await cronRoute.POST(req("wrong", "POST"))).status, 401);
   assert.equal((await cronRoute.POST(req("cron-test-secret", "POST"))).status, 200);
-  assert.equal("GET" in cronRoute, false);
+  assert.equal((await cronRoute.GET(req("wrong"))).status, 401);
+  const ok = await cronRoute.GET(req("cron-test-secret"));
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("cache-control"), "no-store");
+  process.env.FFC_LEADS_DATABASE_URL = "postgres://fake.invalid/x"; // never runs against a database
+  try { assert.equal((await cronRoute.POST(req("cron-test-secret", "POST"))).status, 404); } finally { delete process.env.FFC_LEADS_DATABASE_URL; }
   delete process.env.CRON_SECRET;
 });
 

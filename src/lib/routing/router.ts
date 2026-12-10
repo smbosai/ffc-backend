@@ -95,7 +95,7 @@ async function assign(r: Routing): Promise<Routing> {
  * Take a referral away from a firm (no answer in time, or declined). The firm loses access at once. An automatic
  * assignment moves on to the next firm; otherwise, or after MAX_REASSIGNMENTS, the lead goes back to staff.
  */
-export async function release(referralId: string, leadId: string, why: "no_response" | "declined"): Promise<boolean> {
+export async function release(referralId: string, leadId: string, why: "expired" | "declined"): Promise<boolean> {
   const st = referralState(referralId);
   if (st.revokedAt) return false;
   st.revokedAt = new Date(Date.now()).toISOString(); // claimed before any await
@@ -132,7 +132,7 @@ export async function sweep(now: number = Date.now()): Promise<number> {
   for (const l of await store.list({ status: "sent_to_attorney" }))
     for (const ref of await store.referrals(l.id)) {
       const st = referralState(ref.id);
-      if (ref.sentBy === "system:router" && !st.acknowledgedAt && !st.revokedAt && now - Date.parse(ref.sentAt) > ACK_WINDOW_MS && (await release(ref.id, l.id, "no_response"))) released++;
+      if (ref.sentBy === "system:router" && !st.acknowledgedAt && !st.revokedAt && now - Date.parse(ref.sentAt) > ACK_WINDOW_MS && (await release(ref.id, l.id, "expired"))) released++;
     }
   return released;
 }

@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { practicesOn } from "@/lib/practice/store";
 import { sweep } from "@/lib/routing/router";
 import { json } from "@/lib/session";
 
@@ -9,8 +10,18 @@ function isCron(req: Request): boolean {
   return Boolean(secret) && timingSafeEqual(digest(req.headers.get("authorization") ?? ""), digest(`Bearer ${secret}`));
 }
 
-// POST only. (Vercel Cron calls with GET: settle that before production, with the same secret check.)
+async function run() {
+  if (!practicesOn()) return json({ ok: false, error: "not_available" }, 404); // sample mode only until reviewed
+  const res = json({ ok: true, released: await sweep() });
+  res.headers.set("cache-control", "no-store");
+  return res;
+}
+const denied = () => json({ ok: false, error: "unauthorized" }, 401);
+
+// Vercel Cron sends GET; the secret is the protection. Safe to run twice.
+export async function GET(req: Request) {
+  return isCron(req) ? run() : denied();
+}
 export async function POST(req: Request) {
-  if (!isCron(req)) return json({ ok: false, error: "unauthorized" }, 401);
-  return json({ ok: true, released: await sweep() });
+  return isCron(req) ? run() : denied();
 }

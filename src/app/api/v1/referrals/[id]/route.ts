@@ -2,7 +2,7 @@ import { store } from "@/lib/store";
 import { requireStaff, json, unauthorized, unavailable } from "@/lib/session";
 import { parseOutcome } from "@/lib/validate";
 
-// PATCH { outcome, note? } : pending | accepted | declined | signed | no_response
+// PATCH { outcome, note? } : pending | accepted | declined | signed | no_response | expired
 export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/referrals/[id]">) {
   const down = unavailable(); if (down) return down;
   const actor = await requireStaff(req);
