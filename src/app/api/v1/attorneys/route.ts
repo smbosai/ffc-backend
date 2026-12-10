@@ -1,18 +1,18 @@
 import { store } from "@/lib/store";
-import { forbidden, getActor, json, unauthorized, unavailable } from "@/lib/session";
+import { forbidden, requireStaff, json, unauthorized, unavailable } from "@/lib/session";
 import { parseAttorney } from "@/lib/validate";
 import type { AttorneyInput } from "@/lib/validate";
 
 // Attorney clients we refer leads to. Any staff can read; only admins create/change them.
 export async function GET(req: Request) {
   const down = unavailable(); if (down) return down;
-  if (!(await getActor(req))) return unauthorized(req);
+  if (!(await requireStaff(req))) return unauthorized(req);
   return json({ ok: true, attorneys: await store.attorneys() });
 }
 
 export async function POST(req: Request) {
   const down = unavailable(); if (down) return down;
-  const actor = await getActor(req);
+  const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   if (actor.role !== "admin") return forbidden();
   let body: unknown;

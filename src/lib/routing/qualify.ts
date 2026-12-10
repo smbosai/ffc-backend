@@ -2,7 +2,7 @@
 // [COUNSEL] must confirm these rules and the deadline table before any real lead is assigned automatically.
 import { computeFlags } from "../qualifier/rules";
 import { isMinor, isThirdParty, namesOtherState } from "../qualifier/keywords";
-import { PRACTICE_SLUGS, STATES } from "../practices";
+import { PRACTICE_SLUGS, STATES, practiceSlug } from "../practices";
 import type { Lead } from "../types";
 
 export const RULES_VERSION = "rules-v1";
@@ -20,7 +20,7 @@ export function qualify(l: Lead, now: Date = new Date()): Qualification {
   for (const [name, value] of [["state", l.state], ["accident_type", l.accidentType], ["accident_date", l.accidentDate], ["injured", l.injured], ["has_lawyer", l.represented], ["fault", l.fault]])
     if (!value) review.push(`missing_${name}`);
   if (l.accidentType && !PRACTICE_SLUGS.includes(l.source.practice)) review.push("unknown_accident_type");
-  if (l.source.practice === "wrongful-death") review.push("wrongful_death");
+  if (l.source.practice === "wrongful-death" || practiceSlug("", l.accidentType) === "wrongful-death" || /wrongful|muerte/i.test(l.accidentType)) review.push("wrongful_death");
   for (const f of computeFlags(l, now))
     if (f.code === "deadline_passed" || f.code === "deadline_close") review.push(f.code);
   if ((l.state === "NC" || l.state === "AL") && (l.fault === "partly" || l.fault === "unsure")) review.push("contributory_fault");

@@ -1,7 +1,7 @@
 import { after } from "next/server";
 import { store } from "@/lib/store";
-import { autoAssignOn, processLead } from "@/lib/routing/router";
-import { clientMeta, getActor, idempotencyKey, isIntake, json, unauthorized, unavailable } from "@/lib/session";
+import { autoAssignOn, expect, processLead, startSweeper } from "@/lib/routing/router";
+import { clientMeta, requireStaff, idempotencyKey, isIntake, json, unauthorized, unavailable } from "@/lib/session";
 import { parseIntake, parseStatus } from "@/lib/validate";
 import { LANGS, type Lang } from "@/lib/types";
 
@@ -9,7 +9,7 @@ import { LANGS, type Lang } from "@/lib/types";
 
 export async function GET(req: Request) {
   const down = unavailable(); if (down) return down;
-  const actor = await getActor(req);
+  const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   const q = new URL(req.url).searchParams;
   const lang = q.get("language");
@@ -27,7 +27,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const down = unavailable(); if (down) return down;
   // A request that presents the intake header is the website: its secret must be right. No staff session stands in for it.
-  const actor = req.headers.has("x-ffc-intake-secret") ? null : await getActor(req);
+  const actor = req.headers.has("x-ffc-intake-secret") ? null : await requireStaff(req);
   if (!actor && !isIntake(req)) return unauthorized(req);
   // Flood guard for intake (the website forwards the claimant IP in x-forwarded-for): per-IP and global.
   if (!actor) {
@@ -45,7 +45,10 @@ export async function POST(req: Request) {
   // Save first, alert second: persist before anything else (notifications, forwarding) can fail.
   const lead = await store.create(r.value, actor ? "manual" : "website", { ...clientMeta(req, !actor && isIntake(req)), key: idempotencyKey(req) });
   // Qualify and assign after the reply is sent: the website waits at most 3 s per try.
-  if (!lead.duplicate && autoAssignOn()) after(() => processLead(lead.id));
+  if (!lead.duplicate && autoAssignOn()) {
+    expect(lead.id); startSweeper();
+    after(() => processLead(lead.id));
+  }
   // A retried submission (same Idempotency-Key) returns the lead already saved: 200, not a second row.
   return lead.duplicate ? json({ ok: true, id: lead.id, duplicate: true }, 200) : json({ ok: true, id: lead.id }, 201);
 }

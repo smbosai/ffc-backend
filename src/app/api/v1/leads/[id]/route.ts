@@ -1,12 +1,12 @@
 import { store } from "@/lib/store";
-import { getActor, json, unauthorized, unavailable } from "@/lib/session";
+import { requireStaff, json, unauthorized, unavailable } from "@/lib/session";
 import { parseQualifier, parseStatus } from "@/lib/validate";
 import { moveError } from "@/lib/moves";
 import type { LeadStatus } from "@/lib/types";
 
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]">) {
   const down = unavailable(); if (down) return down;
-  const actor = await getActor(req);
+  const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   const { id } = await ctx.params;
   const lead = await store.get(id);
@@ -18,7 +18,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]">)
 // PATCH body: { status?, note?, ...qualifier answers (accidentType, accidentDate, state, city, injured, treatment, fault, represented, policeReport, language) }
 export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/leads/[id]">) {
   const down = unavailable(); if (down) return down;
-  const actor = await getActor(req);
+  const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   const { id } = await ctx.params;
   let b: Record<string, unknown>;

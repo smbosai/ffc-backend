@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { assertNoAuthFlagSafe } from "../src/lib/mode";
-import { getActor, isIntake } from "../src/lib/session";
+import { requireStaff, isIntake } from "../src/lib/session";
 import { store } from "../src/lib/store"; // in-memory: no database URL is set when this loads
 import { GET as listLeads, POST as createLead } from "../src/app/api/v1/leads/route";
 
@@ -17,12 +17,12 @@ const req = () => new Request("http://localhost:3220/api/v1/leads");
 const refused = async (v: Record<string, string | undefined>) => {
   set(v);
   assert.equal((await listLeads(req())).status, 401, JSON.stringify(v));
-  assert.equal(await getActor(req()), null);
+  assert.equal(await requireStaff(req()), null);
 };
 const database = { FFC_LEADS_DATABASE_URL: "postgres://x:y@127.0.0.1:1/z", FFC_LEADS_AUTH_SECRET: "test-secret-test-secret-test-secret", FFC_LEADS_AUTH_URL: "http://localhost:3220" };
 
 test("(a) production + flag: 401 (with a database, as production runs)", () => refused({ NODE_ENV: "production", ...database }));
-test("(a2) production + flag without a database: never an admin", async () => { set({ NODE_ENV: "production" }); assert.equal(await getActor(req()), null); assert.notEqual((await listLeads(req())).status, 200); });
+test("(a2) production + flag without a database: never an admin", async () => { set({ NODE_ENV: "production" }); assert.equal(await requireStaff(req()), null); assert.notEqual((await listLeads(req())).status, 200); });
 test("(b) VERCEL=1 + development + flag: 401", () => refused({ VERCEL: "1" }));
 test("(c) database URL + development + flag: 401", () => refused(database));
 test("(d) NODE_ENV test or unset + flag: 401", async () => { await refused({ NODE_ENV: "test" }); await refused({ NODE_ENV: undefined }); });
@@ -31,7 +31,7 @@ test("without the flag: 401", async () => { await refused({ [FLAG]: undefined })
 test("(e) development + sample data + flag: admin, and every request is audited", async () => {
   set({});
   const before = (await store.audit(null)).length;
-  assert.deepEqual(await getActor(req()), { id: "dev-no-auth", role: "admin" });
+  assert.deepEqual(await requireStaff(req()), { kind: "staff", id: "dev-no-auth", role: "admin" });
   assert.equal((await listLeads(req())).status, 200);
   const rows = (await store.audit(null)).slice(before).filter((e) => e.action === "auth.dev_bypass" && e.actor === "dev-no-auth");
   assert.equal(rows.length, 2);

@@ -1,11 +1,11 @@
-import { getActor, json, unauthorized, unavailable } from "@/lib/session";
+import { requireStaff, json, unauthorized, unavailable } from "@/lib/session";
 import { usingDatabase } from "@/lib/mode";
 import { changeOwnPassword } from "@/lib/staff";
 
 // POST { currentPassword, newPassword }. Min 12 chars. Signs out every OTHER session (this device gets a fresh token in the response). Allowed while a change is forced.
 export async function POST(req: Request) {
   const down = unavailable(); if (down) return down;
-  const actor = await getActor(req, { allowPasswordChange: true });
+  const actor = await requireStaff(req, { allowPasswordChange: true });
   if (!actor) return unauthorized(req);
   if (!usingDatabase()) return json({ ok: false, error: "requires_database" }, 501);
   let b: { currentPassword?: unknown; newPassword?: unknown };

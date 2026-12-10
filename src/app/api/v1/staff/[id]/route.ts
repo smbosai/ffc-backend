@@ -1,4 +1,4 @@
-import { forbidden, getActor, json, unauthorized, unavailable } from "@/lib/session";
+import { forbidden, requireStaff, json, unauthorized, unavailable } from "@/lib/session";
 import { usingDatabase } from "@/lib/mode";
 import { changeRoleById, setActive } from "@/lib/staff";
 
@@ -6,7 +6,7 @@ import { changeRoleById, setActive } from "@/lib/staff";
 // you cannot deactivate yourself; deactivating revokes every session. Each change is audited.
 export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/staff/[id]">) {
   const down = unavailable(); if (down) return down;
-  const actor = await getActor(req);
+  const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   if (actor.role !== "admin") return forbidden();
   if (!usingDatabase()) return json({ ok: false, error: "staff_requires_database" }, 501);

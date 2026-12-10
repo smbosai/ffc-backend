@@ -19,11 +19,11 @@ test("move table: every pair is either allowed or refused with a reason", () => 
   assert.match(moveError({ status: "contacted" }, "signed")!, /sent to an attorney/);
 });
 
-test("only the rules qualifier may go New -> Qualified, and nothing else", () => {
+test("the system may only move to Qualified, from New or from Sent (referral taken back)", () => {
   assert.equal(moveError({ status: "new" }, "qualified", "system"), null);
   assert.notEqual(moveError({ status: "new" }, "qualified"), null);
   for (const from of STATUSES) for (const to of STATUSES)
-    if (from !== to && !(from === "new" && to === "qualified")) assert.notEqual(moveError({ status: from }, to, "system"), null, `${from} -> ${to}`);
+    if (from !== to && !((from === "new" || from === "sent_to_attorney") && to === "qualified")) assert.notEqual(moveError({ status: from }, to, "system"), null, `${from} -> ${to}`);
 });
 
 test("a move decided on a stale status is refused by the store, with no audit row", async () => {

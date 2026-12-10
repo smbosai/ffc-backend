@@ -1,12 +1,12 @@
 import { store } from "@/lib/store";
-import { getActor, json, unauthorized, unavailable } from "@/lib/session";
+import { requireStaff, json, unauthorized, unavailable } from "@/lib/session";
 import { parseQualifier } from "@/lib/validate";
 import { PRACTICES } from "@/lib/practices";
 
 // Body: { decision: "accept" | "reject", fields?: <edited qualifier values> }. Staff only; the AI never applies its own suggestion.
 export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/suggestions/[sid]">) {
   const down = unavailable(); if (down) return down;
-  const actor = await getActor(req);
+  const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   const { id, sid } = await ctx.params;
   let b: Record<string, unknown>;

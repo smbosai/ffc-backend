@@ -1,4 +1,4 @@
-import { forbidden, getActor, json, unauthorized, unavailable } from "@/lib/session";
+import { forbidden, requireStaff, json, unauthorized, unavailable } from "@/lib/session";
 import { usingDatabase } from "@/lib/mode";
 import { createStaff, listStaff } from "@/lib/staff";
 
@@ -7,7 +7,7 @@ const noDb = () => json({ ok: false, error: "staff_requires_database" }, 501);
 
 export async function GET(req: Request) {
   const down = unavailable(); if (down) return down;
-  const actor = await getActor(req);
+  const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   if (actor.role !== "admin") return forbidden();
   if (!usingDatabase()) return noDb();
@@ -17,7 +17,7 @@ export async function GET(req: Request) {
 // POST { email, name, role? } -> { id, tempPassword }. The one-time password is returned ONCE and never logged or stored.
 export async function POST(req: Request) {
   const down = unavailable(); if (down) return down;
-  const actor = await getActor(req);
+  const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   if (actor.role !== "admin") return forbidden();
   if (!usingDatabase()) return noDb();

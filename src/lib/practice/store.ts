@@ -1,0 +1,188 @@
+// Attorney practice users. SAMPLE MODE ONLY: members, invites and sessions live in memory and nothing here runs with
+// a database or in production. Before real firms: DB tables, an email sender and REQUIRED 2FA (design review).
+// Tenant rule: practiceStore(actor) is the only way practice routes reach data, and the firm id comes from the session.
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { usingDatabase } from "../mode";
+import { PRACTICE_TOKEN_PREFIX, json } from "../session";
+import { acknowledged, release } from "../routing/router";
+import { SAMPLE_ATTORNEYS, store } from "../store";
+import type { Referral, ReferralOutcome } from "../types";
+import { ACK_WINDOW_MS, referralState } from "./referral-state";
+
+export const practicesOn = () => !usingDatabase() && process.env.NODE_ENV !== "production";
+export const SAMPLE_PASSWORD = "sample-password-1"; // fake accounts on fake data only
+export type MemberRole = "owner" | "staff";
+export interface PracticeActor { kind: "practice"; memberId: string; practiceId: string; memberRole: MemberRole }
+interface Member { id: string; practiceId: string; email: string; name: string; role: MemberRole; active: boolean; salt: string; hash: string }
+interface Invite { practiceId: string; email: string; name: string; role: MemberRole; invitedBy: string; expires: number }
+interface FirmNote { practiceId: string; referralId: string; memberId: string; body: string; at: string }
+
+const sha = (v: string) => createHash("sha256").update(v).digest("hex");
+const hashPassword = (password: string, salt: string) => scryptSync(password, salt, 32).toString("hex");
+const newMember = (id: string, practiceId: string, email: string, name: string, role: MemberRole, password: string): Member => {
+  const salt = randomBytes(16).toString("hex");
+  return { id, practiceId, email, name, role, active: true, salt, hash: hashPassword(password, salt) };
+};
+
+const g = globalThis as unknown as { __ffcPractice?: { members: Map<string, Member>; invites: Map<string, Invite>; sessions: Map<string, { memberId: string; expires: number }>; notes: FirmNote[] } };
+function state() {
+  if (!g.__ffcPractice) {
+    g.__ffcPractice = { members: new Map(), invites: new Map(), sessions: new Map(), notes: [] };
+    // Two fake people per fake firm: owner1@example.com, intake1@example.com, ...
+    SAMPLE_ATTORNEYS.forEach((a, i) => {
+      for (const [who, role] of [["owner", "owner"], ["intake", "staff"]] as const) {
+        const m = newMember(`sample-member-${who}${i + 1}`, a.id, `${who}${i + 1}@example.com`, `Sample ${who === "owner" ? "Owner" : "Intake"} ${i + 1}`, role, SAMPLE_PASSWORD);
+        g.__ffcPractice!.members.set(m.id, m);
+      }
+    });
+  }
+  return g.__ffcPractice;
+}
+
+const audit = (a: { memberId: string }, action: Parameters<typeof store.record>[0]["action"], leadId: string | null, detail: Record<string, string> = {}) =>
+  store.record({ leadId, actor: `practice:${a.memberId}`, action, detail });
+const firmActive = async (id: string) => Boolean((await store.attorney(id))?.active);
+
+export async function signIn(email: string, password: string): Promise<{ token: string } | null> {
+  const m = [...state().members.values()].find((x) => x.email === email.trim().toLowerCase());
+  const given = Buffer.from(hashPassword(password, m?.salt ?? "none"), "hex"); // same work whether or not the email exists
+  if (!m || !m.active || !timingSafeEqual(given, Buffer.from(m.hash, "hex")) || !(await firmActive(m.practiceId))) return null;
+  const token = PRACTICE_TOKEN_PREFIX + randomBytes(32).toString("base64url");
+  state().sessions.set(sha(token), { memberId: m.id, expires: Date.now() + 12 * 3600_000 });
+  await audit({ memberId: m.id }, "practice.login", null);
+  return { token };
+}
+
+/** The practice user behind a request, or null: unknown or expired session, inactive member, or inactive firm. */
+export async function requirePractice(req: Request): Promise<PracticeActor | null> {
+  if (!practicesOn()) return null;
+  const token = /^bearer (.+)$/i.exec(req.headers.get("authorization") ?? "")?.[1]?.trim() ?? "";
+  if (!token.startsWith(PRACTICE_TOKEN_PREFIX)) return null;
+  const s = state().sessions.get(sha(token));
+  const m = s && s.expires > Date.now() ? state().members.get(s.memberId) : undefined;
+  if (!m || !m.active || !(await firmActive(m.practiceId))) return null;
+  return { kind: "practice", memberId: m.id, practiceId: m.practiceId, memberRole: m.role };
+}
+export const noPractice = () => json({ ok: false, error: "unauthorized" }, 401);
+
+// ---- Leads, as one firm sees them
+
+const SUMMARY = ["accidentType", "state", "city", "accidentDate", "injured", "treatment", "language"] as const; // nothing identifying
+
+export function practiceStore(actor: PracticeActor) {
+  const mine = async (): Promise<Referral[]> => {
+    const out: Referral[] = [];
+    for (const l of await store.list({}))
+      out.push(...(await store.referrals(l.id)).filter((r) => r.attorneyId === actor.practiceId && !referralState(r.id).revokedAt));
+    return out.sort((a, b) => b.sentAt.localeCompare(a.sentAt));
+  };
+  const find = async (referralId: string) => (await mine()).find((r) => r.id === referralId) ?? null;
+  const ackBy = (r: Referral) => (r.sentBy === "system:router" ? new Date(Date.parse(r.sentAt) + ACK_WINDOW_MS).toISOString() : null);
+  const view = (r: Referral) => ({
+    id: r.id, assignedAt: r.sentAt, acknowledgeBy: ackBy(r), acknowledgedAt: referralState(r.id).acknowledgedAt, outcome: r.outcome,
+    summary: Object.fromEntries(SUMMARY.map((k) => [k, r.snapshot[k] ?? ""])),
+  });
+
+  return {
+    /** Summaries only, even for acknowledged leads: contact details are read one at a time, so each read is audited. */
+    async list() {
+      const rows = (await mine()).map(view);
+      await audit(actor, "practice.listed", null, { count: String(rows.length) });
+      return rows;
+    },
+    async get(referralId: string) {
+      const r = await find(referralId);
+      if (!r) return null;
+      const v = view(r);
+      if (!v.acknowledgedAt) return { ...v, contact: null, notes: [] };
+      await audit(actor, "practice.viewed", r.leadId, { referralId });
+      const notes = state().notes.filter((n) => n.practiceId === actor.practiceId && n.referralId === referralId).map((n) => ({ body: n.body, at: n.at, by: state().members.get(n.memberId)?.name ?? "" }));
+      return { ...v, contact: r.snapshot, notes };
+    },
+    async acknowledge(referralId: string): Promise<"ok" | "not_found" | "window_closed"> {
+      const r = await find(referralId);
+      if (!r) return "not_found";
+      const st = referralState(r.id);
+      if (st.acknowledgedAt) return "ok";
+      const by = ackBy(r);
+      if (by && Date.now() > Date.parse(by)) return "window_closed";
+      st.acknowledgedAt = new Date(Date.now()).toISOString();
+      await store.setReferralOutcome(r.id, "accepted", `practice:${actor.memberId}`);
+      acknowledged(r.leadId, st.acknowledgedAt);
+      await audit(actor, "practice.acknowledged", r.leadId, { referralId });
+      return "ok";
+    },
+    async decline(referralId: string): Promise<"ok" | "not_found"> {
+      const r = await find(referralId);
+      if (!r) return "not_found";
+      await audit(actor, "practice.declined", r.leadId, { referralId });
+      await release(r.id, r.leadId, "declined");
+      return "ok";
+    },
+    async outcome(referralId: string, outcome: ReferralOutcome): Promise<"ok" | "not_found" | "acknowledge_first"> {
+      const r = await find(referralId);
+      if (!r) return "not_found";
+      if (!referralState(r.id).acknowledgedAt) return "acknowledge_first";
+      await store.setReferralOutcome(r.id, outcome, `practice:${actor.memberId}`);
+      await audit(actor, "practice.outcome", r.leadId, { referralId, outcome });
+      return "ok";
+    },
+    async note(referralId: string, body: string): Promise<"ok" | "not_found" | "acknowledge_first"> {
+      const r = await find(referralId);
+      if (!r) return "not_found";
+      if (!referralState(r.id).acknowledgedAt) return "acknowledge_first";
+      state().notes.push({ practiceId: actor.practiceId, referralId, memberId: actor.memberId, body, at: new Date().toISOString() });
+      await audit(actor, "practice.note", r.leadId, { referralId });
+      return "ok";
+    },
+  };
+}
+
+// ---- Members and invites
+
+export const members = (practiceId: string) =>
+  [...state().members.values()].filter((m) => m.practiceId === practiceId).map(({ id, email, name, role, active }) => ({ id, email, name, role, active }));
+
+// FFC staff and firm users are never the same account. With a database this must check the user table.
+const isStaffEmail = (email: string) => email.endsWith("@faultfreeclaims.com");
+
+function issue(invite: Omit<Invite, "expires">): string {
+  const token = randomBytes(32).toString("base64url");
+  state().invites.set(sha(token), { ...invite, expires: Date.now() + 48 * 3600_000 });
+  return token; // only the hash is kept
+}
+
+export async function invite(actor: PracticeActor, email: string, name: string, role: MemberRole): Promise<string | "email_taken"> {
+  if (isStaffEmail(email) || [...state().members.values()].some((m) => m.email === email)) return "email_taken";
+  await audit(actor, "practice.invited", null, { role });
+  return issue({ practiceId: actor.practiceId, email, name, role, invitedBy: actor.memberId });
+}
+
+/** The first owner of a firm is invited by FFC staff. */
+export async function createFirstOwner(practiceId: string, email: string, name: string, staffId: string): Promise<string> {
+  state();
+  await store.record({ leadId: null, actor: staffId, action: "practice.invited", detail: { attorneyId: practiceId, role: "owner" } });
+  return issue({ practiceId, email: email.toLowerCase(), name, role: "owner", invitedBy: "" });
+}
+
+export async function acceptInvite(token: string, password: string): Promise<"ok" | "gone"> {
+  const key = sha(token), i = state().invites.get(key);
+  state().invites.delete(key); // single use, claimed before any await
+  if (!i || i.expires < Date.now()) return "gone";
+  if (i.invitedBy && !state().members.get(i.invitedBy)?.active) return "gone";
+  if (!(await firmActive(i.practiceId)) || [...state().members.values()].some((m) => m.email === i.email)) return "gone";
+  const m = newMember(crypto.randomUUID(), i.practiceId, i.email, i.name, i.role, password);
+  state().members.set(m.id, m);
+  await audit({ memberId: m.id }, "practice.joined", null, { role: m.role });
+  return "ok";
+}
+
+export async function setMemberActive(actor: PracticeActor, memberId: string, active: boolean): Promise<"ok" | "not_found" | "last_owner"> {
+  const m = state().members.get(memberId);
+  if (!m || m.practiceId !== actor.practiceId) return "not_found";
+  if (!active && m.role === "owner" && ![...state().members.values()].some((x) => x.id !== m.id && x.practiceId === m.practiceId && x.role === "owner" && x.active)) return "last_owner";
+  m.active = active;
+  if (!active) for (const [k, s] of state().sessions) if (s.memberId === m.id) state().sessions.delete(k);
+  await audit(actor, active ? "practice.member_reactivated" : "practice.member_deactivated", null, { memberId });
+  return "ok";
+}

@@ -14,12 +14,12 @@ export const MOVES: Record<LeadStatus, readonly LeadStatus[]> = {
 
 /**
  * Why `lead` cannot move to `to` with a plain status change, or null.
- * `system` is the rules qualifier running on the server: it alone may take a New lead straight to Qualified (it must
- * audit the rule results). The API never passes it; staff move one step at a time.
+ * `system` is the server's rules qualifier and router, and the API never passes it. It may only: take a New lead
+ * straight to Qualified (auditing the rule results), and hand a Sent lead back to Qualified when no firm holds it.
  */
 export function moveError(lead: Pick<Lead, "status">, to: LeadStatus, by: "staff" | "system" = "staff"): string | null {
   if (lead.status === to) return null;
-  if (by === "system") return lead.status === "new" && to === "qualified" ? null : "The rules qualifier can only move a New lead to Qualified.";
+  if (by === "system") return to === "qualified" && (lead.status === "new" || lead.status === "sent_to_attorney") ? null : "The system can only move a lead to Qualified.";
   if (lead.status === "signed" && to === "sent_to_attorney") return null;
   if (to === "sent_to_attorney") return "Use Refer: a lead is only marked sent when a referral is recorded.";
   if (MOVES[lead.status].includes(to)) return null;

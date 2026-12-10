@@ -1,12 +1,12 @@
 import { store } from "@/lib/store";
-import { forbidden, getActor, json, unauthorized, unavailable } from "@/lib/session";
+import { forbidden, requireStaff, json, unauthorized, unavailable } from "@/lib/session";
 import { ACTOR, gate, start, step, type ConvState } from "@/lib/qualifier/orchestrator";
 import { mockModel } from "@/lib/qualifier/mock-model";
 
 // Staff-only. AI suggestions (transcripts are redacted but SENSITIVE).
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/suggestions">) {
   const down = unavailable(); if (down) return down;
-  if (!(await getActor(req))) return unauthorized(req);
+  if (!(await requireStaff(req))) return unauthorized(req);
   const { id } = await ctx.params;
   if (!(await store.get(id))) return json({ ok: false, error: "not_found" }, 404);
   return json({ ok: true, suggestions: await store.suggestions(id) });
@@ -16,7 +16,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/su
 // Off unless FFC_AI_MOCK=1, never in production, admin only. There is no real model and nothing is sent anywhere.
 export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/suggestions">) {
   const down = unavailable(); if (down) return down;
-  const actor = await getActor(req);
+  const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   if (process.env.FFC_AI_MOCK !== "1" || process.env.NODE_ENV === "production") return json({ ok: false, error: "not_found" }, 404);
   if (actor.role !== "admin") return forbidden();

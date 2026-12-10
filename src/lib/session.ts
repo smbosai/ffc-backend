@@ -4,7 +4,9 @@ import { store } from "./store";
 import { backendProblem, devNoAuth, devStubAllowed, realAuthConfigured, usingDatabase } from "./mode";
 
 export type Role = "admin" | "agent";
-export interface Actor { id: string; role: Role }
+export interface Actor { kind: "staff"; id: string; role: Role } // practice users are a different type, see ./practice
+
+export const PRACTICE_TOKEN_PREFIX = "prc_";
 
 // Dev-only stub (sample data only). Never active in production: fails closed there.
 export const DEV_TOKEN = "dev-token"; // acts as admin
@@ -21,11 +23,13 @@ export const staffRole = (r: unknown): Role | null => (r === "admin" || r === "a
 // Why a request was refused although it carried a valid token (read by unauthorized()).
 const blocked = new WeakMap<Request, "password_change_required">();
 
-/** Staff auth. Accepts `Authorization: Bearer <token>` (same for browser and native shell). */
-export async function getActor(req: Request, opts: { allowPasswordChange?: boolean } = {}): Promise<Actor | null> {
+/** FFC staff only (practice sessions never pass). Accepts `Authorization: Bearer <token>` (same for browser and native shell). */
+export async function requireStaff(req: Request, opts: { allowPasswordChange?: boolean } = {}): Promise<Actor | null> {
+  const practiceSession = (req.headers.get("authorization") ?? "").includes(PRACTICE_TOKEN_PREFIX);
+  if (practiceSession) return null; // an outside firm's session is never staff, not even with login off
   if (devNoAuth()) { // local development on sample data only, see ./mode
     await store.record({ leadId: null, actor: "dev-no-auth", action: "auth.dev_bypass", detail: { method: req.method, path: new URL(req.url).pathname } });
-    return { id: "dev-no-auth", role: "admin" };
+    return { kind: "staff", id: "dev-no-auth", role: "admin" };
   }
   const header = req.headers.get("authorization") ?? "";
   if (!header.toLowerCase().startsWith("bearer ")) return null;
@@ -40,13 +44,13 @@ export async function getActor(req: Request, opts: { allowPasswordChange?: boole
       const role = staffRole(u?.role);
       // One-time password not yet replaced: nothing works except /me, change-password and sign-out.
       if (u && u.active !== false && u.mustChangePassword && !opts.allowPasswordChange) { blocked.set(req, "password_change_required"); return null; }
-      return u && role && u.active !== false ? { id: u.id, role } : null;
+      return u && role && u.active !== false ? { kind: "staff", id: u.id, role } : null;
     } catch {
       return null;
     }
   }
-  if (devStubAllowed() && same(token, DEV_TOKEN)) return { id: "dev", role: "admin" };
-  if (devStubAllowed() && same(token, DEV_AGENT_TOKEN)) return { id: "dev-agent", role: "agent" };
+  if (devStubAllowed() && same(token, DEV_TOKEN)) return { kind: "staff", id: "dev", role: "admin" };
+  if (devStubAllowed() && same(token, DEV_AGENT_TOKEN)) return { kind: "staff", id: "dev-agent", role: "agent" };
   return null;
 }
 

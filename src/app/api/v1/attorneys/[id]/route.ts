@@ -1,17 +1,17 @@
 import { store } from "@/lib/store";
-import { forbidden, getActor, json, unauthorized, unavailable } from "@/lib/session";
+import { forbidden, requireStaff, json, unauthorized, unavailable } from "@/lib/session";
 import { parseAttorney } from "@/lib/validate";
 
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/attorneys/[id]">) {
   const down = unavailable(); if (down) return down;
-  if (!(await getActor(req))) return unauthorized(req);
+  if (!(await requireStaff(req))) return unauthorized(req);
   const a = await store.attorney((await ctx.params).id);
   return a ? json({ ok: true, attorney: a }) : json({ ok: false, error: "not_found" }, 404);
 }
 
 export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/attorneys/[id]">) {
   const down = unavailable(); if (down) return down;
-  const actor = await getActor(req);
+  const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   if (actor.role !== "admin") return forbidden();
   let body: unknown;

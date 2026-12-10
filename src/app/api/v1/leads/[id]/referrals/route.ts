@@ -1,10 +1,10 @@
 import { store } from "@/lib/store";
-import { getActor, json, unauthorized, unavailable } from "@/lib/session";
+import { requireStaff, json, unauthorized, unavailable } from "@/lib/session";
 import { parseReferral } from "@/lib/validate";
 
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/referrals">) {
   const down = unavailable(); if (down) return down;
-  if (!(await getActor(req))) return unauthorized(req);
+  if (!(await requireStaff(req))) return unauthorized(req);
   const { id } = await ctx.params;
   if (!(await store.get(id))) return json({ ok: false, error: "not_found" }, 404);
   return json({ ok: true, referrals: await store.referrals(id) });
@@ -14,7 +14,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/re
 // when and by whom, and moves the lead to "sent_to_attorney". Sending itself (email etc.) is a later step.
 export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/referrals">) {
   const down = unavailable(); if (down) return down;
-  const actor = await getActor(req);
+  const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   let body: unknown;
   try { body = await req.json(); } catch { return json({ ok: false, error: "invalid_json" }, 400); }

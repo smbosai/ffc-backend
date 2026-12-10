@@ -5,20 +5,23 @@ import { moveError } from "../moves";
 import { matchAttorneys } from "../referrals";
 import { store } from "../store";
 import type { Attorney, Lead } from "../types";
+import { ACK_WINDOW_MS, referralState } from "../practice/referral-state";
 import { qualify, RULES_VERSION, type Outcome } from "./qualify";
 
 export const MAX_ASSIGNMENTS_PER_HOUR = 60; // a flood goes to the staff queue, not to firms
+export const MAX_REASSIGNMENTS = 2;
 export interface Profile { accepting: boolean; capacity: number; licenseVerified: boolean }
 export interface Routing {
   leadId: string; submittedAt: string; qualifiedAt: string | null; assignedAt: string | null; acknowledgedAt: string | null;
   outcome: Outcome | "error"; reasons: string[]; attorneyId: string; firm: string; queue: string; // queue "" = not waiting for staff
+  reassigned: number;
 }
 
 const DEFAULT_PROFILE: Profile = { accepting: true, capacity: 20, licenseVerified: false }; // an unverified firm never gets auto-assigned
 const SAMPLE_PROFILES: Record<string, Profile> = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`sample-attorney-${n}`, { accepting: true, capacity: n === 3 ? 1 : 20, licenseVerified: true }]));
 
-const g = globalThis as unknown as { __ffcRouting?: { records: Map<string, Routing>; profiles: Map<string, Profile>; last: Map<string, number>; times: number[]; seq: number } };
-const state = () => (g.__ffcRouting ??= { records: new Map(), profiles: new Map(Object.entries(SAMPLE_PROFILES)), last: new Map(), times: [], seq: 0 });
+const g = globalThis as unknown as { __ffcRouting?: { records: Map<string, Routing>; profiles: Map<string, Profile>; last: Map<string, number>; times: number[]; seq: number; pending: Set<string> } };
+const state = () => (g.__ffcRouting ??= { records: new Map(), profiles: new Map(Object.entries(SAMPLE_PROFILES)), last: new Map(), times: [], seq: 0, pending: new Set() });
 
 /** Auto-assign switch: on only for a local sample-data dev server. Production stays OFF until Carlos and counsel approve. */
 export const autoAssignOn = () => !usingDatabase() && process.env.NODE_ENV === "development";
@@ -28,7 +31,7 @@ export const routingRecords = () => [...state().records.values()];
 
 async function openReferrals(attorneyId: string, leads: Lead[]): Promise<number> {
   let n = 0;
-  for (const l of leads) if (l.status === "sent_to_attorney" && (await store.referrals(l.id)).some((r) => r.attorneyId === attorneyId && r.outcome === "pending")) n++;
+  for (const l of leads) if (l.status === "sent_to_attorney" && (await store.referrals(l.id)).some((r) => r.attorneyId === attorneyId && (r.outcome === "pending" || r.outcome === "accepted") && !referralState(r.id).revokedAt)) n++;
   return n;
 }
 
@@ -54,7 +57,7 @@ export async function processLead(leadId: string): Promise<Routing | null> {
   const s = state();
   const lead = await store.get(leadId);
   if (!lead || s.records.has(leadId)) return s.records.get(leadId) ?? null;
-  const r: Routing = { leadId, submittedAt: lead.createdAt, qualifiedAt: null, assignedAt: null, acknowledgedAt: null, outcome: "error", reasons: [], attorneyId: "", firm: "", queue: "" };
+  const r: Routing = { leadId, submittedAt: lead.createdAt, qualifiedAt: null, assignedAt: null, acknowledgedAt: null, outcome: "error", reasons: [], attorneyId: "", firm: "", queue: "", reassigned: 0 };
   s.records.set(leadId, r); // claimed before any await below, so a second run does nothing
   try {
     const q = qualify(lead);
@@ -64,21 +67,80 @@ export async function processLead(leadId: string): Promise<Routing | null> {
     if (moveError(lead, "qualified", "system") || (await store.setStatus(leadId, "qualified", "system:rules", "new")) === "conflict") return await toQueue(r, "staff_got_there_first");
     r.qualifiedAt = new Date().toISOString();
 
-    s.times = s.times.filter((t) => Date.now() - t < 3600_000);
-    if (s.times.length >= MAX_ASSIGNMENTS_PER_HOUR) return await toQueue(r, "assignment_limit");
-    for (const a of await candidates((await store.get(leadId))!)) {
-      s.last.set(a.id, ++s.seq); // take the turn before awaiting
-      const ref = await store.refer(leadId, a.id, "system:router", { fields: null, method: "portal", note: `auto-assigned (${RULES_VERSION})` });
-      if (typeof ref === "string") continue; // the same guards as a manual referral; try the next firm
-      r.assignedAt = ref.sentAt; r.attorneyId = a.id; r.firm = a.firm; s.times.push(Date.now());
-      await store.record({ leadId, actor: "system:router", action: "lead.assigned", detail: { attorneyId: a.id, version: RULES_VERSION } });
-      return r;
-    }
-    return await toQueue(r, "no_eligible_firm");
+    return await assign(r);
   } catch {
     r.outcome = "error";
     return await toQueue(r, "error").catch(() => r);
   }
+}
+
+/** Give a qualified lead to the next eligible firm that has not had it yet, through the same guards as a manual referral. */
+async function assign(r: Routing): Promise<Routing> {
+  const s = state();
+  s.times = s.times.filter((t) => Date.now() - t < 3600_000);
+  if (s.times.length >= MAX_ASSIGNMENTS_PER_HOUR) return toQueue(r, "assignment_limit");
+  const tried = new Set((await store.referrals(r.leadId)).map((x) => x.attorneyId));
+  for (const a of (await candidates((await store.get(r.leadId))!)).filter((x) => !tried.has(x.id))) {
+    s.last.set(a.id, ++s.seq); // take the turn before awaiting
+    const ref = await store.refer(r.leadId, a.id, "system:router", { fields: null, method: "portal", note: `auto-assigned (${RULES_VERSION})` });
+    if (typeof ref === "string") continue;
+    r.assignedAt ??= ref.sentAt; r.attorneyId = a.id; r.firm = a.firm; r.queue = ""; s.times.push(Date.now());
+    await store.record({ leadId: r.leadId, actor: "system:router", action: "lead.assigned", detail: { attorneyId: a.id, version: RULES_VERSION } });
+    return r;
+  }
+  return toQueue(r, "no_eligible_firm");
+}
+
+/**
+ * Take a referral away from a firm (no answer in time, or declined). The firm loses access at once. An automatic
+ * assignment moves on to the next firm; otherwise, or after MAX_REASSIGNMENTS, the lead goes back to staff.
+ */
+export async function release(referralId: string, leadId: string, why: "no_response" | "declined"): Promise<boolean> {
+  const st = referralState(referralId);
+  if (st.revokedAt) return false;
+  st.revokedAt = new Date(Date.now()).toISOString(); // claimed before any await
+  await store.setReferralOutcome(referralId, why, "system:router");
+  await store.record({ leadId, actor: "system:router", action: "practice.revoked", detail: { referralId, why } });
+  const others = (await store.referrals(leadId)).some((x) => x.id !== referralId && !referralState(x.id).revokedAt);
+  if (others) return true; // staff also sent it elsewhere
+  const r = state().records.get(leadId);
+  if (r) {
+    r.attorneyId = ""; r.firm = ""; r.acknowledgedAt = null;
+    if (r.reassigned < MAX_REASSIGNMENTS) {
+      r.reassigned++;
+      await assign(r);
+      if (!r.queue) return true;
+    } else await toQueue(r, "reassignments_exhausted");
+  }
+  const lead = await store.get(leadId);
+  if (lead && !moveError(lead, "qualified", "system")) await store.setStatus(leadId, "qualified", "system:router", "sent_to_attorney");
+  return true;
+}
+
+export function acknowledged(leadId: string, at: string) {
+  const r = state().records.get(leadId);
+  if (r) r.acknowledgedAt = at;
+}
+
+/** Intake notes the lead here first, so the sweeper can retry it if processing never ran. */
+export const expect = (leadId: string) => { state().pending.add(leadId); };
+
+/** The once-a-minute job: retry unprocessed leads, take back unanswered automatic assignments. Safe to run twice. */
+export async function sweep(now: number = Date.now()): Promise<number> {
+  for (const id of [...state().pending]) { await processLead(id); state().pending.delete(id); }
+  let released = 0;
+  for (const l of await store.list({ status: "sent_to_attorney" }))
+    for (const ref of await store.referrals(l.id)) {
+      const st = referralState(ref.id);
+      if (ref.sentBy === "system:router" && !st.acknowledgedAt && !st.revokedAt && now - Date.parse(ref.sentAt) > ACK_WINDOW_MS && (await release(ref.id, l.id, "no_response"))) released++;
+    }
+  return released;
+}
+
+const timer = globalThis as unknown as { __ffcSweeper?: ReturnType<typeof setInterval> };
+/** Sample mode has no cron, so the dev server runs the sweeper itself. */
+export function startSweeper() {
+  if (autoAssignOn()) timer.__ffcSweeper ??= setInterval(() => void sweep().catch(() => {}), 60_000);
 }
 
 /** Median and 90th percentile of submit -> assigned, in seconds. */

@@ -1,11 +1,11 @@
 import { store } from "@/lib/store";
-import { getActor, json, unauthorized, unavailable } from "@/lib/session";
+import { requireStaff, json, unauthorized, unavailable } from "@/lib/session";
 import { parseOutcome } from "@/lib/validate";
 
 // PATCH { outcome, note? } : pending | accepted | declined | signed | no_response
 export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/referrals/[id]">) {
   const down = unavailable(); if (down) return down;
-  const actor = await getActor(req);
+  const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   let b: { outcome?: unknown; note?: unknown };
   try { b = await req.json(); } catch { return json({ ok: false, error: "invalid_json" }, 400); }

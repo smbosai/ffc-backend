@@ -1,4 +1,4 @@
-import { forbidden, getActor, json, unauthorized, unavailable } from "@/lib/session";
+import { forbidden, requireStaff, json, unauthorized, unavailable } from "@/lib/session";
 import { usingDatabase } from "@/lib/mode";
 import { resetPassword } from "@/lib/staff";
 
@@ -6,7 +6,7 @@ import { resetPassword } from "@/lib/staff";
 // and forces a change at next sign-in. You reset your own password with change-password instead.
 export async function POST(req: Request, ctx: RouteContext<"/api/v1/staff/[id]/reset-password">) {
   const down = unavailable(); if (down) return down;
-  const actor = await getActor(req);
+  const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   if (actor.role !== "admin") return forbidden();
   if (!usingDatabase()) return json({ ok: false, error: "staff_requires_database" }, 501);
