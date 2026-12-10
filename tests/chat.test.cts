@@ -208,6 +208,16 @@ test("a lead already with a firm is withdrawn when they say they have a lawyer, 
     assert.equal(r.done, true, text);
     assert.equal((await store.referrals(l.id))[0].outcome, "withdrawn", text);
     assert.ok((await store.audit(l.id)).some((e) => e.action === "practice.revoked" && e.detail?.reason === reason && e.detail?.billable === "no"), text);
-    assert.equal((await store.get(l.id))!.status, "qualified");
+    assert.equal((await store.get(l.id))!.status, "sent_to_attorney", "status is left for staff");
   }
+});
+
+test("a 'stop' from a tab left open past two hours is still recorded", async (t) => {
+  const l = await newLead();
+  await say(l.key, {});
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 3 * 3600_000 });
+  const r = await say(l.key, { text: "stop contacting me" });
+  assert.equal(r.messages[0].template, "chat_stopped");
+  assert.ok((await store.audit(l.id)).some((e) => e.action === "sms.opt_out"));
+  assert.equal(transcriptFor(l.id).length, 1);
 });

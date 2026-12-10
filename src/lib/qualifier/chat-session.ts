@@ -3,7 +3,6 @@
 // database migration happens before the design is reviewed. With a database or in production the chat is off.
 import { canComplete } from "../intake-complete";
 import { usingDatabase } from "../mode";
-import { moveError } from "../moves";
 import { autoAssignOn, reprocess, withdraw } from "../routing/router";
 import { store } from "../store";
 import type { Lang } from "../types";
@@ -18,7 +17,7 @@ export const chatOn = () => !usingDatabase() && process.env.NODE_ENV !== "produc
 
 const TTL_MS = 2 * 3600_000; // the same window step 2 stays open
 const KEEP = 500; // finished transcripts kept for staff
-interface Session { leadId: string; state: ChatState; busy: boolean; at: number }
+interface Session { key: string; leadId: string; state: ChatState; busy: boolean; at: number }
 const g = globalThis as unknown as { __ffcChat?: Map<string, Session>; __ffcChatOld?: Session[] };
 const old = (): Session[] => (g.__ffcChatOld ??= []);
 function sessions(): Map<string, Session> {
@@ -65,9 +64,8 @@ async function honour(leadId: string, how: "lawyer" | "stop") {
   if (how === "lawyer" && (await store.get(leadId))?.represented !== "yes") await store.updateQualifier(leadId, { represented: "yes" }, "ai");
   // Same event the text-message flow records; refer() refuses a lead (or phone number) that has it.
   if (how === "stop") await store.record({ leadId, actor: CHAT_ACTOR, action: "sms.opt_out", detail: { channel: "chat" } });
-  if (!(await withdraw(leadId, CHAT_ACTOR, { reason: how === "lawyer" ? "client_has_lawyer" : "do_not_contact", billable: "no" }))) return;
-  const lead = await store.get(leadId);
-  if (lead && !moveError(lead, "qualified", "system")) await store.setStatus(leadId, "qualified", CHAT_ACTOR, "sent_to_attorney");
+  // The status is left for staff: "qualified" would be the wrong label for either of these.
+  await withdraw(leadId, CHAT_ACTOR, { reason: how === "lawyer" ? "client_has_lawyer" : "do_not_contact", billable: "no" });
 }
 
 async function apply(leadId: string, key: string, step: ChatStep) {
@@ -86,7 +84,8 @@ async function apply(leadId: string, key: string, step: ChatStep) {
 }
 
 export async function chatTurn(key: string, lang: Lang, input: { text?: string; choice?: string }): Promise<ChatReply | "not_found" | "closed" | "busy"> {
-  let s = sessions().get(key);
+  // An evicted conversation is still known by its key, so a late "stop" from an old tab is recorded.
+  let s = sessions().get(key) ?? old().find((x) => x.key === key);
   if (s?.busy) return "busy";
   if (!s) {
     const lead = await store.completeIntake(key, parseAnswers({})); // adds nothing; finds the lead and checks it is still open
@@ -94,7 +93,7 @@ export async function chatTurn(key: string, lang: Lang, input: { text?: string; 
     if (!(await stillOpen(lead.id))) return "closed";
     if (sessions().has(key)) return "busy";
     const first = startChat(lead, lang);
-    s = { leadId: lead.id, state: first.state, busy: true, at: Date.now() };
+    s = { key, leadId: lead.id, state: first.state, busy: true, at: Date.now() };
     sessions().set(key, s);
     try { await apply(lead.id, key, first); } finally { s.busy = false; }
     return view(first.state, first.messages);
