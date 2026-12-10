@@ -80,6 +80,10 @@ export async function createStaff(input: { email: string; name: string; role: Ro
   }
 }
 
+export async function displayName(userId: string): Promise<string> {
+  const [u] = await db().select({ n: user.name }).from(user).where(eq(user.id, userId));
+  return u?.n ?? "";
+}
 export async function mustChangePassword(userId: string): Promise<boolean> {
   const [u] = await db().select({ m: user.mustChangePassword }).from(user).where(eq(user.id, userId));
   return Boolean(u?.m);

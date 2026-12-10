@@ -13,6 +13,9 @@ export function proxy(request: NextRequest) {
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
     // Dev only: Next's dev overlay uses inline styles; a nonce would make browsers ignore 'unsafe-inline'.
     dev ? "style-src 'self' 'unsafe-inline'" : `style-src 'self' 'nonce-${nonce}'`,
+    // style="" attributes (shadcn sidebar/sheet widths and positions). Attributes cannot run script; <style> elements
+    // still need the nonce above. Dev already allows inline styles, and adding this there would change nothing.
+    ...(dev ? [] : ["style-src-attr 'unsafe-inline'"]),
     "img-src 'self' blob: data:",
     "font-src 'self'",
     `connect-src 'self'${dev ? " ws: wss:" : ""}`,

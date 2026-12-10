@@ -40,7 +40,7 @@ export default function SignIn() {
         <label className="text-sm font-medium" htmlFor="pw">Password</label>
         <input id="pw" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className={input} />
         {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
-        <button disabled={busy || !password} className="min-h-12 rounded-lg bg-[#0f3d5e] px-4 font-semibold text-white disabled:opacity-50">{busy ? "Signing in…" : "Sign in"}</button>
+        <button disabled={busy || !password} className="min-h-12 rounded-lg bg-primary px-4 font-semibold text-white disabled:opacity-50">{busy ? "Signing in…" : "Sign in"}</button>
         <p className="text-xs text-slate-500">Sample-data mode (no database): leave the email empty and use the development password.</p>
       </form>
     </main>

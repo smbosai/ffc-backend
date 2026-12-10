@@ -48,7 +48,7 @@ export default function StaffPage() {
 
   return (
     <div className="flex flex-1 flex-col">
-      <header className="pt-safe sticky top-0 z-10 bg-[#0f3d5e] text-white">
+      <header className="pt-safe sticky top-0 z-10 border-b bg-background">
         <div className="flex min-h-14 items-center gap-2 px-2">
           <Link href="/" className="flex min-h-11 min-w-11 items-center justify-center text-xl" aria-label="Back">←</Link>
           <h1 className="text-lg font-bold">Staff</h1>

@@ -1,7 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import { connection } from "next/server";
+import { headers } from "next/headers";
+import StyleNonce from "@/components/StyleNonce";
 import "./globals.css";
 import TokenBoot from "@/components/TokenBoot";
+import AppShell from "@/components/AppShell";
 import { devNoAuth } from "@/lib/mode";
 
 export const metadata: Metadata = {
@@ -18,10 +21,12 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, view
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   await connection();
   const noAuth = devNoAuth();
+  const nonce = (await headers()).get("x-nonce") ?? "";
   return (
     <html lang="en" className="h-full antialiased">
-      <body className="min-h-full flex flex-col bg-slate-50 text-slate-900" data-dev-no-auth={noAuth ? "1" : undefined}>
-        <TokenBoot>{children}</TokenBoot>
+      <body className="min-h-full flex flex-col bg-background text-foreground" data-dev-no-auth={noAuth ? "1" : undefined}>
+        <StyleNonce nonce={nonce} />
+        <TokenBoot><AppShell>{children}</AppShell></TokenBoot>
         {noAuth && <div role="status" className="pointer-events-none fixed bottom-2 left-1/2 z-50 -translate-x-1/2 rounded-full bg-red-700 px-3 py-1 text-xs font-bold whitespace-nowrap text-white">DEV MODE: login off</div>}
       </body>
     </html>

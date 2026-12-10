@@ -49,7 +49,7 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
 
   return (
     <div className="flex flex-1 flex-col">
-      <header className="pt-safe sticky top-0 z-10 bg-[#0f3d5e] text-white">
+      <header className="pt-safe sticky top-0 z-10 border-b bg-background">
         <div className="flex min-h-14 items-center gap-2 px-2">
           <Link href="/" className="flex min-h-11 min-w-11 items-center justify-center text-xl" aria-label="Back">←</Link>
           <h1 className="truncate text-lg font-bold">{l.name}</h1>
@@ -70,8 +70,8 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
             ))}
           </div>
         </section>
-        <AiReviewCard key={l.updatedAt} lead={l} onChanged={load} />
-        <QualifierCard key={l.updatedAt} lead={l} onSaved={load} />
+        <AiReviewCard key={`ai-${l.updatedAt}`} lead={l} onChanged={load} />
+        <QualifierCard key={`q-${l.updatedAt}`} lead={l} onSaved={load} />
         <ReferralCard lead={l} onChanged={load} />
         <section className="rounded-xl bg-white p-3 shadow-sm"><h2 className="font-semibold">Contact</h2><dl>
           <Row k="Phone" v={l.phone} /><Row k="Email" v={l.email} /><Row k="Best time" v={l.bestTime} /><Row k="Language" v={l.language.toUpperCase()} /></dl></section>
@@ -87,7 +87,7 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
           <ul className="my-2 flex flex-col gap-2">{d.notes.map((n) => <li key={n.id} className="rounded-lg bg-slate-50 p-2 text-sm">{n.body}
             <div className="text-xs text-slate-500">{new Date(n.createdAt).toLocaleString()}</div></li>)}</ul>
           <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} aria-label="New note" className="w-full rounded-lg border border-slate-300 p-2 text-base" />
-          <button disabled={!note.trim()} onClick={() => patch({ note })} className="mt-2 min-h-11 rounded-lg bg-[#0f3d5e] px-4 font-semibold text-white disabled:opacity-50">Add note</button></section>
+          <button disabled={!note.trim()} onClick={() => patch({ note })} className="mt-2 min-h-11 rounded-lg bg-primary px-4 font-semibold text-white disabled:opacity-50">Add note</button></section>
         <section className="rounded-xl bg-white p-3 shadow-sm"><h2 className="font-semibold">Activity</h2>
           <ul className="mt-1 text-xs text-slate-600">{d.audit.filter((a) => a.action !== "lead.viewed").map((a) => <li key={a.id}>{new Date(a.at).toLocaleString()} · {a.action}{a.detail.to ? ` → ${a.detail.to}` : ""}</li>)}</ul></section>
       </main>
