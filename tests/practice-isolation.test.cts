@@ -207,6 +207,17 @@ test("staff moving a lead out of Sent takes it from the firm for good, with a re
   assert.equal((await one(req(w.a), ctx(ref.id))).status, 404); // moving forward again gives nothing back
 });
 
+test("a lead no longer marked sent or signed is invisible to the firm, even if the referral was never withdrawn", async () => {
+  const w = await world;
+  const lead = await newLead("FL", "FAKE Wall Person");
+  await processLead(lead.id);
+  const ref = (await store.referrals(lead.id))[0];
+  assert.equal((await one(req(w.a), ctx(ref.id))).status, 200);
+  await store.setStatus(lead.id, "contacted", "t"); // as if the withdraw step had failed
+  assert.equal((await one(req(w.a), ctx(ref.id))).status, 404);
+  assert.equal((await act(req(w.a, "POST", { action: "acknowledge" }), ctx(ref.id))).status, 404);
+});
+
 test("the sweeper endpoint needs CRON_SECRET and fails closed without it", async () => {
   delete process.env.CRON_SECRET;
   assert.equal((await cronRoute.POST(req("anything", "POST"))).status, 401);

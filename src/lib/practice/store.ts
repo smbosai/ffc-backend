@@ -72,7 +72,8 @@ const SUMMARY = ["accidentType", "state", "city", "accidentDate", "injured", "tr
 export function practiceStore(actor: PracticeActor) {
   const mine = async (): Promise<Referral[]> => {
     const out: Referral[] = [];
-    for (const l of await store.list({}))
+    // Second wall: whatever the referral says, a firm sees a lead only while it is marked sent or signed.
+    for (const l of (await store.list({})).filter((x) => x.status === "sent_to_attorney" || x.status === "signed"))
       out.push(...(await store.referrals(l.id)).filter((r) => r.attorneyId === actor.practiceId && !referralState(r.id).revokedAt));
     return out.sort((a, b) => b.sentAt.localeCompare(a.sentAt));
   };
