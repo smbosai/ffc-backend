@@ -118,7 +118,13 @@ export function parseAttorney(data: unknown, partial = false): Result<Partial<At
   if (d.active !== undefined) { if (typeof d.active !== "boolean") return { ok: false, error: "invalid_active" }; o.active = d.active; } else if (!partial) o.active = true;
   if (need("states")) { const l = strList(d.states, 60, 20)?.map((x) => x.toUpperCase()); if (!l?.length || !l.every((x) => (STATES as readonly string[]).includes(x))) return { ok: false, error: "invalid_states" }; o.states = l; }
   if (d.cities !== undefined || !partial) { const l = strList(d.cities ?? []); if (!l) return { ok: false, error: "invalid_cities" }; o.cities = l; }
-  if (d.accidentTypes !== undefined || !partial) { const l = strList(d.accidentTypes ?? []); if (!l || !l.every((x) => PRACTICE_SLUGS.includes(x))) return { ok: false, error: "invalid_accident_types" }; o.accidentTypes = l; }
+  // "All types" is only ever said outright (allAccidentTypes: true, stored as an empty list), never implied by an empty one.
+  if (d.accidentTypes !== undefined || d.allAccidentTypes !== undefined || !partial) {
+    const l = strList(d.accidentTypes ?? []);
+    if (!l || !l.every((x) => PRACTICE_SLUGS.includes(x)) || (d.allAccidentTypes !== undefined && typeof d.allAccidentTypes !== "boolean") || (d.allAccidentTypes === true && l.length)) return { ok: false, error: "invalid_accident_types" };
+    if (d.allAccidentTypes !== true && l.length === 0) return { ok: false, error: "types_required" };
+    o.accidentTypes = l;
+  }
   if (need("languages")) { const l = strList(d.languages, 5, 20); if (!l?.length || !l.every((x) => (LANGS as readonly string[]).includes(x))) return { ok: false, error: "invalid_languages" }; o.languages = l as Lang[]; }
   if (partial && Object.keys(o).length === 0) return { ok: false, error: "nothing_to_update" };
   return { ok: true, value: o };
