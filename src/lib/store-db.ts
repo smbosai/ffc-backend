@@ -93,7 +93,7 @@ export class DbStore implements LeadStore {
       const [won] = await db().select().from(leads).where(eq(leads.intakeKey, key as string));
       return { ...toLead(won), duplicate: true };
     }
-    await this.record({ leadId: r.id, actor: "intake", action: "lead.created", detail: { channel } });
+    await this.record({ leadId: r.id, actor: meta.actor ?? "intake", action: "lead.created", detail: { channel } });
     return toLead(r);
   }
   async setStatus(id: string, status: LeadStatus, actor: string, expected?: LeadStatus) {
