@@ -4,6 +4,7 @@
 import type { CreditReason } from "../billing/reasons";
 import { canComplete } from "../intake-complete";
 import { usingDatabase } from "../mode";
+import { referralState } from "../practice/referral-state";
 import { autoAssignOn, reprocess, withdraw } from "../routing/router";
 import { store } from "../store";
 import type { Lang } from "../types";
@@ -56,25 +57,52 @@ const TASK: Partial<Record<ChatEnd, string>> = {
   out_of_area: "STAFF REVIEW: accident may be outside our states.",
 };
 
+/** Once a firm has acknowledged or signed, "my lawyer" may well BE that firm: staff decide, nothing changes by itself. */
+const HELD_TASK = {
+  lawyer: "URGENT: Client said they have a lawyer. A firm already has this lead, so nothing was withdrawn or billed differently. Staff: withdraw with a reason, or note that it is that firm's own client.",
+  stop: "URGENT: Client asked not to be contacted: tell the firm. DO NOT CONTACT (DNC): no FFC calls, texts or email. Nothing was withdrawn or billed differently; staff decide.",
+};
+async function heldByFirm(leadId: string) {
+  if ((await store.get(leadId))?.status === "signed") return true;
+  return (await store.referrals(leadId)).some((r) => {
+    const st = referralState(r.id);
+    if (st.revokedAt || ["declined", "expired", "withdrawn"].includes(r.outcome)) return false;
+    return !!st.acknowledgedAt || r.outcome === "accepted" || r.outcome === "signed";
+  });
+}
+
 /**
- * "I have a lawyer" and "stop contacting me" always win: over an earlier answer, a finished chat or a referral already
- * made. A firm that holds the lead loses access through the normal withdraw path, with a credit reason code (billing/reasons).
+ * "I have a lawyer" and "stop contacting me" always win over an earlier answer or a finished chat. A referral no firm
+ * has acknowledged yet is withdrawn (credit reason code, billing/reasons) and the lead closed. Returns the staff note.
  */
-async function honour(leadId: string, how: "lawyer" | "stop") {
+async function honour(leadId: string, how: "lawyer" | "stop"): Promise<string> {
+  const held = await heldByFirm(leadId);
   // The one answer the chat may change (no -> yes). Audited like any update.
   if (how === "lawyer" && (await store.get(leadId))?.represented !== "yes") await store.updateQualifier(leadId, { represented: "yes" }, "ai");
   // Same event the text-message flow records; refer() refuses a lead (or phone number) that has it.
   if (how === "stop") await store.record({ leadId, actor: CHAT_ACTOR, action: "sms.opt_out", detail: { channel: "chat" } });
-  // The status is left for staff: "qualified" would be the wrong label for either of these.
-  await withdraw(leadId, CHAT_ACTOR, { reason: (how === "lawyer" ? "client_has_lawyer" : "do_not_contact") satisfies CreditReason });
+  if (held) return HELD_TASK[how];
+  await takeBack(leadId, how);
+  return TASK[how]!;
+}
+
+async function takeBack(leadId: string, how: "lawyer" | "stop") {
+  const reason: CreditReason = how === "lawyer" ? "client_has_lawyer" : "do_not_contact";
+  if (!(await withdraw(leadId, CHAT_ACTOR, { reason }))) return;
+  // Taken back from a firm: close it. Staff can move it again.
+  const lead = await store.get(leadId);
+  if (!lead || lead.status === "closed_lost") return;
+  const from = lead.status;
+  const out = await store.setStatus(leadId, "closed_lost", "system", from);
+  if (!out || out === "conflict") return; // someone just moved it: theirs stands
+  await store.record({ leadId, actor: "system", action: "lead.move_reason", detail: { from, to: "closed_lost", reason } });
 }
 
 async function apply(leadId: string, key: string, step: ChatStep) {
   if (Object.keys(step.answers).length) await store.completeIntake(key, parseAnswers(step.answers));
   const how = step.state.end;
   if (!how) return;
-  if (how === "lawyer" || how === "stop") await honour(leadId, how);
-  const task = TASK[how];
+  const task = how === "lawyer" || how === "stop" ? await honour(leadId, how) : TASK[how];
   if (task) {
     // A pending review row is the hold: refer() (manual or automatic) refuses until a staff member has looked.
     await store.addSuggestion(leadId, { source: CHAT_ACTOR, fields: {}, unmapped: { chat: how }, transcript: step.state.transcript });
@@ -108,8 +136,7 @@ export async function chatTurn(key: string, lang: Lang, input: { text?: string; 
     if (s.state.end !== how) {
       s.busy = true;
       try {
-        await honour(s.leadId, how);
-        await store.addNote(s.leadId, CHAT_ACTOR, TASK[how]!);
+        await store.addNote(s.leadId, CHAT_ACTOR, await honour(s.leadId, how));
         s.state = { ...s.state, end: how, pending: null, queue: [] };
       } finally { s.busy = false; }
     }
