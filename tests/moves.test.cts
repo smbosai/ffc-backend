@@ -1,3 +1,4 @@
+import { acceptTerms } from "./terms-helper";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { moveError, needsReason, referBlock, releasesFirm } from "../src/lib/moves";
@@ -47,6 +48,7 @@ test("the API enforces the same rules, writes one audit row per move and none fo
   const move = async (status: string) => { const r = await PATCH(new Request("http://x/", { method: "PATCH", headers: H, body: JSON.stringify({ status }) }), ctx(l.id)); return [r.status, (await r.json()).error]; };
   const rows = async () => (await store.audit(l.id)).filter((e) => e.action === "lead.status_changed").length;
   const firm = await (await addAttorney(new Request("http://x/", { method: "POST", headers: H, body: JSON.stringify({ firm: "FAKE Move Firm", states: ["FL"], languages: ["en"] }) }))).json();
+  acceptTerms(firm.attorney);
   const send = async () => { const r = await refer(new Request("http://x/", { method: "POST", headers: H, body: JSON.stringify({ attorneyId: firm.attorney.id }) }), ctx(l.id)); return [r.status, (await r.json()).error]; };
 
   assert.deepEqual(await move("signed"), [409, "move_not_allowed"]);

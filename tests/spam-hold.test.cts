@@ -6,6 +6,10 @@ process.env.FFC_LEADS_INTAKE_SECRET = "test-intake-secret";
 import { store } from "../src/lib/store";
 import { referBlock } from "../src/lib/moves";
 import { applyFilters, NO_FILTERS } from "../src/lib/lead-filters";
+import { confirmByStaff } from "../src/lib/practice/staff-confirm";
+import { referralState } from "../src/lib/practice/referral-state";
+import { pauseFirm, resumeFirm } from "../src/lib/routing/router";
+import { acceptTerms } from "./terms-helper";
 import { processLead, reprocess, setProfile, sweep } from "../src/lib/routing/router";
 import { POST as intakeRoute } from "../src/app/api/v1/leads/route";
 import { PATCH as staffPatch } from "../src/app/api/v1/leads/[id]/route";
@@ -23,8 +27,8 @@ let n = 0;
 const submit = async (b: object, key = `flag-key-${++n}`) => (await (await intakeRoute(req(site(key), "POST", b))).json()).id as string;
 const firm = (async () => {
   const a = await store.createAttorney({ firm: "FAKE Flag Firm", contactName: "x", phone: "5550100134", email: "f@example.com", states: ["FL"], cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t");
-  setProfile(a.id, { accepting: true, capacity: 99, licenseVerified: true });
-  return a;
+  setProfile(a.id, { capacity: 99, licenseVerified: true });
+  return acceptTerms(a);
 })();
 const held = async (id: string) => { assert.equal((await store.referrals(id)).length, 0); assert.notEqual((await store.get(id))!.status, "sent_to_attorney"); };
 
@@ -93,4 +97,26 @@ test("the staff filter shows only flagged leads", async () => {
   const all = await store.list({});
   const shown = applyFilters(all, { ...NO_FILTERS, spam: "yes" }, "");
   assert.ok(shown.length && shown.length < all.length && shown.every((l) => l.spamSuspect));
+});
+
+test("a paused or resumed firm, and no terms, change nothing: the flag is checked first", async () => {
+  const a = await firm;
+  const id = await submit(flagged);
+  await processLead(id);
+  await pauseFirm(a.id, { by: "ffc", reason: "other", note: "", resumeOn: "" }, "t");
+  assert.equal(await store.refer(id, a.id, "dev", { fields: null, method: "email", note: "" }), "possible_spam");
+  await resumeFirm(a.id, "t");
+  await sweep(); await held(id);
+});
+
+test("if a referral ever existed on a flagged lead, staff cannot confirm it and nothing is charged", async () => {
+  const a = await firm;
+  const id = await submit(body);
+  await processLead(id); // routed while clean
+  const [ref] = await store.referrals(id);
+  assert.equal(ref.attorneyId.length > 0 && Boolean(a), true);
+  (await store.get(id))!.spamSuspect = "honeypot"; // forced: no route does this to a lead a firm holds
+  assert.equal(await confirmByStaff(id, ref.id, "dev", "phone", ""), "possible_spam");
+  assert.equal(referralState(ref.id).acknowledgedAt, null);
+  assert.ok(!(await store.audit(id)).some((e) => e.action === "billing.charged" || e.action === "referral.confirmed_by_staff"));
 });

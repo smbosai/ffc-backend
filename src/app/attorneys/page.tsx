@@ -5,9 +5,14 @@ import { useRouter } from "next/navigation";
 import { api, clearToken, getToken } from "@/lib/client";
 import { PRACTICES, STATES } from "@/lib/practices";
 import type { Attorney, Lang } from "@/lib/types";
+import { PAUSE_REASONS, type Pause } from "@/lib/receiving";
+import { StateBadges } from "@/components/CoverageCard";
+import { ReceivingBadge, ReceivingSwitch } from "@/components/ReceivingSwitch";
+import { Badge } from "@/components/ui/badge";
 import { btn, card, field } from "@/components/form-styles";
 
 const empty = { firm: "", contactName: "", phone: "", email: "", states: [] as string[], cities: "", accidentTypes: [] as string[], languages: ["en"] as Lang[], notes: "" };
+const pausedLine = (p: Pause) => `Paused by ${p.by === "ffc" ? "FFC" : "the firm"}: ${PAUSE_REASONS[p.reason]}${p.note ? `, ${p.note}` : ""}${p.resumeOn ? ` · resumes ${p.resumeOn}` : ""}`;
 const toggle = <T,>(l: T[], v: T) => (l.includes(v) ? l.filter((x) => x !== v) : [...l, v]);
 
 export default function Attorneys() {
@@ -17,11 +22,15 @@ export default function Attorneys() {
   const [open, setOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [err, setErr] = useState("");
+  const [paused, setPaused] = useState<Record<string, Pause>>({});
+  const [noTerms, setNoTerms] = useState<string[]>([]);
 
   const load = useCallback(async () => {
-    const { status, data } = await api<{ attorneys: Attorney[] }>("/api/v1/attorneys");
+    const { status, data } = await api<{ attorneys: Attorney[]; paused?: Record<string, Pause>; noTerms?: string[] }>("/api/v1/attorneys");
     if (status === 401) { clearToken(); router.replace("/sign-in"); return; }
     setList(data.attorneys ?? []);
+    setPaused(data.paused ?? {});
+    setNoTerms(data.noTerms ?? []);
     const me = await api<{ role?: string }>("/api/v1/me");
     setIsAdmin(me.data.role === "admin");
   }, [router]);
@@ -36,8 +45,8 @@ export default function Attorneys() {
     const { status, data } = await api<{ error?: string }>("/api/v1/attorneys", { method: "POST", body: JSON.stringify(body) });
     if (status === 201) { setF(empty); setOpen(false); await load(); } else setErr(`Could not save (${data.error ?? status}).`);
   }
-  async function setActive(a: Attorney, active: boolean) {
-    await api(`/api/v1/attorneys/${a.id}`, { method: "PATCH", body: JSON.stringify({ active }) });
+  async function setReceiving(a: Attorney, body: object) {
+    await api(`/api/v1/attorneys/${a.id}/receiving`, { method: "POST", body: JSON.stringify(body) });
     await load();
   }
   const text = (k: "firm" | "contactName" | "phone" | "email" | "cities", label: string, type = "text") => (
@@ -73,14 +82,16 @@ export default function Attorneys() {
               <button type="button" onClick={() => setOpen(false)} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">Cancel</button></div>
           </form>
         )}
-        {!isAdmin && list !== null && <p className="text-xs text-slate-500">Only admins can add or pause attorney clients.</p>}
+        {!isAdmin && list !== null && <p className="text-xs text-slate-500">Only admins can add or switch attorney clients.</p>}
         {list === null && <p className="text-sm text-slate-500">Loading…</p>}
         {list?.length === 0 && <p className="text-sm text-slate-500">No attorney clients yet.</p>}
         <ul className="flex flex-col gap-2">{list?.map((a) => (
           <li key={a.id} className={card}>
-            <div className="flex items-center justify-between gap-2"><b>{a.firm}</b>
-              {isAdmin ? <button onClick={() => setActive(a, !a.active)} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">{a.active ? "Active" : "Paused"}</button> : <span className="text-sm text-slate-500">{a.active ? "Active" : "Paused"}</span>}</div>
-            <div className="text-xs text-slate-500">{a.states.join(" ")} · {a.languages.join("/").toUpperCase()} · {a.accidentTypes.length ? a.accidentTypes.join(", ") : "all types"}{a.cities.length ? ` · ${a.cities.join(", ")}` : ""}</div>
+            <div className="flex items-center justify-between gap-2"><Link href={`/attorneys/${a.id}`} className="flex min-h-11 items-center font-bold underline-offset-4 hover:underline">{a.firm}</Link>
+              <span className="flex gap-1">{!a.active && <Badge variant="secondary">Account off</Badge>}{noTerms.includes(a.id) && <Badge className="bg-amber-100 text-amber-900">Terms not accepted</Badge>}<ReceivingBadge on={a.active && !paused[a.id] && !noTerms.includes(a.id)} /></span></div>
+            {isAdmin && a.active && <ReceivingSwitch on={!paused[a.id]} firm={a.firm} onChange={(body) => setReceiving(a, body)} />}
+            {paused[a.id] && <div className="text-xs text-slate-500">{pausedLine(paused[a.id])}</div>}
+            <div className="text-xs text-slate-500"><StateBadges states={a.states} /> {a.languages.join("/").toUpperCase()} · {a.accidentTypes.length ? a.accidentTypes.join(", ") : "all types"}{a.cities.length ? ` · ${a.cities.join(", ")}` : ""}</div>
             {(a.contactName || a.phone || a.email) && <div className="mt-1 text-sm">{[a.contactName, a.phone, a.email].filter(Boolean).join(" · ")}</div>}
           </li>))}</ul>
       </main>

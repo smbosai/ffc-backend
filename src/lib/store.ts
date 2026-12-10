@@ -1,5 +1,8 @@
 import { canComplete, emptyOnly } from "./intake-complete";
 import type { Answers } from "./validate";
+import { firmAudit } from "./firm-audit";
+import { isReceiving } from "./receiving";
+import { pinTerms, termsOk } from "./billing/terms";
 // Repository interface + in-memory implementation with FAKE sample data.
 // Nothing outside this file knows where leads live.
 import { auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralOutcome, type ReferralMethod, type ShareableField } from "./types";
@@ -30,7 +33,7 @@ export interface LeadStore {
   /** Active attorneys whose states/cities/types/languages cover this lead. */
   matches(lead: Lead): Promise<Attorney[]>;
   /** Snapshots the chosen fields, records the referral, moves the lead to sent_to_attorney. */
-  refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string }): Promise<Referral | "no_lead" | "no_attorney" | "no_consent" | "represented" | "inactive" | "not_a_match" | "needs_review" | "not_qualified" | "possible_spam">;
+  refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string }): Promise<Referral | "no_lead" | "no_attorney" | "no_consent" | "represented" | "inactive" | "paused" | "no_terms" | "not_a_match" | "needs_review" | "not_qualified" | "possible_spam">;
   referrals(leadId: string): Promise<Referral[]>;
   setReferralOutcome(id: string, outcome: ReferralOutcome, actor: string, note?: string): Promise<Referral | null>;
   /** Website step 2: fill answers that are still empty on the lead saved under this intake key. Never overwrites. */
@@ -175,8 +178,9 @@ class MemoryStore implements LeadStore {
   }
   async updateAttorney(id: string, patch: Partial<AttorneyInput>, actor: string) {
     const a = this._attorneys.get(id); if (!a) return null;
+    const detail = firmAudit(a, patch);
     Object.assign(a, patch);
-    await this.record({ leadId: null, actor, action: "attorney.updated", detail: { attorneyId: id, fields: Object.keys(patch).join(",") } });
+    await this.record({ leadId: null, actor, action: "attorney.updated", detail });
     return a;
   }
   async matches(l: Lead) { return matchAttorneys([...this._attorneys.values()], l); }
@@ -187,10 +191,13 @@ class MemoryStore implements LeadStore {
     if (this._suggestions.some((x) => x.leadId === leadId && x.status === "pending")) return "needs_review" as const; // AI answers not yet reviewed by staff
     const block = referBlock(l); if (block) return block; // has a lawyer, or not qualified yet
     if (!a.active) return "inactive" as const;
+    if (!isReceiving(a.id)) return "paused" as const;
+    if (!termsOk(a.id)) return "no_terms" as const;
     if (!matchAttorneys([a], l).length) return "not_a_match" as const; // must cover the lead's state, language, type, city
     const fields = o.fields ?? DEFAULT_SHARED;
     const r: Referral = { id: uid(), leadId, attorneyId, firm: a.firm, sentAt: now(), sentBy: actor, method: o.method, sharedFields: fields, snapshot: snapshotOf(l, fields), outcome: "pending", outcomeAt: null, note: o.note };
     this._referrals.push(r);
+    pinTerms(r.id, a.id);
     l.status = "sent_to_attorney"; l.updatedAt = r.sentAt;
     await this.record({ leadId, actor, action: "referral.created", detail: { attorneyId, method: o.method, fields: fields.join(",") } });
     return r;
