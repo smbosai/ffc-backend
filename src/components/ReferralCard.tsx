@@ -2,7 +2,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { DEFAULT_SHARED, REFERRAL_METHODS, REFERRAL_OUTCOMES, SHAREABLE_FIELDS, type Attorney, type Lead, type Referral, type ShareableField } from "@/lib/types";
-import { btn, btnLight, card, field } from "./ui";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 
 const LABEL: Record<ShareableField, string> = {
   name: "Name", phone: "Phone", email: "Email", bestTime: "Best time to call", language: "Language", accidentType: "Accident type", state: "State", city: "City",
@@ -44,7 +48,8 @@ export function ReferralCard({ lead, onChanged }: { lead: Lead; onChanged: () =>
   }
 
   return (
-    <section className={card}>
+    <section>
+      <Card size="sm"><CardContent>
       <h2 className="font-semibold">Attorney clients</h2>
       <p className="mt-1 text-xs text-slate-500">We connect and refer; we are not a law firm.</p>
       <h3 className="mt-2 text-sm font-medium">Matches for {lead.state || "?"} · {lead.language.toUpperCase()}</h3>
@@ -56,23 +61,23 @@ export function ReferralCard({ lead, onChanged }: { lead: Lead; onChanged: () =>
       ) : matches.length === 0 ? (
         <p role="note" className="mt-2 text-sm text-slate-600">No active attorney client covers this lead&apos;s state, language and accident type, so it cannot be sent yet.</p>
       ) : !open ? (
-        <button onClick={() => { setOpen(true); setAttorneyId(matches[0]?.id ?? ""); }} className={`${btn} mt-2`}>Send to attorney…</button>
+        <Button onClick={() => { setOpen(true); setAttorneyId(matches[0]?.id ?? ""); }} className="mt-2 min-h-11 self-start px-4">Send to attorney…</Button>
       ) : (
         <div className="mt-2 flex flex-col gap-3 rounded-lg border border-slate-200 p-2">
-          <label className="flex flex-col gap-1 text-sm"><span className="text-slate-500">Attorney</span>
-            <select value={attorneyId} onChange={(e) => setAttorneyId(e.target.value)} className={field}>
-              {matches.map((a) => <option key={a.id} value={a.id}>{a.firm}</option>)}
-            </select></label>
+          <Label className="flex flex-col items-stretch gap-1 font-normal"><span className="text-muted-foreground">Attorney</span>
+            <NativeSelect value={attorneyId} onChange={(e) => setAttorneyId(e.target.value)} className="w-full [&>select]:min-h-11 [&>select]:text-base">
+              {matches.map((a) => <NativeSelectOption key={a.id} value={a.id}>{a.firm}</NativeSelectOption>)}
+            </NativeSelect></Label>
           <fieldset><legend className="text-sm text-slate-500">What to share</legend>
             {SHAREABLE_FIELDS.map((f) => (
               <label key={f} className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" className="h-5 w-5" checked={fields.includes(f)} onChange={() => toggle(f)} />{LABEL[f]}</label>
             ))}</fieldset>
-          <label className="flex flex-col gap-1 text-sm"><span className="text-slate-500">How it is sent</span>
-            <select value={method} onChange={(e) => setMethod(e.target.value)} className={field}>{REFERRAL_METHODS.map((m) => <option key={m}>{m}</option>)}</select></label>
-          <label className="flex flex-col gap-1 text-sm"><span className="text-slate-500">Note (optional)</span><input value={note} onChange={(e) => setNote(e.target.value)} className={field} /></label>
+          <Label className="flex flex-col items-stretch gap-1 font-normal"><span className="text-muted-foreground">How it is sent</span>
+            <NativeSelect value={method} onChange={(e) => setMethod(e.target.value)} className="w-full [&>select]:min-h-11 [&>select]:text-base">{REFERRAL_METHODS.map((m) => <NativeSelectOption key={m}>{m}</NativeSelectOption>)}</NativeSelect></Label>
+          <Label className="flex flex-col items-stretch gap-1 font-normal"><span className="text-muted-foreground">Note (optional)</span><Input value={note} onChange={(e) => setNote(e.target.value)} className="min-h-11 text-base" /></Label>
           <p className="text-xs text-slate-500">This records exactly the {fields.length} selected fields as shared now. It does not send anything by itself.</p>
           {msg && <p role="status" className="text-sm">{msg}</p>}
-          <div className="flex gap-2"><button disabled={!attorneyId || fields.length === 0} onClick={send} className={btn}>Record referral</button><button onClick={() => setOpen(false)} className={btnLight}>Cancel</button></div>
+          <div className="flex gap-2"><Button disabled={!attorneyId || fields.length === 0} onClick={send} className="min-h-11 px-4">Record referral</Button><Button variant="outline" onClick={() => setOpen(false)} className="min-h-11">Cancel</Button></div>
         </div>
       )}
 
@@ -82,9 +87,10 @@ export function ReferralCard({ lead, onChanged }: { lead: Lead; onChanged: () =>
         <li key={r.id} className="rounded-lg bg-slate-50 p-2 text-sm">
           <div className="flex justify-between gap-2"><b>{r.firm}</b><span className="text-xs text-slate-500">{new Date(r.sentAt).toLocaleString()}</span></div>
           <div className="text-xs text-slate-500">via {r.method} · shared: {r.sharedFields.join(", ")}</div>
-          <select aria-label={`Outcome for ${r.firm}`} value={r.outcome} onChange={(e) => outcome(r.id, e.target.value)} className={`${field} mt-1`}>
-            {REFERRAL_OUTCOMES.map((o) => <option key={o} value={o}>{o.replace("_", " ")}</option>)}</select>
+          <NativeSelect aria-label={`Outcome for ${r.firm}`} value={r.outcome} onChange={(e) => outcome(r.id, e.target.value)} className="mt-1 w-full [&>select]:min-h-11 [&>select]:text-base">
+            {REFERRAL_OUTCOMES.map((o) => <NativeSelectOption key={o} value={o}>{o.replace("_", " ")}</NativeSelectOption>)}</NativeSelect>
         </li>))}</ul>
+    </CardContent></Card>
     </section>
   );
 }

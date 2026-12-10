@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { api, clearToken, getToken } from "@/lib/client";
 import { PRACTICES, STATES } from "@/lib/practices";
 import type { Attorney, Lang } from "@/lib/types";
-import { btn, card, field } from "@/components/ui";
+import { btn, card, field } from "@/components/form-styles";
 
 const empty = { firm: "", contactName: "", phone: "", email: "", states: [] as string[], cities: "", accidentTypes: [] as string[], languages: ["en"] as Lang[], notes: "" };
 const toggle = <T,>(l: T[], v: T) => (l.includes(v) ? l.filter((x) => x !== v) : [...l, v]);

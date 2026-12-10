@@ -1,3 +1,4 @@
+import { Badge } from "@/components/ui/badge";
 import { STATUS_LABEL, type LeadStatus } from "@/lib/types";
 
 const tone: Record<LeadStatus, string> = {
@@ -10,5 +11,5 @@ const tone: Record<LeadStatus, string> = {
 };
 
 export function StatusBadge({ status }: { status: LeadStatus }) {
-  return <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${tone[status]}`}>{STATUS_LABEL[status]}</span>;
+  return <Badge className={`h-auto px-2.5 py-1 font-semibold ${tone[status]}`}>{STATUS_LABEL[status]}</Badge>;
 }

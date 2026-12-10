@@ -3,16 +3,21 @@ import { useState } from "react";
 import { api } from "@/lib/client";
 import { PRACTICES, STATES } from "@/lib/practices";
 import type { Lead } from "@/lib/types";
-import { btn, card, field } from "./ui";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 
 // The basic NON-medical questions only. No diagnoses, no records.
 const YN = [["", "Unknown"], ["yes", "Yes"], ["no", "No"]] as const;
 
 type Opts = readonly (readonly [string, string])[];
+const control = "min-h-11 w-full text-base";
 function Sel({ value, onChange, label, opts }: { value: string; onChange: (e: React.ChangeEvent<HTMLSelectElement>) => void; label: string; opts: Opts }) {
   return (
-    <label className="flex flex-col gap-1 text-sm"><span className="text-slate-500">{label}</span>
-      <select value={value} onChange={onChange} className={field}>{opts.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
+    <Label className="flex flex-col items-stretch gap-1 font-normal"><span className="text-muted-foreground">{label}</span>
+      <NativeSelect value={value} onChange={onChange} className="w-full [&>select]:min-h-11 [&>select]:text-base">{opts.map(([v, t]) => <NativeSelectOption key={v} value={v}>{t}</NativeSelectOption>)}</NativeSelect></Label>
   );
 }
 
@@ -35,23 +40,25 @@ export function QualifierCard({ lead, onSaved }: { lead: Lead; onSaved: () => vo
   if (f.accidentType && !typeOpts.some(([v]) => v === f.accidentType)) typeOpts.push([f.accidentType, f.accidentType]);
 
   return (
-    <section className={card}>
+    <section>
+      <Card size="sm"><CardContent>
       <h2 className="font-semibold">Qualifier answers</h2>
       <p className="mb-2 text-xs text-slate-500">Basic, non-medical. {lead.qualifiedAt ? `Last updated by ${lead.qualifiedBy || "staff"}.` : "Not reviewed yet."}</p>
       <div className="grid grid-cols-2 gap-2">
         <div className="col-span-2"><Sel value={f.accidentType} onChange={set("accidentType")} label="Accident type" opts={typeOpts} /></div>
-        <label className="flex flex-col gap-1 text-sm"><span className="text-slate-500">Accident date</span><input type="date" value={f.accidentDate} onChange={set("accidentDate")} className={field} /></label>
+        <Label className="flex flex-col items-stretch gap-1 font-normal"><span className="text-muted-foreground">Accident date</span><Input type="date" value={f.accidentDate} onChange={set("accidentDate")} className={control} /></Label>
         <Sel value={f.language} onChange={set("language")}  label="Language" opts={[["en", "English"], ["es", "Español"]]} />
         <Sel value={f.state} onChange={set("state")}  label="State" opts={[["", "—"], ...STATES.map((s) => [s, s] as [string, string])]} />
-        <label className="flex flex-col gap-1 text-sm"><span className="text-slate-500">City</span><input value={f.city} onChange={set("city")} className={field} /></label>
+        <Label className="flex flex-col items-stretch gap-1 font-normal"><span className="text-muted-foreground">City</span><Input value={f.city} onChange={set("city")} className={control} /></Label>
         <Sel value={f.injured} onChange={set("injured")}  label="Injured" opts={YN} />
         <Sel value={f.treatment} onChange={set("treatment")}  label="Got treatment" opts={[["", "Unknown"], ["yes", "Yes"], ["notyet", "Not yet"], ["no", "No"]]} />
         <Sel value={f.fault} onChange={set("fault")}  label="At fault" opts={[["", "Unknown"], ["no", "No"], ["partly", "Partly"], ["unsure", "Not sure"]]} />
         <Sel value={f.represented} onChange={set("represented")}  label="Already has a lawyer" opts={YN} />
         <Sel value={f.policeReport} onChange={set("policeReport")}  label="Police report" opts={YN} />
       </div>
-      <button onClick={save} className={`${btn} mt-3`}>Save answers</button>
+      <Button onClick={save} className="mt-3 min-h-11 px-4">Save answers</Button>
       {msg && <span role="status" className="ml-3 text-sm text-slate-600">{msg}</span>}
+    </CardContent></Card>
     </section>
   );
 }

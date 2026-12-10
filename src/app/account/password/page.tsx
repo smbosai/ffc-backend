@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, clearToken, getToken, setToken } from "@/lib/client";
-import { btn, card, field } from "@/components/ui";
+import { btn, card, field } from "@/components/form-styles";
 
 export default function ChangePassword() {
   const router = useRouter();

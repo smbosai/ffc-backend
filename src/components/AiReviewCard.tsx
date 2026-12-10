@@ -3,7 +3,9 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { computeFlags } from "@/lib/qualifier/rules";
 import type { AiSuggestion, Lead } from "@/lib/types";
-import { btn, card, field } from "./ui";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 
 const LABEL: Record<string, string> = { accidentType: "Accident type", accidentDate: "Accident date", state: "State", city: "City", injured: "Injured", treatment: "Got treatment", fault: "At fault", represented: "Already has a lawyer", policeReport: "Police report", language: "Language", bestTime: "Best time to call" };
 const SKIP = new Set(["language"]);
@@ -36,7 +38,8 @@ export function AiReviewCard({ lead, onChanged }: { lead: Lead; onChanged: () =>
 
   if (!flags.length && !items.length) return null;
   return (
-    <section className={card} aria-label="AI review">
+    <section aria-label="AI review">
+      <Card size="sm"><CardContent>
       <h2 className="font-semibold">Review queue</h2>
       {flags.length > 0 && (
         <ul className="my-2 flex flex-col gap-1">
@@ -58,7 +61,7 @@ export function AiReviewCard({ lead, onChanged }: { lead: Lead; onChanged: () =>
                 <li key={k} className="flex items-center gap-2 text-sm">
                   <input type="checkbox" aria-label={`Apply ${LABEL[k] ?? k}`} checked={!(off[s.id] ?? {})[k]} onChange={(e) => setOff((o) => ({ ...o, [s.id]: { ...(o[s.id] ?? {}), [k]: !e.target.checked } }))} />
                   <span className="w-32 shrink-0 text-slate-500">{LABEL[k] ?? k}</span>
-                  <input aria-label={`Edit ${LABEL[k] ?? k}`} className={`${field} flex-1`} value={(edits[s.id] ?? {})[k] ?? String(v)} onChange={(e) => setEdits((o) => ({ ...o, [s.id]: { ...(o[s.id] ?? {}), [k]: e.target.value } }))} />
+                  <Input aria-label={`Edit ${LABEL[k] ?? k}`} className="min-h-11 flex-1 text-base" value={(edits[s.id] ?? {})[k] ?? String(v)} onChange={(e) => setEdits((o) => ({ ...o, [s.id]: { ...(o[s.id] ?? {}), [k]: e.target.value } }))} />
                   {cur && cur !== String(v) && <span className="text-xs text-amber-700">now: {cur}</span>}
                 </li>
               );
@@ -70,13 +73,14 @@ export function AiReviewCard({ lead, onChanged }: { lead: Lead; onChanged: () =>
           <details className="mb-2 text-xs text-slate-600"><summary>Transcript (redacted, sensitive)</summary>
             <ul className="mt-1 flex flex-col gap-1">{s.transcript.map((t, i) => <li key={i}><strong>{t.role === "ai" ? "Assistant" : "Lead"}:</strong> {t.text}</li>)}</ul></details>
           <div className="flex gap-2">
-            <button onClick={() => decide(s, "accept")} className={btn}>Accept selected</button>
-            <button onClick={() => decide(s, "reject")} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">Reject</button>
+            <Button onClick={() => decide(s, "accept")} className="min-h-11 px-4">Accept selected</Button>
+            <Button variant="outline" onClick={() => decide(s, "reject")} className="min-h-11">Reject</Button>
           </div>
         </div>
       ))}
       {items.some((s) => s.status !== "pending") && <p className="mt-2 text-xs text-slate-500">{items.filter((s) => s.status !== "pending").length} earlier suggestion(s) reviewed.</p>}
       {msg && <p role="status" className="mt-2 text-sm text-slate-600">{msg}</p>}
+    </CardContent></Card>
     </section>
   );
 }

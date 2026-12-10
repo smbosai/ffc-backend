@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, clearToken, getToken } from "@/lib/client";
-import { btn, card, field } from "@/components/ui";
+import { btn, card, field } from "@/components/form-styles";
 
 interface Staff { id: string; name: string; email: string; role: "admin" | "agent"; active: boolean; createdAt: string; lastSignIn: string | null }
 
