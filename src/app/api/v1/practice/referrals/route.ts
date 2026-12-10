@@ -7,8 +7,10 @@ import { json } from "@/lib/session";
 export async function GET(req: Request) {
   const actor = await requirePractice(req);
   if (!actor) return noPractice();
-  const firm = (await store.attorney(actor.practiceId))?.firm ?? "";
+  const record = await store.attorney(actor.practiceId);
+  const firm = record?.firm ?? "";
+  const coverage = { states: record?.states ?? [], accidentTypes: record?.accidentTypes ?? [], languages: record?.languages ?? [] }; // read only: FFC changes it
   const name = members(actor.practiceId).find((m) => m.id === actor.memberId)?.name ?? "";
   const pause = pauseOf(actor.practiceId); // the firm sees who and when, not FFC's internal reason or note
-  return json({ ok: true, role: actor.memberRole, firm, name, receiving: !pause, pausedBy: pause?.by ?? "", resumeOn: pause?.resumeOn ?? "", referrals: await practiceStore(actor).list() });
+  return json({ ok: true, role: actor.memberRole, firm, name, coverage, receiving: !pause, pausedBy: pause?.by ?? "", resumeOn: pause?.resumeOn ?? "", referrals: await practiceStore(actor).list() });
 }

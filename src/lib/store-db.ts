@@ -1,3 +1,5 @@
+import { firmAudit } from "./firm-audit";
+import { isReceiving } from "./receiving";
 import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
@@ -179,9 +181,11 @@ export class DbStore implements LeadStore {
   }
   async updateAttorney(id: string, patch: Partial<AttorneyInput>, actor: string) {
     if (!uuidRe.test(id)) return null;
+    const before = await this.attorney(id);
+    if (!before) return null;
     const [a] = await db().update(attorneys).set(patch).where(eq(attorneys.id, id)).returning();
     if (!a) return null;
-    await db().insert(auditEvents).values({ leadId: null, actor, action: "attorney.updated", detail: { attorneyId: id, fields: Object.keys(patch).join(",") } });
+    await db().insert(auditEvents).values({ leadId: null, actor, action: "attorney.updated", detail: firmAudit(before, patch) });
     return toAttorney(a);
   }
   async matches(lead: Lead) { return matchAttorneys(await this.attorneys(), lead); }
@@ -193,6 +197,7 @@ export class DbStore implements LeadStore {
     if (pending) return "needs_review" as const; // AI answers not yet reviewed by staff
     const block = referBlock(lead); if (block) return block; // has a lawyer, or not qualified yet
     if (!a.active) return "inactive" as const;
+    if (!isReceiving(a.id)) return "paused" as const;
     if (!matchAttorneys([a], lead).length) return "not_a_match" as const;
     const fields = o.fields ?? DEFAULT_SHARED;
     const [r] = await db().insert(referrals).values({ leadId, attorneyId, sentBy: actor, method: o.method, sharedFields: fields, snapshot: snapshotOf(lead, fields), note: o.note }).returning();

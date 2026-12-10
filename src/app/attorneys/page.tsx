@@ -6,6 +6,7 @@ import { api, clearToken, getToken } from "@/lib/client";
 import { PRACTICES, STATES } from "@/lib/practices";
 import type { Attorney, Lang } from "@/lib/types";
 import { PAUSE_REASONS, type Pause } from "@/lib/receiving";
+import { StateBadges } from "@/components/CoverageCard";
 import { ReceivingBadge, ReceivingSwitch } from "@/components/ReceivingSwitch";
 import { Badge } from "@/components/ui/badge";
 import { btn, card, field } from "@/components/form-styles";
@@ -88,7 +89,7 @@ export default function Attorneys() {
               <span className="flex gap-1">{!a.active && <Badge variant="secondary">Account off</Badge>}<ReceivingBadge on={a.active && !paused[a.id]} /></span></div>
             {isAdmin && a.active && <ReceivingSwitch on={!paused[a.id]} firm={a.firm} onChange={(body) => setReceiving(a, body)} />}
             {paused[a.id] && <div className="text-xs text-slate-500">{pausedLine(paused[a.id])}</div>}
-            <div className="text-xs text-slate-500">{a.states.join(" ")} · {a.languages.join("/").toUpperCase()} · {a.accidentTypes.length ? a.accidentTypes.join(", ") : "all types"}{a.cities.length ? ` · ${a.cities.join(", ")}` : ""}</div>
+            <div className="text-xs text-slate-500"><StateBadges states={a.states} /> {a.languages.join("/").toUpperCase()} · {a.accidentTypes.length ? a.accidentTypes.join(", ") : "all types"}{a.cities.length ? ` · ${a.cities.join(", ")}` : ""}</div>
             {(a.contactName || a.phone || a.email) && <div className="mt-1 text-sm">{[a.contactName, a.phone, a.email].filter(Boolean).join(" · ")}</div>}
           </li>))}</ul>
       </main>

@@ -51,7 +51,7 @@ test("pausing releases what is not acknowledged, keeps what is, and the firm is 
   assert.equal((await store.matches(next)).some((a) => a.id === one.a.id), false);
   await processLead(next.id);
   assert.equal((await store.referrals(next.id))[0].attorneyId, two.a.id);
-  assert.equal(await store.refer(next.id, one.a.id, "dev", { fields: null, method: "manual", note: "" }), "not_a_match");
+  assert.equal(await store.refer(next.id, one.a.id, "dev", { fields: null, method: "manual", note: "" }), "paused");
 
   assert.equal((await firmSwitch(req(one.token, { on: true }))).status, 403); // an owner cannot lift an FFC pause
   assert.equal((await firmSwitch(req(one.token, off))).status, 403);

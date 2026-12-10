@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { use, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { CoverageCard } from "@/components/CoverageCard";
 import { ReceivingBadge, ReceivingSwitch } from "@/components/ReceivingSwitch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -49,6 +50,11 @@ export default function Firm({ params }: { params: Promise<{ id: string }> }) {
             : <p className="text-muted-foreground">The firm&apos;s account is off, so it receives nothing.</p>}
           {pause && <p className="text-muted-foreground">Paused by {pause.by === "ffc" ? "FFC" : "the firm"}: {PAUSE_REASONS[pause.reason]}{pause.note ? `, ${pause.note}` : ""}{pause.resumeOn ? `. Resumes ${pause.resumeOn}.` : "."}</p>}
         </CardContent></Card>
+        <CoverageCard key={`${a.states}|${a.accidentTypes}|${a.languages}`} firm={a} canEdit={admin} onSave={async (patch) => {
+          const r = await api(`/api/v1/attorneys/${a.id}`, { method: "PATCH", body: JSON.stringify(patch) });
+          await load();
+          return r.status === 200;
+        }} />
         <Card size="sm"><CardContent className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">Account</h2><Badge variant="secondary">{a.active ? "On" : "Off"}</Badge></div>
           <p className="text-muted-foreground">{[a.contactName, a.phone, a.email].filter(Boolean).join(" · ") || "No contact details."}</p>
