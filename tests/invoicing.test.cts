@@ -7,7 +7,7 @@ process.env.FFC_BILLING_WEBHOOK_SECRET = "FAKE-local-webhook-secret";
 import { store } from "../src/lib/store";
 import { charges } from "../src/lib/billing/ledger";
 import { currentPeriod, draftFor, invoiceById, monthlyLines, total, type Invoice } from "../src/lib/billing/invoices";
-import { signMock } from "../src/lib/billing/provider";
+import { mockProvider, signMock } from "../src/lib/billing/provider";
 import { createFirstOwner } from "../src/lib/practice/store";
 import { POST as login } from "../src/app/api/v1/practice/login/route";
 import { POST as join } from "../src/app/api/v1/practice/invites/accept/route";
@@ -131,13 +131,37 @@ test("the payment webhook needs a right signature and counts each event once", a
   await lead(f);
   const i = await draft(f.id);
   await doIt(i, { action: "issue" });
-  const body = JSON.stringify({ eventId: "evt-1", externalId: i.externalId, status: "paid" });
+  const event = (over: object) => JSON.stringify({ eventId: "evt-1", externalId: i.externalId, status: "paid", amountCents: 10000, currency: "usd", ...over });
+  const body = event({});
+  const deliver = (b: string) => webhook(new Request("http://x/", { method: "POST", headers: { "x-billing-signature": signMock(b, "FAKE-local-webhook-secret") }, body: b }));
+  assert.equal((await deliver(event({ eventId: "evt-short", amountCents: 1 }))).status, 200);
+  assert.equal((await deliver(event({ eventId: "evt-eur", currency: "eur" }))).status, 200);
+  assert.equal(invoiceById(i.id)!.status, "issued"); // neither matched
+  assert.equal((await deliver("x".repeat(30_000))).status, 413);
   const call = (signature: string) => webhook(new Request("http://x/", { method: "POST", headers: { "x-billing-signature": signature }, body }));
   assert.equal((await call("0".repeat(64))).status, 401);
+  assert.equal((await call(signMock(body, "FAKE-local-webhook-secret", Math.floor(Date.now() / 1000) - 3600))).status, 401); // an old, replayed one
   assert.equal(invoiceById(i.id)!.status, "issued");
   const good = signMock(body, "FAKE-local-webhook-secret");
   assert.equal((await call(good)).status, 200);
   assert.equal((await call(good)).status, 200);
   assert.equal(invoiceById(i.id)!.status, "paid");
-  assert.equal((await store.audit(null as never)).filter((e) => e.action === "invoice.paid" && e.detail.invoiceId === i.id).length, 1);
+  const rows = async (action: string) => (await store.audit(null as never)).filter((e) => e.action === action && e.detail.invoiceId === i.id).length;
+  assert.equal(await rows("invoice.paid"), 1);
+  await deliver(event({ eventId: "evt-2" })); // a second payment for a paid invoice
+  assert.equal(await rows("invoice.payment_unmatched"), 3);
+  assert.match(invoiceById(i.id)!.paymentIssue!, /refund/);
+});
+
+test("if the provider fails, the draft stays a draft and no number is used", async () => {
+  const f = await firm("FAKE Inv Fail");
+  await lead(f);
+  const i = await draft(f.id);
+  const real = mockProvider.createInvoice;
+  mockProvider.createInvoice = async () => { throw new Error("FAKE provider down"); };
+  const r = await doIt(i, { action: "issue" });
+  mockProvider.createInvoice = real;
+  assert.deepEqual([r.status, (await r.json()).error, i.status, i.number, i.externalId], [409, "provider_failed", "draft", "", ""]);
+  assert.equal((await doIt(i, { action: "issue" })).status, 200);
+  assert.match(i.number, /^SAMPLE-\d{4}$/);
 });

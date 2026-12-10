@@ -6,6 +6,7 @@ export type InvoiceView = {
   id: string; firm: string; number: string; period: string; status: string; shown: string; issuedAt: string; dueOn: string; paidAt: string;
   totalCents: number; dueCents: number; lines: { text: string; ref: string; amountCents: number; termsVersion: number | null }[];
   creditNotes: { number: string; amountCents: number; reason: string; at: string }[];
+  paymentIssue?: string; // staff view only
 };
 
 /** The invoice as a page that prints cleanly: "Print or save as PDF" uses the browser, so no PDF library is needed. */

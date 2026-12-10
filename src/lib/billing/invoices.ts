@@ -16,9 +16,10 @@ export interface Invoice {
   id: string; attorneyId: string; firm: string; period: string; number: string; status: "draft" | "issued" | "paid" | "void";
   lines: Line[]; createdAt: string; issuedAt: string; dueOn: string; paidAt: string; voidReason: string;
   externalId: string; creditNotes: CreditNote[];
+  paymentIssue?: string; // for staff: a payment that did not match, or failed
 }
 
-type State = { invoices: Invoice[]; nextNumber: number; nextCredit: number; events: Set<string> };
+type State = { invoices: Invoice[]; nextNumber: number; nextCredit: number; events: Set<string>; issuing?: boolean };
 const g = globalThis as unknown as { __ffcInvoices?: State };
 const state = (): State => (g.__ffcInvoices ??= { invoices: [], nextNumber: 1, nextCredit: 1, events: new Set() });
 
@@ -86,7 +87,7 @@ function release(i: Invoice) {
   }
 }
 
-const audit = (i: Invoice, actor: string, action: "invoice.drafted" | "invoice.changed" | "invoice.issued" | "invoice.paid" | "invoice.voided" | "invoice.credited", extra: Record<string, string> = {}) =>
+const audit = (i: Invoice, actor: string, action: "invoice.drafted" | "invoice.changed" | "invoice.issued" | "invoice.paid" | "invoice.voided" | "invoice.credited" | "invoice.payment_unmatched", extra: Record<string, string> = {}) =>
   store.record({ leadId: null, actor, action, detail: { attorneyId: i.attorneyId, invoiceId: i.id, period: i.period, number: i.number, cents: String(total(i)), ...extra } });
 
 export type DraftResult = Invoice | "exists" | "nothing";
@@ -108,7 +109,7 @@ export async function draftAll(period: string, actor: string): Promise<number> {
   return n;
 }
 
-type Result = "ok" | "wrong_status" | "stale" | "bad_amount";
+type Result = "ok" | "wrong_status" | "stale" | "bad_amount" | "busy" | "provider_failed";
 
 /** A one-off credit or charge on a draft, with the reason as its text. */
 export async function addLine(i: Invoice, amountCents: number, reason: string, actor: string): Promise<Result> {
@@ -122,13 +123,25 @@ export async function addLine(i: Invoice, amountCents: number, reason: string, a
 export async function issue(i: Invoice, actor: string): Promise<Result> {
   if (i.status !== "draft") return "wrong_status";
   // A charge disputed or voided since the draft was made must not be billed: make a new draft.
-  if (i.lines.some((l) => l.kind === "charge" && rowById(i.attorneyId, l.chargeId!)?.status !== "accrued")) return "stale";
+  const stale = () => i.lines.some((l) => l.kind === "charge" && rowById(i.attorneyId, l.chargeId!)?.status !== "accrued");
+  if (stale()) return "stale";
   const dueDays = termsFor(i.attorneyId).filter((t) => t.effectiveOn <= today()).at(-1)?.dueDays ?? BILLING_DEFAULTS.dueDays;
-  i.status = "issued";
-  i.number = `SAMPLE-${String(state().nextNumber++).padStart(4, "0")}`; // taken only on issue, so numbers have no gaps
-  i.issuedAt = new Date().toISOString();
-  i.dueOn = today(Date.now() + dueDays * 86_400_000);
-  i.externalId = (await billingProvider().createInvoice({ number: i.number, firm: { id: i.attorneyId, name: i.firm }, currency: "usd", dueOn: i.dueOn, lines: i.lines.map((l) => ({ text: [l.text, l.ref].filter(Boolean).join(" "), amountCents: l.amountCents })) })).externalId;
+  // The provider comes first: if it fails, the draft stays a draft and the number is not used. One issue at a time.
+  if (state().issuing) return "busy";
+  state().issuing = true;
+  try {
+    const number = `SAMPLE-${String(state().nextNumber).padStart(4, "0")}`;
+    const dueOn = today(Date.now() + dueDays * 86_400_000);
+    const { externalId } = await billingProvider().createInvoice({ number, firm: { id: i.attorneyId, name: i.firm }, currency: "usd", dueOn, lines: i.lines.map((l) => ({ text: [l.text, l.ref].filter(Boolean).join(" "), amountCents: l.amountCents })) });
+    const meanwhile = (i.status as Invoice["status"]) !== "draft" ? "wrong_status" : stale() ? "stale" : null; // discarded or disputed while we waited
+    if (meanwhile) { await billingProvider().voidInvoice(externalId); return meanwhile; }
+    state().nextNumber++; // taken only on success, so numbers have no gaps
+    Object.assign(i, { status: "issued", number, dueOn, externalId, issuedAt: new Date().toISOString() });
+  } catch {
+    return "provider_failed";
+  } finally {
+    state().issuing = false;
+  }
   await audit(i, actor, "invoice.issued", { dueOn: i.dueOn });
   return "ok";
 }
@@ -137,10 +150,13 @@ export async function issue(i: Invoice, actor: string): Promise<Result> {
 export async function voidInvoice(i: Invoice, reason: string, actor: string): Promise<Result> {
   if (i.status !== "draft" && i.status !== "issued") return "wrong_status";
   if (i.creditNotes.length) return "wrong_status";
-  const external = i.externalId;
+  const before = i.status;
+  if (i.externalId) {
+    try { await billingProvider().voidInvoice(i.externalId); } catch { return "provider_failed"; } // still open on both sides
+    if (i.status !== before) return "wrong_status"; // paid while we waited
+  }
   i.status = "void"; i.voidReason = reason;
   release(i);
-  if (external) await billingProvider().voidInvoice(external);
   await audit(i, actor, "invoice.voided");
   return "ok";
 }
@@ -168,6 +184,14 @@ export async function paymentEvent(e: PaymentEvent): Promise<"ok" | "unknown"> {
   const i = state().invoices.find((x) => x.externalId === e.externalId);
   if (!i) return "unknown";
   state().events.add(e.eventId);
-  if (e.status === "paid") await markPaid(i, "billing:provider");
+  const why = e.status === "payment_failed" ? "A payment attempt failed."
+    : i.status !== "issued" ? `A payment arrived for an invoice that is ${i.status}. Check whether to refund it.`
+    : e.currency !== "usd" || e.amountCents !== amountDue(i) ? "A payment arrived that does not match the amount due. It was not marked paid."
+    : "";
+  if (!why) await markPaid(i, "billing:provider");
+  else {
+    i.paymentIssue = why;
+    await audit(i, "billing:provider", "invoice.payment_unmatched", { status: e.status, paid: String(e.amountCents), currency: e.currency.slice(0, 3) });
+  }
   return "ok";
 }
