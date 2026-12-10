@@ -147,7 +147,11 @@ class MemoryStore implements LeadStore {
     return n;
   }
   async audit(leadId: string) { return this._audit.filter((e) => e.leadId === leadId); }
-  async record(e: Omit<AuditEvent, "id" | "at">) { this._audit.push({ ...e, id: uid(), at: now() }); }
+  async record(e: Omit<AuditEvent, "id" | "at">) {
+    this._audit.push({ ...e, id: uid(), at: now() });
+    const l = e.action === "sms.opt_out" ? this.leads.get(e.leadId ?? "") : undefined;
+    if (l) l.doNotContact = true;
+  }
   // Only the dev server gets the demo firms; tests start with none.
   private _attorneys = new Map<string, Attorney>(process.env.NODE_ENV === "development" ? SAMPLE_ATTORNEYS.map((a) => [a.id, { ...a }]) : []);
   private _referrals: Referral[] = [];

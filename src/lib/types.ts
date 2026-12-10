@@ -54,6 +54,7 @@ export interface Lead {
   id: string;
   createdAt: string;
   updatedAt: string;
+  doNotContact?: boolean; // set when the person told us to stop (audit sms.opt_out)
   status: LeadStatus;
   // contact
   name: string;

@@ -1,6 +1,7 @@
 // Server side of the web chat: one conversation per website submission, answers written through the same
 // fill-empty-only path as form step 2, then rules + router. SAMPLE MODE ONLY: conversations live in memory, so no
 // database migration happens before the design is reviewed. With a database or in production the chat is off.
+import { syncSigned } from "../billing/ledger";
 import type { CreditReason } from "../billing/reasons";
 import { canComplete } from "../intake-complete";
 import { usingDatabase } from "../mode";
@@ -65,8 +66,16 @@ async function honour(leadId: string, how: "lawyer" | "stop") {
   if (how === "lawyer" && (await store.get(leadId))?.represented !== "yes") await store.updateQualifier(leadId, { represented: "yes" }, "ai");
   // Same event the text-message flow records; refer() refuses a lead (or phone number) that has it.
   if (how === "stop") await store.record({ leadId, actor: CHAT_ACTOR, action: "sms.opt_out", detail: { channel: "chat" } });
-  // The status is left for staff: "qualified" would be the wrong label for either of these.
-  await withdraw(leadId, CHAT_ACTOR, { reason: (how === "lawyer" ? "client_has_lawyer" : "do_not_contact") satisfies CreditReason });
+  const reason: CreditReason = how === "lawyer" ? "client_has_lawyer" : "do_not_contact";
+  if (!(await withdraw(leadId, CHAT_ACTOR, { reason }))) return;
+  // Taken back from a firm: close it. Staff can move it again.
+  const lead = await store.get(leadId);
+  if (!lead || lead.status === "closed_lost") return;
+  const from = lead.status;
+  const out = await store.setStatus(leadId, "closed_lost", "system", from);
+  if (!out || out === "conflict") return; // someone just moved it: theirs stands
+  await store.record({ leadId, actor: "system", action: "lead.move_reason", detail: { from, to: "closed_lost", reason } });
+  await syncSigned(leadId, "system");
 }
 
 async function apply(leadId: string, key: string, step: ChatStep) {

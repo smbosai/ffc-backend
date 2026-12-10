@@ -226,7 +226,12 @@ test("lawyer or stop after the firm acknowledged: referral withdrawn and the lea
     assert.equal((await store.referrals(l.id))[0].outcome, "withdrawn", text);
     assert.deepEqual(charges(f.id).map((c) => [c.type, c.amountCents]).sort(), [["credit", -10000], ["lead_fee", 10000]], text);
     assert.ok((await store.audit(l.id)).some((e) => e.action === "practice.revoked" && e.detail?.reason === reason), text);
-    assert.equal((await store.get(l.id))!.status, "sent_to_attorney", "status is left for staff");
+    const after = (await store.get(l.id))!;
+    assert.equal(after.status, "closed_lost", text);
+    assert.equal(!!after.doNotContact, reason === "do_not_contact", text);
+    const log = await store.audit(l.id);
+    assert.ok(log.some((e) => e.action === "lead.move_reason" && e.actor === "system" && e.detail?.reason === reason), text);
+    assert.ok(await store.setStatus(l.id, "contacted", "staff-1", "closed_lost"), "staff can move it back");
   }
 });
 
