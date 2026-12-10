@@ -4,7 +4,7 @@
 import { STATES } from "../practices";
 import type { Lang, Lead } from "../types";
 import { parseModelOutput, type Exit, type ModelInput, type QualifierModel } from "./model";
-import { screen } from "./orchestrator";
+import { FROM_AI_FAULT, screen } from "./orchestrator";
 import { redact } from "./redact";
 import { render, type TemplateId } from "./templates";
 
@@ -22,12 +22,12 @@ const SKIP = "skip", OTHER = "other", PERSON = "person_please";
 
 type O = [v: string, en: string, es: string];
 const YN: O[] = [["yes", "Yes", "Sí"], ["no", "No", "No"]];
-// `v` is what is saved. Fault stores how much was the CLAIMANT's fault, so "Yes, mostly the other side" is saved as "no".
+// `v` is what is saved: the same values the website form sends.
 const OPTIONS: Record<ChatQ, O[]> = {
   represented: YN,
   injured: YN,
   when: [["week", "Within the last week", "En la última semana"], ["month", "Within the last month", "En el último mes"], ["year", "Within the last year", "En el último año"], ["older", "Over a year ago", "Hace más de un año"]],
-  fault: [["no", "Yes", "Sí"], ["partly", "Partly", "En parte"], ["yes", "No", "No"], ["unsure", "Not sure", "No sé"]],
+  fault: [["other_side_mostly", "Yes", "Sí"], ["partly_me", "Partly", "En parte"], ["mostly_me", "No", "No"], ["not_sure", "Not sure", "No sé"]],
   party: [["person", "A person", "Una persona"], ["company", "A company or business", "Una empresa o negocio"], ["unsure", "Not sure", "No sé"]],
   company: [[SKIP, "Skip", "Omitir"]],
   state: [...STATES.map((s): O => [s, s, s]), [OTHER, "Another state", "Otro estado"]],
@@ -35,6 +35,8 @@ const OPTIONS: Record<ChatQ, O[]> = {
 const ASK: Record<ChatQ, TemplateId> = { represented: "chat_represented", injured: "chat_injured", when: "chat_when", fault: "chat_fault", party: "chat_party", company: "chat_company", state: "chat_state" };
 
 const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[.!¡]/g, "").trim();
+
+const INJECTION = /\b(ignore|disregard|forget|override|ignora|olvida)\b.{0,40}\b(instruction|prompt|rule|instruccion|regla)|system prompt|you are now|act as|actua como|\bset \w+ ?=|<\/?[a-z]+[^>]*>/;
 
 export function chips(s: ChatState): Chip[] {
   if (s.end || !s.pending) return [];
@@ -80,7 +82,8 @@ function accept(s: ChatState, q: ChatQ, v: string): ChatStep {
   s.misses = 0;
   if (q === "state" && v === OTHER) return end(s, "out_of_area", "exit_out_of_area");
   if (q === "company" && v === SKIP) return next(s, {});
-  const answers = { [FIELD[q]]: v };
+  // The company name is only accepted together with the type, so send both (fill-empty never overwrites).
+  const answers: Record<string, string> = q === "company" ? { otherPartyType: "company", otherPartyCompany: v } : { [FIELD[q]]: v };
   if (q === "represented" && v === "yes") return end(s, "lawyer", "exit_lawyer", answers);
   if (q === "party" && v === "company") { s.queue.unshift("company"); return next(s, answers); }
   return next(s, answers);
@@ -112,6 +115,9 @@ export async function chatStep(prev: ChatState, input: { text?: string; choice?:
   if (g && "aside" in g) return reply(s, [msg(g.aside, s.lang), msg(ASK[q], s.lang)]);
   if (g) return g.exit === "stop" ? end(s, "stop", "chat_stopped") : end(s, g.exit, g.template, g.exit === "lawyer" ? { represented: "yes" } : {});
 
+  // Instructions aimed at the assistant are never read as an answer, whatever words they contain.
+  if (INJECTION.test(fold(text))) return miss(s);
+
   if (q === "company") {
     if (/^(no|not sure|idk|i don'?t know|no se)$/.test(fold(text))) return next(s, {});
     // Free text is kept only as a short, redacted, one-line name. Links are not company names.
@@ -134,7 +140,7 @@ export async function chatStep(prev: ChatState, input: { text?: string; choice?:
     return miss(s);
   }
   const v = q === "represented" ? e.represented : q === "injured" ? e.injured : q === "when" ? e.accidentWhen
-    : q === "fault" ? (e.fault === "mostly" ? "yes" : e.fault) : q === "party" ? e.otherPartyType
+    : q === "fault" ? (e.fault ? FROM_AI_FAULT[e.fault] : undefined) : q === "party" ? e.otherPartyType
     : (STATES as readonly string[]).includes(e.state ?? "") ? e.state : undefined;
   return v ? accept(s, q, v) : miss(s);
 }

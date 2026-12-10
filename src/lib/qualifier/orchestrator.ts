@@ -22,7 +22,7 @@ export interface ConvState {
 export interface StepResult { state: ConvState; outbound: Outbound[]; proposal: Proposal | null }
 
 // The assistant asks "who caused it: the other party / partly me / mostly me / not sure", with its own words for these.
-const FROM_AI_FAULT: Record<string, string> = { no: "other_side_mostly", partly: "partly_me", mostly: "mostly_me", unsure: "not_sure" };
+export const FROM_AI_FAULT: Record<string, string> = { no: "other_side_mostly", partly: "partly_me", mostly: "mostly_me", unsure: "not_sure" };
 const TO_AI_FAULT: Record<string, string> = { no: "no", other_side_mostly: "no", partly_me: "partly", partly: "partly", mostly_me: "mostly", not_sure: "unsure", unsure: "unsure", "": "" };
 
 export interface GateInput { lead: Pick<Lead, "consent" | "represented" | "phone" | "language" | "source" | "accidentType" | "accidentDate" | "state" | "city" | "injured" | "treatment" | "fault" | "policeReport" | "bestTime">; optedOut: (phone: string) => boolean }

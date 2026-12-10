@@ -14,7 +14,7 @@ export const chatOn = () => !usingDatabase() && process.env.NODE_ENV !== "produc
 
 interface Session { leadId: string; state: ChatState; busy: boolean }
 const g = globalThis as unknown as { __ffcChat?: Map<string, Session> };
-const sessions = () => (g.__ffcChat ??= new Map());
+const sessions = (): Map<string, Session> => (g.__ffcChat ??= new Map<string, Session>());
 
 export const transcriptFor = (leadId: string) => [...sessions().values()].filter((s) => s.leadId === leadId).map((s) => ({ end: s.state.end, lang: s.state.lang, transcript: s.state.transcript }));
 
