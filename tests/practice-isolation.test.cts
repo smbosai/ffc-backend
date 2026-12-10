@@ -185,6 +185,28 @@ test("acknowledging after the window has closed is refused", async () => {
   } finally { Date.now = realNow; }
 });
 
+test("staff moving a lead out of Sent takes it from the firm for good, with a reason, audited", async () => {
+  const w = await world;
+  const lead = await newLead("FL", "FAKE Pulled Person");
+  await processLead(lead.id);
+  const ref = (await store.referrals(lead.id))[0];
+  assert.equal((await act(req(w.a, "POST", { action: "acknowledge" }), ctx(ref.id))).status, 200);
+  const patch = (body: unknown) => staffPatch(req("dev-token", "PATCH", body), ctx(lead.id));
+  assert.equal((await patch({ status: "signed" })).status, 200); // within Sent/Signed the firm keeps it
+  assert.equal((await one(req(w.a), ctx(ref.id))).status, 200);
+  for (const body of [{ status: "contacted" }, { status: "contacted", reason: "nonsense" }, { status: "closed_lost", reason: "toString" }])
+    assert.equal((await patch(body)).status, 422);
+  assert.equal((await one(req(w.a), ctx(ref.id))).status, 200); // a refused move releases nothing
+  assert.equal((await patch({ status: "contacted", reason: "no_contact", reasonNote: "FAKE note" })).status, 200);
+  assert.equal((await one(req(w.a), ctx(ref.id))).status, 404);
+  for (const action of ["acknowledge", "outcome", "note"]) assert.equal((await act(req(w.a, "POST", { action, outcome: "signed", note: "x" }), ctx(ref.id))).status, 404);
+  assert.equal(JSON.stringify((await json(await list(req(w.a)))).body).includes(ref.id), false);
+  const row = (await store.audit(lead.id)).find((e) => e.action === "practice.revoked")!;
+  assert.deepEqual([row.actor, row.detail.from, row.detail.to, row.detail.reason], ["dev", "signed", "contacted", "no_contact"]);
+  assert.equal((await patch({ status: "qualified" })).status, 200);
+  assert.equal((await one(req(w.a), ctx(ref.id))).status, 404); // moving forward again gives nothing back
+});
+
 test("the sweeper endpoint needs CRON_SECRET and fails closed without it", async () => {
   delete process.env.CRON_SECRET;
   assert.equal((await cronRoute.POST(req("anything", "POST"))).status, 401);

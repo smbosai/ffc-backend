@@ -3,7 +3,8 @@ import Link from "next/link";
 import { use, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, clearToken, getToken } from "@/lib/client";
-import { moveError } from "@/lib/moves";
+import { moveError, needsReason } from "@/lib/moves";
+import { MoveReasonDialog, type PendingMove } from "@/components/MoveReasonDialog";
 import { STATUSES, STATUS_LABEL, type AuditEvent, type Lead, type LeadStatus, type Note } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
 import { AiReviewCard } from "@/components/AiReviewCard";
@@ -24,6 +25,7 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
   const [d, setD] = useState<Detail | null>(null);
   const [missing, setMissing] = useState(false);
   const [note, setNote] = useState("");
+  const [pending, setPending] = useState<PendingMove | null>(null);
 
   const load = useCallback(async () => {
     const { status, data } = await api<Detail>(`/api/v1/leads/${id}`);
@@ -41,7 +43,7 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
   const loaded = Boolean(d);
   useEffect(() => { if (loaded && location.hash === "#refer") document.getElementById("refer")?.scrollIntoView(); }, [loaded]);
 
-  async function patch(body: { status?: LeadStatus; note?: string }) {
+  async function patch(body: { status?: LeadStatus; note?: string; reason?: string; reasonNote?: string }) {
     await api(`/api/v1/leads/${id}`, { method: "PATCH", body: JSON.stringify(body) });
     setNote("");
     await load();
@@ -71,10 +73,11 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
           <h2 className="mb-1 font-semibold">Move to</h2>
           <div className="flex flex-wrap gap-2">
             {STATUSES.filter((s) => s !== l.status && !moveError(l, s)).map((s) => (
-              <button key={s} onClick={() => patch({ status: s })} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">{STATUS_LABEL[s]}</button>
+              <button key={s} onClick={() => (needsReason(l.status, s) ? setPending({ lead: l, to: s }) : void patch({ status: s }))} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">{STATUS_LABEL[s]}</button>
             ))}
           </div>
         </section>
+        <MoveReasonDialog move={pending} onCancel={() => setPending(null)} onConfirm={(m, reason, reasonNote) => { setPending(null); void patch({ status: m.to, reason, reasonNote }); }} />
         <AiReviewCard key={`ai-${l.updatedAt}`} lead={l} onChanged={load} />
         <QualifierCard key={`q-${l.updatedAt}`} lead={l} onSaved={load} />
         <div id="refer" className="scroll-mt-16"><ReferralCard lead={l} onChanged={load} /></div>

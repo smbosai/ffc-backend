@@ -117,6 +117,22 @@ export async function release(referralId: string, leadId: string, why: "expired"
   return true;
 }
 
+/** Staff moved the lead out of Sent/Signed: every firm holding it loses access for good. No automatic reassignment. */
+export async function withdraw(leadId: string, actor: string, detail: Record<string, string>): Promise<number> {
+  let n = 0;
+  for (const ref of await store.referrals(leadId)) {
+    const st = referralState(ref.id);
+    if (st.revokedAt) continue;
+    st.revokedAt = new Date(Date.now()).toISOString(); // claimed before any await
+    await store.setReferralOutcome(ref.id, "withdrawn", actor);
+    await store.record({ leadId, actor, action: "practice.revoked", detail: { ...detail, referralId: ref.id, attorneyId: ref.attorneyId } });
+    n++;
+  }
+  const r = state().records.get(leadId);
+  if (r) Object.assign(r, { attorneyId: "", firm: "", acknowledgedAt: null, reasons: [], queue: "released_by_staff" });
+  return n;
+}
+
 export function acknowledged(leadId: string, at: string) {
   const r = state().records.get(leadId);
   if (r) r.acknowledgedAt = at;

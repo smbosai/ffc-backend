@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MOVES, moveError, referBlock } from "../src/lib/moves";
+import { moveError, needsReason, referBlock, releasesFirm } from "../src/lib/moves";
 import { STATUSES } from "../src/lib/types";
 import { PATCH } from "../src/app/api/v1/leads/[id]/route";
 import { POST as refer } from "../src/app/api/v1/leads/[id]/referrals/route";
@@ -9,19 +9,20 @@ import { store } from "../src/lib/store";
 
 delete process.env.FFC_LEADS_DATABASE_URL;
 
-test("move table: every pair is either allowed or refused with a reason", () => {
+test("moves go back and forth freely; Sent only by referral, Signed only from Sent", () => {
   for (const from of STATUSES) for (const to of STATUSES) {
-    const ok = from === to || MOVES[from].includes(to) || (from === "signed" && to === "sent_to_attorney");
-    assert.equal(moveError({ status: from }, to) === null, ok, `${from} -> ${to}`);
+    const refused = from !== to && ((to === "sent_to_attorney" && from !== "signed") || (to === "signed" && from !== "sent_to_attorney"));
+    assert.equal(moveError({ status: from }, to) === null, !refused, `${from} -> ${to}`);
+    assert.equal(releasesFirm(from, to), (from === "sent_to_attorney" || from === "signed") && to !== "sent_to_attorney" && to !== "signed", `release ${from} -> ${to}`);
   }
-  assert.match(moveError({ status: "new" }, "qualified")!, /Contacted first/);
   assert.match(moveError({ status: "qualified" }, "sent_to_attorney")!, /Use Refer/);
   assert.match(moveError({ status: "contacted" }, "signed")!, /sent to an attorney/);
+  assert.equal(needsReason("new", "closed_lost"), true);
+  assert.equal(needsReason("qualified", "new"), false);
 });
 
 test("the system may only move to Qualified, from New or from Sent (referral taken back)", () => {
   assert.equal(moveError({ status: "new" }, "qualified", "system"), null);
-  assert.notEqual(moveError({ status: "new" }, "qualified"), null);
   for (const from of STATUSES) for (const to of STATUSES)
     if (from !== to && !((from === "new" || from === "sent_to_attorney") && to === "qualified")) assert.notEqual(moveError({ status: from }, to, "system"), null, `${from} -> ${to}`);
 });
@@ -48,7 +49,8 @@ test("the API enforces the same rules, writes one audit row per move and none fo
   const firm = await (await addAttorney(new Request("http://x/", { method: "POST", headers: H, body: JSON.stringify({ firm: "FAKE Move Firm", states: ["FL"], languages: ["en"] }) }))).json();
   const send = async () => { const r = await refer(new Request("http://x/", { method: "POST", headers: H, body: JSON.stringify({ attorneyId: firm.attorney.id }) }), ctx(l.id)); return [r.status, (await r.json()).error]; };
 
-  assert.deepEqual(await move("qualified"), [409, "move_not_allowed"]);
+  assert.deepEqual(await move("signed"), [409, "move_not_allowed"]);
+  assert.deepEqual(await move("closed_lost"), [422, "reason_required"]);
   assert.deepEqual(await move("sent_to_attorney"), [409, "move_not_allowed"]);
   assert.deepEqual(await send(), [409, "not_qualified"]);
   assert.equal(await rows(), 0);

@@ -62,7 +62,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <SidebarHeader className="pt-safe">
             <div className="flex min-h-11 items-center gap-1 px-2">
               <span className="mr-auto font-semibold tracking-tight">FaultFreeClaims</span>
-              <Link href="/?status=new" aria-label={`${fresh} new leads`} className="relative flex size-9 items-center justify-center rounded-lg hover:bg-sidebar-accent">
+              <Link href="/?status=new" aria-label={`${fresh} new leads`} className="relative flex size-9 pointer-coarse:size-11 max-md:size-11 items-center justify-center rounded-lg hover:bg-sidebar-accent">
                 <Bell className="size-4" />
                 {fresh > 0 && <span className="absolute -top-0.5 -right-0.5 rounded-full bg-red-600 px-1 font-mono text-[10px] font-semibold text-white">{fresh > 99 ? "99+" : fresh}</span>}
               </Link>

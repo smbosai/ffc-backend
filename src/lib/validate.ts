@@ -1,6 +1,6 @@
 import { consentText } from "./consent";
 import { PRACTICE_SLUGS, STATES, practiceSlug } from "./practices";
-import { LANGS, REFERRAL_METHODS, REFERRAL_OUTCOMES, SHAREABLE_FIELDS, STATUSES, type Lang, type LeadStatus, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
+import { LANGS, REFERRAL_METHODS, REFERRAL_OUTCOMES, SHAREABLE_FIELDS, STATUSES, SYSTEM_OUTCOMES, type Lang, type LeadStatus, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -108,7 +108,7 @@ export function parseReferral(data: unknown): Result<ReferralInput> {
 }
 
 export const parseOutcome = (v: unknown): ReferralOutcome | null =>
-  typeof v === "string" && (REFERRAL_OUTCOMES as readonly string[]).includes(v) ? (v as ReferralOutcome) : null;
+  typeof v === "string" && (REFERRAL_OUTCOMES as readonly string[]).includes(v) && !SYSTEM_OUTCOMES.includes(v) ? (v as ReferralOutcome) : null;
 
 export interface QualifierPatch { accidentType?: string; accidentDate?: string; state?: string; city?: string; injured?: "yes" | "no" | ""; treatment?: "yes" | "notyet" | "no" | ""; fault?: "no" | "partly" | "unsure" | ""; represented?: "yes" | "no" | ""; policeReport?: "yes" | "no" | ""; language?: Lang; bestTime?: "" | "morning" | "afternoon" | "evening" }
 /** Staff/AI-entered answers to the basic NON-medical questions. No diagnoses, no records. */

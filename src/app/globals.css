@@ -20,3 +20,15 @@ body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -w
     @apply bg-background text-foreground; }
   html {
     @apply font-sans; } }
+
+/* Touch and phone widths: every control is at least 44px (QA, brief rule 3). Checkboxes keep their size; their hit area grows. */
+@media (pointer: coarse), (max-width: 767px) {
+  button:not([role="checkbox"]):not([role="switch"]):not([data-sidebar="rail"]),
+  [data-slot="button"], [data-slot="sidebar-menu-button"], [data-slot="sidebar-menu-button"] a,
+  select, input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]) {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+  }
+  [data-slot="checkbox"]::after { inset: -0.875rem; }
+  label:has([data-slot="checkbox"]) { min-height: 2.75rem; }
+}

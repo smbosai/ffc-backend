@@ -77,7 +77,7 @@ export interface Note {
   createdAt: string;
 }
 
-export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added" | "staff.created" | "staff.role_changed" | "staff.password_changed" | "staff.password_reset" | "staff.deactivated" | "staff.reactivated" | "attorney.created" | "attorney.updated" | "referral.created" | "referral.outcome" | "ai.suggestion_created" | "ai.review_approved" | "ai.review_rejected" | "auth.dev_bypass" | "lead.rules_checked" | "lead.assigned" | "lead.queued" | "practice.login" | "practice.invited" | "practice.joined" | "practice.member_deactivated" | "practice.member_reactivated" | "practice.listed" | "practice.viewed" | "practice.acknowledged" | "practice.declined" | "practice.outcome" | "practice.note" | "practice.revoked";
+export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added" | "staff.created" | "staff.role_changed" | "staff.password_changed" | "staff.password_reset" | "staff.deactivated" | "staff.reactivated" | "attorney.created" | "attorney.updated" | "referral.created" | "referral.outcome" | "ai.suggestion_created" | "ai.review_approved" | "ai.review_rejected" | "auth.dev_bypass" | "lead.rules_checked" | "lead.assigned" | "lead.queued" | "practice.login" | "practice.invited" | "practice.joined" | "practice.member_deactivated" | "practice.member_reactivated" | "practice.listed" | "practice.viewed" | "practice.acknowledged" | "practice.declined" | "practice.outcome" | "practice.note" | "practice.revoked" | "lead.move_reason";
 
 export interface AuditEvent {
   id: string;
@@ -98,7 +98,9 @@ export interface LeadFilters {
 // ---- Attorney clients and referrals. We CONNECT/REFER leads; we are not a law firm.
 export const REFERRAL_METHODS = ["email", "phone", "portal", "manual"] as const;
 export type ReferralMethod = (typeof REFERRAL_METHODS)[number];
-export const REFERRAL_OUTCOMES = ["pending", "accepted", "declined", "signed", "no_response", "expired"] as const; // expired = taken back by the router; no_response = the firm could not reach the person
+export const REFERRAL_OUTCOMES = ["pending", "accepted", "declined", "signed", "no_response", "expired", "withdrawn"] as const; // no_response = the firm could not reach the person
+/** Set only by the server when it takes a lead back (router, or staff moving it out of Sent/Signed). */
+export const SYSTEM_OUTCOMES: readonly string[] = ["expired", "withdrawn"];
 export type ReferralOutcome = (typeof REFERRAL_OUTCOMES)[number];
 
 /** Lead fields that may be shared with an attorney firm. Anything else is never copied. */

@@ -1,8 +1,9 @@
 import { store } from "@/lib/store";
 import { requireStaff, json, unauthorized, unavailable } from "@/lib/session";
 import { parseQualifier, parseStatus } from "@/lib/validate";
-import { moveError } from "@/lib/moves";
-import type { LeadStatus } from "@/lib/types";
+import { MOVE_REASONS, moveError, needsReason, releasesFirm } from "@/lib/moves";
+import { withdraw } from "@/lib/routing/router";
+import { STATUS_LABEL, type LeadStatus } from "@/lib/types";
 
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]">) {
   const down = unavailable(); if (down) return down;
@@ -15,7 +16,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]">)
   return json({ ok: true, lead, notes: await store.notes(id), audit: await store.audit(id) });
 }
 
-// PATCH body: { status?, note?, ...qualifier answers (accidentType, accidentDate, state, city, injured, treatment, fault, represented, policeReport, language) }
+// PATCH body: { status?, reason? (required to close, or to take a lead back from a firm), reasonNote?, note?, ...qualifier answers (accidentType, accidentDate, state, city, injured, treatment, fault, represented, policeReport, language) }
 export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/leads/[id]">) {
   const down = unavailable(); if (down) return down;
   const actor = await requireStaff(req);
@@ -38,6 +39,8 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/leads/[id]"
     if (!lead) return json({ ok: false, error: "not_found" }, 404);
     const why = moveError(lead, to);
     if (why) return json({ ok: false, error: "move_not_allowed", message: why }, 409);
+    if (needsReason(lead.status, to) && !(typeof b.reason === "string" && Object.hasOwn(MOVE_REASONS, b.reason)))
+      return json({ ok: false, error: "reason_required", message: "Choose a reason for this move." }, 422);
     if (to !== lead.status) move = { to, from: lead.status };
   }
   if (hasQ && !(await store.updateQualifier(id, q.value, actor.id))) return json({ ok: false, error: "not_found" }, 404);
@@ -48,6 +51,12 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/leads/[id]"
     const out = await store.setStatus(id, move.to, actor.id, move.from); // only if nobody moved it meanwhile
     if (out === "conflict") return json({ ok: false, error: "status_changed", message: "Someone else just moved this lead. Check it and try again." }, 409);
     if (!out) return json({ ok: false, error: "not_found" }, 404);
+    if (needsReason(move.from, move.to)) {
+      const detail = { from: move.from, to: move.to, reason: String(b.reason) };
+      if (releasesFirm(move.from, move.to)) await withdraw(id, actor.id, detail);
+      await store.record({ leadId: id, actor: actor.id, action: "lead.move_reason", detail });
+      if (typeof b.reasonNote === "string" && b.reasonNote.trim()) await store.addNote(id, actor.id, `${STATUS_LABEL[move.to]}: ${b.reasonNote.trim().slice(0, 1000)}`);
+    }
   }
   return json({ ok: true, lead: await store.get(id), notes: await store.notes(id) });
 }

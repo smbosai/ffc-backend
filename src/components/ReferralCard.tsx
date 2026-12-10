@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { REFER_BLOCK_TEXT, referBlock } from "@/lib/moves";
-import { DEFAULT_SHARED, REFERRAL_METHODS, REFERRAL_OUTCOMES, SHAREABLE_FIELDS, type Attorney, type Lead, type Referral, type ShareableField } from "@/lib/types";
+import { DEFAULT_SHARED, REFERRAL_METHODS, REFERRAL_OUTCOMES, SHAREABLE_FIELDS, SYSTEM_OUTCOMES, type Attorney, type Lead, type Referral, type ShareableField } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -92,7 +92,7 @@ export function ReferralCard({ lead, onChanged, startOpen = false, onCancel }: {
           <div className="flex justify-between gap-2"><b>{r.firm}</b><span className="text-xs text-slate-500">{new Date(r.sentAt).toLocaleString()}</span></div>
           <div className="text-xs text-slate-500">via {r.method} · shared: {r.sharedFields.join(", ")}</div>
           <NativeSelect aria-label={`Outcome for ${r.firm}`} value={r.outcome} onChange={(e) => outcome(r.id, e.target.value)} className="mt-1 w-full [&>select]:min-h-11 [&>select]:text-base">
-            {REFERRAL_OUTCOMES.map((o) => <NativeSelectOption key={o} value={o}>{o.replace("_", " ")}</NativeSelectOption>)}</NativeSelect>
+            {REFERRAL_OUTCOMES.filter((o) => o === r.outcome || !SYSTEM_OUTCOMES.includes(o)).map((o) => <NativeSelectOption key={o} value={o}>{o.replace("_", " ")}</NativeSelectOption>)}</NativeSelect>
         </li>))}</ul>
     </CardContent></Card>
     </section>
