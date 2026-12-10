@@ -156,9 +156,9 @@ function ActiveCall({ call, post }: { call: CallView; post: (url: string, body: 
             <select className={field} disabled={Boolean(call.leadId)} value={a.accidentType} onChange={(e) => set("accidentType", e.target.value)}><option value="">{T.choose[lang]}</option>{PRACTICES.map((p) => <option key={p.slug} value={p.slug}>{lang === "es" ? p.es : p.name}</option>)}</select>
           </label>
         </div>
-        {QUESTIONS.filter((q) => !(q.id === "injured" && a.accidentType === "wrongful-death")).map((q) => (
+        {QUESTIONS.map((q) => (
           <fieldset key={q.id} disabled={Boolean(call.leadId)}>
-            <legend className="mb-1.5 text-sm font-medium">{q[lang]}</legend>
+            <legend className="mb-1.5 text-sm font-medium">{(a.accidentType === "wrongful-death" && q.death ? q.death : q)[lang]}</legend>
             <div className="flex flex-wrap gap-2">
               {q.options.map((o) => (
                 <Button key={o.v} type="button" variant="outline" aria-pressed={a[q.id] === o.v} className="h-11 px-4 aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:font-semibold" onClick={() => set(q.id, a[q.id] === o.v ? "" : o.v)}>{o[lang]}</Button>

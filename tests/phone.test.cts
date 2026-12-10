@@ -3,6 +3,8 @@ import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 delete process.env.FFC_LEADS_DATABASE_URL;
 import { store } from "../src/lib/store";
+import { QUESTIONS } from "../src/lib/phone/script";
+import { FAULTS } from "../src/lib/types";
 import { intake } from "../src/lib/intake";
 import { PHONE_CONSENT_VERSION } from "../src/lib/consent";
 import { resetPhone, getCall } from "../src/lib/phone/store";
@@ -19,7 +21,7 @@ const req = (token: string, method = "GET", body?: unknown) =>
 const available = (token = AGENT) => putPresence(req(token, "PUT", { presence: "available" }));
 const ringIn = async (lang = "en") => (await (await simulate(req(AGENT, "POST", { lang }))).json()) as { id: string; routedTo: string };
 const answered = async () => { await available(); const { id } = await ringIn(); assert.equal((await act(req(AGENT, "POST", { action: "answer" }), ctx(id))).status, 200); return id; };
-const answers = { name: "FAKE Caller", phone: "(555) 010-0150", state: "FL", accidentType: "car-accidents", injured: "yes", represented: "no", accidentWhen: "week", fault: "no", otherPartyType: "company", otherPartyCompany: "FAKE Freight", consent: true, lang: "es" };
+const answers = { name: "FAKE Caller", phone: "(555) 010-0150", state: "FL", accidentType: "car-accidents", injured: "yes", represented: "no", accidentWhen: "week", fault: "other_side_mostly", otherPartyType: "company", otherPartyCompany: "FAKE Freight", consent: true, lang: "es" };
 const count = async () => (await store.list({})).length;
 beforeEach(() => resetPhone());
 
@@ -74,6 +76,7 @@ test("the lead is created through intake: channel phone_agent, agent id, answers
   assert.equal(l.state, "FL");
   assert.equal(l.source.practice, "car-accidents");
   assert.equal(l.otherPartyCompany, "FAKE Freight");
+  assert.equal(l.fault, "other_side_mostly");
   assert.equal(l.consent.version, PHONE_CONSENT_VERSION);
   assert.equal(l.consent.ip, "");
   assert.ok((await store.audit(leadId)).some((e) => e.action === "lead.created" && e.actor === "dev-agent"));
@@ -117,4 +120,8 @@ test("transfer only to a listed target", async () => {
   const id = await answered();
   for (const to of [undefined, "+15550100999", "__proto__"]) assert.equal((await act(req(AGENT, "POST", { action: "transfer", to }), ctx(id))).status, 422);
   assert.equal((await act(req(AGENT, "POST", { action: "transfer", to: "supervisor" }), ctx(id))).status, 200);
+});
+
+test("every script answer is a value intake keeps", () => {
+  for (const o of QUESTIONS.find((q) => q.id === "fault")!.options) assert.ok((FAULTS as readonly string[]).includes(o.v), o.v);
 });

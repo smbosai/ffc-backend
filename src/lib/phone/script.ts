@@ -1,14 +1,13 @@
-// The call script: the SAME qualifying questions as the website form (accident-lead-gen/web src/lib/questions.ts),
-// in one file so both change together. `v` is what is saved. Fault: the leads app stores the CALLER's share, and
-// the question asks about the other side, so "Yes, the other side" is saved as "no".
-// TODO(coderc/qualify-form): the fault values and the wrongful-death first question are about to change; follow them.
+// The call script: the SAME qualifying questions as the website form (accident-lead-gen/web src/lib/questions.ts,
+// copied from coderc's 8553c36), in one file so both change together. `v` is what is saved. The fault question asks
+// about the other side: "Yes" means MOSTLY the other side, which is not the same as not being at fault at all.
 import type { Lang } from "../types";
 
 type Option = { v: string; en: string; es: string };
-export interface Question { id: "injured" | "represented" | "accidentWhen" | "fault" | "otherPartyType"; en: string; es: string; options: Option[] }
+export interface Question { id: "injured" | "represented" | "accidentWhen" | "fault" | "otherPartyType"; en: string; es: string; options: Option[]; death?: { en: string; es: string } } // `death`: the wording for wrongful-death cases
 
 export const QUESTIONS: Question[] = [
-  { id: "injured", en: "Were you injured?", es: "¿Resultó usted lesionado?", options: [{ v: "yes", en: "Yes", es: "Sí" }, { v: "no", en: "No", es: "No" }] },
+  { id: "injured", en: "Were you injured?", es: "¿Sufrió usted alguna lesión?", death: { en: "Did your family member pass away as a result of the accident?", es: "¿Su familiar falleció a causa del accidente?" }, options: [{ v: "yes", en: "Yes", es: "Sí" }, { v: "no", en: "No", es: "No" }] },
   { id: "represented", en: "Do you already have a lawyer for this?", es: "¿Ya tiene un abogado para este caso?", options: [{ v: "yes", en: "Yes", es: "Sí" }, { v: "no", en: "No", es: "No" }] },
   {
     id: "accidentWhen", en: "When did it happen?", es: "¿Cuándo ocurrió?",
@@ -21,11 +20,11 @@ export const QUESTIONS: Question[] = [
   },
   {
     id: "fault", en: "Was it mostly the other side's fault?", es: "¿La culpa fue principalmente de la otra parte?",
-    options: [{ v: "no", en: "Yes", es: "Sí" }, { v: "partly", en: "Partly", es: "En parte" }, { v: "yes", en: "No", es: "No" }, { v: "unsure", en: "Not sure", es: "No estoy seguro" }],
+    options: [{ v: "other_side_mostly", en: "Yes", es: "Sí" }, { v: "partly_me", en: "Partly", es: "En parte" }, { v: "mostly_me", en: "No", es: "No" }, { v: "not_sure", en: "Not sure", es: "No sé" }],
   },
   {
     id: "otherPartyType", en: "Was the incident with an individual or a company?", es: "¿El incidente fue con una persona o con una empresa?",
-    options: [{ v: "person", en: "A person", es: "Una persona" }, { v: "company", en: "A company or business", es: "Una empresa o negocio" }, { v: "unsure", en: "Not sure", es: "No estoy seguro" }],
+    options: [{ v: "person", en: "A person", es: "Una persona" }, { v: "company", en: "A company or business", es: "Una empresa o negocio" }, { v: "unsure", en: "Not sure", es: "No sé" }],
   },
 ];
 
