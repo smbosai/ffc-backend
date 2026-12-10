@@ -131,6 +131,9 @@ test("an owner disputes their own charge; only an admin settles it; a voided cha
   assert.equal((await dispute(f.token, fee(s.ref).id, "Number did not work")).status, 200);
   assert.equal(billingStatus(s.ref, false), "disputed");
   assert.equal((await dispute(f.token, fee(s.ref).id, "again")).status, 409);
+  const disputed = async (token: string) => (await (await followUps(req(token))).json()).disputes.length;
+  assert.equal(await disputed("dev-agent-token"), 0);
+  assert.ok((await disputed("dev-token")) >= 1);
   const settle = (token: string, firmId: string, body: object) => resolve(req(token, "POST", body), ctx(firmId));
   const body = { chargeId: fee(s.ref).id, resolution: "adjust", amountCents: 4000 };
   assert.equal((await settle("dev-agent-token", f.id, body)).status, 403);

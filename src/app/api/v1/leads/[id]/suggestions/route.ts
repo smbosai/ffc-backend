@@ -26,7 +26,8 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/s
   let body: { replies?: unknown };
   try { body = await req.json(); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
   const replies = Array.isArray(body.replies) ? body.replies.filter((r): r is string => typeof r === "string").slice(0, 40).map((r) => r.slice(0, 500)) : [];
-  const g = gate({ lead, optedOut: () => false });
+  const dnc = (await store.audit(lead.id)).some((e) => e.action === "sms.opt_out");
+  const g = gate({ lead, optedOut: () => dnc });
   if (!g.ok) return json({ ok: false, error: "gate_" + g.reason }, 409);
   let r = start(lead); let state: ConvState = r.state; let proposal = r.proposal;
   for (const t of replies) { r = await step(state, t, mockModel); state = r.state; proposal = r.proposal ?? proposal; }

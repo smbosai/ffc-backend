@@ -63,7 +63,7 @@ export default function FollowUps() {
           </CardContent></Card>
           <Card size="sm"><CardContent className="flex flex-col gap-1">
             <h2 className="font-semibold">Disputed charges</h2>
-            {data.disputes.length === 0 && <p className="text-sm text-muted-foreground">None.</p>}
+            {data.disputes.length === 0 && <p className="text-sm text-muted-foreground">None. (Admins see disputed charges here.)</p>}
             {data.disputes.map((d) => <Link key={d.ref} href={`/attorneys/${d.attorneyId}`} className={rowLink}><span className="mr-auto">{d.firm} · <span className="font-mono">{d.ref}</span></span><span className="font-mono">{dollars(d.amountCents)}</span></Link>)}
           </CardContent></Card>
         </>}

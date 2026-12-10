@@ -1,5 +1,6 @@
 import { charges } from "@/lib/billing/ledger";
-import { nudge, overdue, sweepFollowUps } from "@/lib/messaging/followups";
+import { nudge, overdue } from "@/lib/messaging/followups";
+import { startSweeper } from "@/lib/routing/router";
 import { unread } from "@/lib/messaging/threads";
 import { referralState } from "@/lib/practice/referral-state";
 import { practicesOn } from "@/lib/practice/store";
@@ -12,14 +13,14 @@ export async function GET(req: Request) {
   const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   if (!practicesOn()) return json({ ok: true, unread: [], overdue: [], disputes: [] });
-  await sweepFollowUps();
+  startSweeper(); // reminders are posted by the sweeper, never by a read
   const threads: { leadId: string; referralId: string; firm: string; count: number }[] = [];
   for (const l of await store.list({}))
     for (const r of await store.referrals(l.id)) {
       const count = referralState(r.id).revokedAt ? 0 : unread(actor.id, r.id, "staff");
       if (count) threads.push({ leadId: l.id, referralId: r.id, firm: r.firm, count });
     }
-  const disputes = (await store.attorneys()).flatMap((a) => charges(a.id).filter((c) => c.status === "disputed").map((c) => ({ attorneyId: a.id, firm: a.firm, ref: c.ref, amountCents: c.amountCents })));
+  const disputes = actor.role !== "admin" ? [] : (await store.attorneys()).flatMap((a) => charges(a.id).filter((c) => c.status === "disputed").map((c) => ({ attorneyId: a.id, firm: a.firm, ref: c.ref, amountCents: c.amountCents })));
   return json({ ok: true, unread: threads, overdue: await overdue(), disputes });
 }
 

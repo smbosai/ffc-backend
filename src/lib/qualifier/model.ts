@@ -9,13 +9,13 @@ export type Question = (typeof QUESTIONS)[number];
 export const EXITS = ["lawyer", "human", "emergency", "self_harm", "stop", "advice_request", "wrongful_death", "third_party", "minor", "out_of_area"] as const;
 export type Exit = (typeof EXITS)[number];
 
-export interface ModelInput { lang: Lang; question: Question | "readback"; text: string /* already redacted */; known: Facts }
-export interface Extracted { represented?: "yes" | "no"; accidentType?: string; accidentDate?: string; state?: string; city?: string; injured?: "yes" | "no"; treatment?: "yes" | "notyet" | "no"; fault?: "no" | "partly" | "mostly" | "unsure"; policeReport?: "yes" | "no"; insuranceClaim?: "yes" | "no"; bestTime?: "morning" | "afternoon" | "evening"; confirm?: "yes" | "no" }
+export interface ModelInput { lang: Lang; question: Question | "readback" | "when" | "party"; text: string /* already redacted */; known: Facts }
+export interface Extracted { represented?: "yes" | "no"; accidentType?: string; accidentDate?: string; state?: string; city?: string; injured?: "yes" | "no"; treatment?: "yes" | "notyet" | "no"; fault?: "no" | "partly" | "mostly" | "unsure"; policeReport?: "yes" | "no"; insuranceClaim?: "yes" | "no"; bestTime?: "morning" | "afternoon" | "evening"; confirm?: "yes" | "no"; accidentWhen?: "week" | "month" | "year" | "older"; otherPartyType?: "person" | "company" | "unsure" }
 export interface ModelOutput { extracted: Extracted; exit: Exit | null; next: TemplateId | null }
 export interface QualifierModel { run(i: ModelInput): Promise<unknown> }
 
 const KEYS = new Set(["extracted", "exit", "next"]);
-const EX_KEYS = new Set(["represented", "accidentType", "accidentDate", "state", "city", "injured", "treatment", "fault", "policeReport", "insuranceClaim", "bestTime", "confirm"]);
+const EX_KEYS = new Set(["represented", "accidentType", "accidentDate", "state", "city", "injured", "treatment", "fault", "policeReport", "insuranceClaim", "bestTime", "confirm", "accidentWhen", "otherPartyType"]);
 
 /** Strict validation of whatever the model returned. Unknown keys, bad enums or unknown template ids reject the whole output. */
 export function parseModelOutput(raw: unknown): ModelOutput | null {
@@ -29,6 +29,7 @@ export function parseModelOutput(raw: unknown): ModelOutput | null {
   const yn = ["yes", "no"], out: Extracted = {};
   const enumv = (k: keyof Extracted, allowed: readonly string[]) => { if (e[k] === undefined) return true; if (typeof e[k] !== "string" || !allowed.includes(e[k] as string)) return false; (out as Record<string, unknown>)[k] = e[k]; return true; };
   if (!enumv("represented", yn) || !enumv("injured", yn) || !enumv("policeReport", yn) || !enumv("insuranceClaim", yn) || !enumv("confirm", yn)
+    || !enumv("accidentWhen", ["week", "month", "year", "older"]) || !enumv("otherPartyType", ["person", "company", "unsure"])
     || !enumv("treatment", ["yes", "notyet", "no"]) || !enumv("fault", ["no", "partly", "mostly", "unsure"]) || !enumv("bestTime", ["morning", "afternoon", "evening"])) return null;
   for (const k of ["accidentType", "accidentDate", "state", "city"] as const) {
     if (e[k] === undefined) continue;
