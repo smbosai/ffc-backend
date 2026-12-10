@@ -18,7 +18,17 @@ export type Lang = (typeof LANGS)[number];
 
 export type YesNo = "yes" | "no" | "";
 export type Treatment = "yes" | "notyet" | "no" | "";
-export type Fault = "no" | "partly" | "unsure" | "";
+// What the person said about fault. The website asks "was it mostly the OTHER side's fault?", so "yes" is stored as
+// other_side_mostly, which does NOT mean they were fault-free. "no" = not at all their fault (staff confirmed it, or the
+// old form's "Was it your fault? No"). "partly"/"unsure" are older values, read as partly_me / not_sure.
+export const FAULTS = ["", "no", "other_side_mostly", "partly_me", "mostly_me", "not_sure", "partly", "unsure"] as const;
+export type Fault = (typeof FAULTS)[number];
+export const FAULT_LABEL: Record<Fault, string> = { "": "", no: "Not their fault at all", other_side_mostly: "Mostly the other side", partly_me: "Partly their own", mostly_me: "Mostly their own", not_sure: "Not sure", partly: "Partly their own", unsure: "Not sure" };
+export const ACCIDENT_WHEN = ["week", "month", "year", "older"] as const; // used when no exact date is given
+export type AccidentWhen = (typeof ACCIDENT_WHEN)[number] | "";
+export type OtherPartyType = "person" | "company" | "unsure" | "";
+export const WHEN_LABEL = { week: "Within the last week", month: "Within the last month", year: "Within the last year", older: "Over a year ago", "": "" } as const;
+export const OTHER_PARTY_LABEL = { person: "A person", company: "A company or business", unsure: "Not sure", "": "" } as const;
 
 export interface Consent {
   given: boolean;
@@ -63,6 +73,9 @@ export interface Lead {
   fault: Fault;
   represented: YesNo; // already has a lawyer
   policeReport: YesNo;
+  accidentWhen: AccidentWhen;
+  otherPartyType: OtherPartyType; // informational: not used for routing yet
+  otherPartyCompany: string; // PII-adjacent: a firm sees it only after acknowledging
   qualifiedAt: string | null; // when the basic non-medical questions were completed
   qualifiedBy: "" | "form" | "ai" | "staff";
   consent: Consent;
@@ -104,7 +117,7 @@ export const SYSTEM_OUTCOMES: readonly string[] = ["expired", "withdrawn"];
 export type ReferralOutcome = (typeof REFERRAL_OUTCOMES)[number];
 
 /** Lead fields that may be shared with an attorney firm. Anything else is never copied. */
-export const SHAREABLE_FIELDS = ["name", "phone", "email", "bestTime", "language", "accidentType", "state", "city", "accidentDate", "where", "description", "injured", "treatment", "fault", "represented", "policeReport"] as const;
+export const SHAREABLE_FIELDS = ["name", "phone", "email", "bestTime", "language", "accidentType", "state", "city", "accidentDate", "where", "description", "injured", "treatment", "fault", "represented", "policeReport", "accidentWhen", "otherPartyType", "otherPartyCompany"] as const;
 export type ShareableField = (typeof SHAREABLE_FIELDS)[number];
 /** Shared by default; free-text `description` must be ticked on purpose. */
 export const DEFAULT_SHARED: ShareableField[] = SHAREABLE_FIELDS.filter((f) => f !== "description");

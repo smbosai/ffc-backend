@@ -50,6 +50,7 @@ export function LeadGrid({ leads, now }: { leads: Lead[]; now: number }) {
               <Link href={`/leads/${l.id}`} className="flex flex-col gap-1.5 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
                 <span className="flex items-baseline justify-between gap-3"><span className="truncate text-base font-medium">{l.name}</span><Age l={l} now={now} /></span>
                 <span className="text-muted-foreground">{type(l)} · {place(l)}</span>
+                {l.otherPartyType === "company" && <span className="truncate text-muted-foreground">Against a company{l.otherPartyCompany ? `: ${l.otherPartyCompany}` : ""}</span>}
                 <span className="text-muted-foreground"><span className="font-mono">{l.phone}</span> · {l.language.toUpperCase()}</span>
                 <span className="flex flex-wrap gap-1.5"><StatusBadge status={l.status} /><LawyerFlag l={l} /></span>
                 <Sla id={l.id} now={now} />

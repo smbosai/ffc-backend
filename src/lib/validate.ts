@@ -1,6 +1,6 @@
 import { consentText } from "./consent";
 import { PRACTICE_SLUGS, STATES, practiceSlug } from "./practices";
-import { LANGS, REFERRAL_METHODS, REFERRAL_OUTCOMES, SHAREABLE_FIELDS, STATUSES, SYSTEM_OUTCOMES, type Lang, type LeadStatus, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
+import { ACCIDENT_WHEN, FAULTS, LANGS, REFERRAL_METHODS, REFERRAL_OUTCOMES, SHAREABLE_FIELDS, STATUSES, SYSTEM_OUTCOMES, type Lang, type LeadStatus, type ReferralMethod, type ReferralOutcome, type ShareableField, type AccidentWhen, type Fault, type OtherPartyType } from "./types";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -12,7 +12,8 @@ export interface IntakeInput {
   name: string; phone: string; email: string; bestTime: "" | "morning" | "afternoon" | "evening";
   accidentType: string; date: string; where: string; description: string;
   policeReport: "yes" | "no" | "";
-  injured: "yes" | "no" | ""; treatment: "yes" | "notyet" | "no" | ""; fault: "no" | "partly" | "unsure" | ""; represented: "yes" | "no" | "";
+  injured: "yes" | "no" | ""; treatment: "yes" | "notyet" | "no" | ""; fault: Fault; represented: "yes" | "no" | "";
+  accidentWhen?: AccidentWhen; otherPartyType?: OtherPartyType; otherPartyCompany?: string;
   consentVersion: string; consentText: string;
   source: { url: string; state: string; city: string; practice: string; lang: Lang; utm: Record<string, string> };
 }
@@ -53,8 +54,9 @@ export function parseIntake(data: unknown): Result<IntakeInput> {
       policeReport: oneOf(d.policeReport, ["", "yes", "no"] as const, ""),
       injured: oneOf(d.injured, ["", "yes", "no"] as const, ""),
       treatment: oneOf(d.treatment, ["", "yes", "notyet", "no"] as const, ""),
-      fault: oneOf(d.fault, ["", "no", "partly", "unsure"] as const, ""),
+      fault: oneOf(d.fault, FAULTS, ""),
       represented: oneOf(d.represented, ["", "yes", "no"] as const, ""),
+      ...parseNewAnswers(d),
       consentVersion,
       consentText: text,
       source: {
@@ -64,6 +66,36 @@ export function parseIntake(data: unknown): Result<IntakeInput> {
     },
   };
 }
+
+function parseNewAnswers(d: Record<string, unknown>) {
+  const otherPartyType = oneOf(d.otherPartyType, ["", "person", "company", "unsure"] as const, "");
+  return {
+    accidentWhen: oneOf(d.accidentWhen, ["", ...ACCIDENT_WHEN] as const, ""),
+    otherPartyType,
+    // One line, capped; kept only when they said it was a company.
+    otherPartyCompany: otherPartyType === "company" ? str(typeof d.otherPartyCompany === "string" ? d.otherPartyCompany.replace(/[\u0000-\u001f\u007f]+/g, " ") : "", 120) : "",
+  };
+}
+
+/** Step 2 of the website form: answers for a lead already saved at step 1. No contact name or phone, no consent. */
+export function parseAnswers(data: Record<string, unknown>) {
+  const state = str(data.state, 20).toUpperCase();
+  const date = str(data.date, 10);
+  const email = str(data.email, 200);
+  return {
+    injured: oneOf(data.injured, ["", "yes", "no"] as const, ""),
+    represented: oneOf(data.represented, ["", "yes", "no"] as const, ""),
+    fault: oneOf(data.fault, FAULTS, ""),
+    accidentDate: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "",
+    state: (STATES as readonly string[]).includes(state) ? state : "",
+    accidentType: str(data.accidentType, 120),
+    description: str(data.desc, 4000),
+    email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? email : "",
+    bestTime: oneOf(data.bestTime, ["", "morning", "afternoon", "evening"] as const, ""),
+    ...parseNewAnswers(data),
+  };
+}
+export type Answers = ReturnType<typeof parseAnswers>;
 
 export function parseStatus(v: unknown): LeadStatus | null {
   return typeof v === "string" && (STATUSES as readonly string[]).includes(v) ? (v as LeadStatus) : null;
@@ -110,7 +142,7 @@ export function parseReferral(data: unknown): Result<ReferralInput> {
 export const parseOutcome = (v: unknown): ReferralOutcome | null =>
   typeof v === "string" && (REFERRAL_OUTCOMES as readonly string[]).includes(v) && !SYSTEM_OUTCOMES.includes(v) ? (v as ReferralOutcome) : null;
 
-export interface QualifierPatch { accidentType?: string; accidentDate?: string; state?: string; city?: string; injured?: "yes" | "no" | ""; treatment?: "yes" | "notyet" | "no" | ""; fault?: "no" | "partly" | "unsure" | ""; represented?: "yes" | "no" | ""; policeReport?: "yes" | "no" | ""; language?: Lang; bestTime?: "" | "morning" | "afternoon" | "evening" }
+export interface QualifierPatch { accidentType?: string; accidentDate?: string; state?: string; city?: string; injured?: "yes" | "no" | ""; treatment?: "yes" | "notyet" | "no" | ""; fault?: Fault; represented?: "yes" | "no" | ""; policeReport?: "yes" | "no" | ""; language?: Lang; bestTime?: "" | "morning" | "afternoon" | "evening" }
 /** Staff/AI-entered answers to the basic NON-medical questions. No diagnoses, no records. */
 export function parseQualifier(d: Record<string, unknown>): Result<QualifierPatch> {
   const o: QualifierPatch = {};
@@ -124,6 +156,6 @@ export function parseQualifier(d: Record<string, unknown>): Result<QualifierPatc
   if (d.city !== undefined) o.city = str(d.city, 80);
   if (d.state !== undefined) { const v = str(d.state, 20).toUpperCase(); if (v && !(STATES as readonly string[]).includes(v)) return { ok: false, error: "invalid_state" }; o.state = v; }
   if (d.accidentDate !== undefined) { const v = str(d.accidentDate, 10); if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return { ok: false, error: "invalid_date" }; o.accidentDate = v; }
-  if (!pick("injured", yn) || !pick("represented", yn) || !pick("policeReport", yn) || !pick("treatment", ["", "yes", "notyet", "no"]) || !pick("fault", ["", "no", "partly", "unsure"]) || !pick("language", LANGS) || !pick("bestTime", ["", "morning", "afternoon", "evening"])) return { ok: false, error: "invalid_answer" };
+  if (!pick("injured", yn) || !pick("represented", yn) || !pick("policeReport", yn) || !pick("treatment", ["", "yes", "notyet", "no"]) || !pick("fault", FAULTS) || !pick("language", LANGS) || !pick("bestTime", ["", "morning", "afternoon", "evening"])) return { ok: false, error: "invalid_answer" };
   return { ok: true, value: o };
 }

@@ -28,6 +28,9 @@ export const leads = pgTable(
     fault: text("fault").notNull().default(""),
     represented: text("represented").notNull().default(""),
     policeReport: text("police_report").notNull().default(""),
+    accidentWhen: text("accident_when").notNull().default(""),
+    otherPartyType: text("other_party_type").notNull().default(""),
+    otherPartyCompany: text("other_party_company").notNull().default(""),
     qualifiedAt: timestamp("qualified_at", { withTimezone: true }),
     qualifiedBy: text("qualified_by").notNull().default(""),
     // consent (TCPA): exact text + time + page

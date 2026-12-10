@@ -7,7 +7,7 @@ export const RoutingContext = createContext<Map<string, Routing>>(new Map());
 const TONE = { green: "bg-emerald-100 text-emerald-900", amber: "bg-amber-100 text-amber-900", red: "bg-red-100 text-red-900" };
 const tone = (sec: number) => (sec < 90 ? TONE.green : sec < 300 ? TONE.amber : TONE.red);
 const span = (sec: number) => (sec < 1 ? "under 1 s" : sec < 90 ? `${Math.round(sec)} s` : sec < 5400 ? `${Math.round(sec / 60)} min` : `${Math.round(sec / 3600)} h`);
-const words = (s: string) => s.replaceAll("_", " ");
+const words = (s: string) => (s === "self_reported_fault" ? "self-reported fault: staff to assess" : s.replaceAll("_", " "));
 
 /** The 90-second clock: time from submit to assigned, or how long it has waited and why. Nothing for leads never routed. */
 export function Sla({ id, now }: { id: string; now: number }) {

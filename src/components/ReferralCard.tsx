@@ -12,7 +12,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 const LABEL: Record<ShareableField, string> = {
   name: "Name", phone: "Phone", email: "Email", bestTime: "Best time to call", language: "Language", accidentType: "Accident type", state: "State", city: "City",
   accidentDate: "Accident date", where: "Where it happened", description: "Description (free text)", injured: "Injured", treatment: "Got treatment", fault: "At fault",
-  represented: "Already has a lawyer", policeReport: "Police report",
+  represented: "Already has a lawyer", policeReport: "Police report", accidentWhen: "When (approx.)", otherPartyType: "Other party", otherPartyCompany: "Other party company",
 };
 
 /** Matching attorneys, the "send to attorney" action with an explicit field picker, and referral history. */

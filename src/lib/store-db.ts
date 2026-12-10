@@ -1,3 +1,5 @@
+import { canComplete, emptyOnly } from "./intake-complete";
+import type { Answers } from "./validate";
 import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
@@ -18,7 +20,7 @@ function toLead(r: Row): Lead {
     accidentType: r.accidentType, state: r.state, city: r.city, accidentDate: r.accidentDate ?? "", where: r.where,
     description: r.description, injured: r.injured as Lead["injured"], treatment: r.treatment as Lead["treatment"],
     fault: r.fault as Lead["fault"], represented: r.represented as Lead["represented"],
-    policeReport: r.policeReport as Lead["policeReport"], qualifiedAt: r.qualifiedAt ? iso(r.qualifiedAt) : null, qualifiedBy: r.qualifiedBy as Lead["qualifiedBy"],
+    policeReport: r.policeReport as Lead["policeReport"], accidentWhen: r.accidentWhen as Lead["accidentWhen"], otherPartyType: r.otherPartyType as Lead["otherPartyType"], otherPartyCompany: r.otherPartyCompany, qualifiedAt: r.qualifiedAt ? iso(r.qualifiedAt) : null, qualifiedBy: r.qualifiedBy as Lead["qualifiedBy"],
     consent: { given: r.consentGiven, version: r.consentVersion, text: r.consentText, ip: r.consentIp, userAgent: r.consentUserAgent, at: iso(r.consentAt), sourceUrl: r.consentSourceUrl },
     source: {
       url: r.sourceUrl, state: r.state, city: r.city, practice: r.sourcePractice, lang: r.language as Lead["language"],
@@ -55,6 +57,21 @@ export class DbStore implements LeadStore {
     const [r] = await db().select().from(leads).where(eq(leads.id, id));
     return r ? toLead(r) : null;
   }
+  async completeIntake(key: string, answers: Answers) {
+    const [row] = await db().select().from(leads).where(eq(leads.intakeKey, key));
+    if (!row) return "not_found" as const;
+    const l = toLead(row);
+    if (!canComplete(l, (await this.referrals(l.id)).length)) return "closed" as const;
+    const patch = emptyOnly(l, answers);
+    // "Only if still empty" is part of the UPDATE itself, so a staff edit made meanwhile is never overwritten.
+    const set = Object.fromEntries(Object.entries(patch).map(([k, v]) => {
+      const col = leads[k as keyof Answers];
+      return [k, k === "accidentDate" ? sql`coalesce(${col}, ${v}::date)` : sql`case when ${col} = '' then ${v} else ${col} end`];
+    }));
+    const [r] = await db().update(leads).set({ ...set, updatedAt: new Date() }).where(eq(leads.id, l.id)).returning();
+    await this.record({ leadId: l.id, actor: "intake", action: "lead.updated", detail: { fields: Object.keys(patch).join(",") } });
+    return toLead(r);
+  }
   async create(input: IntakeInput, channel: Lead["source"]["channel"], meta: IntakeMeta) {
     const t = new Date();
     const key = meta.key || null;
@@ -68,6 +85,7 @@ export class DbStore implements LeadStore {
       accidentType: input.accidentType, state: input.source.state, city: input.source.city,
       accidentDate: input.date || null, where: input.where, description: input.description,
       injured: input.injured, treatment: input.treatment, fault: input.fault, represented: input.represented, policeReport: input.policeReport,
+      accidentWhen: input.accidentWhen ?? "", otherPartyType: input.otherPartyType ?? "", otherPartyCompany: input.otherPartyCompany ?? "",
       consentGiven: true, consentVersion: input.consentVersion, consentText: input.consentText, consentIp: meta.ip, consentUserAgent: meta.userAgent, consentAt: t, consentSourceUrl: input.source.url,
       sourceUrl: input.source.url, sourceChannel: channel, sourcePractice: input.source.practice, utm: input.source.utm,
     }).onConflictDoNothing({ target: leads.intakeKey }).returning();

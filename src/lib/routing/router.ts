@@ -74,6 +74,16 @@ export async function processLead(leadId: string): Promise<Routing | null> {
   }
 }
 
+/** New answers arrived: look again at a lead still waiting in the staff queue. The clock restarts at the answers. */
+export async function reprocess(leadId: string): Promise<Routing | null> {
+  const r = state().records.get(leadId);
+  if (r && (!r.queue || r.assignedAt)) return r; // assigned, or being processed right now
+  state().records.delete(leadId);
+  const out = await processLead(leadId);
+  if (out && r) out.submittedAt = new Date(Date.now()).toISOString();
+  return out;
+}
+
 /** Give a qualified lead to the next eligible firm that has not had it yet, through the same guards as a manual referral. */
 async function assign(r: Routing): Promise<Routing> {
   const s = state();

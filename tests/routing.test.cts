@@ -22,7 +22,7 @@ test("rules: qualified, not qualified with a reason, needs review", async () => 
   assert.ok((await q({ accidentType: "Wrongful Death" })).reasons.includes("wrongful_death")); // from the type, not only the page
   assert.deepEqual(await q({}), { outcome: "qualified", reasons: [] });
   assert.deepEqual((await q({ represented: "yes" })).reasons, ["has_lawyer"]);
-  assert.equal((await q({ injured: "no" })).outcome, "not_qualified");
+  assert.deepEqual(await q({ injured: "no" }), { outcome: "needs_review", reasons: ["not_injured"] }); // not a hard fact
   assert.equal((await q({}, "TX")).outcome, "not_qualified");
   assert.ok((await q({ date: "" })).reasons.includes("missing_accident_date"));
   assert.ok((await q({}, "")).reasons.includes("missing_state"));
