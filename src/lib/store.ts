@@ -14,7 +14,8 @@ export interface LeadStore {
   list(f: LeadFilters): Promise<Lead[]>;
   get(id: string): Promise<Lead | null>;
   create(input: IntakeInput, channel: Lead["source"]["channel"], meta: IntakeMeta): Promise<Lead & { duplicate?: boolean }>;
-  setStatus(id: string, status: LeadStatus, actor: string): Promise<Lead | null>;
+  /** With `expected`, writes only if the status is still that (else "conflict"). */
+  setStatus(id: string, status: LeadStatus, actor: string, expected?: LeadStatus): Promise<Lead | "conflict" | null>;
   notes(leadId: string): Promise<Note[]>;
   addNote(leadId: string, author: string, body: string): Promise<Note | null>;
   audit(leadId: string): Promise<AuditEvent[]>;
@@ -112,9 +113,10 @@ class MemoryStore implements LeadStore {
     await this.record({ leadId: lead.id, actor: "intake", action: "lead.created", detail: { channel } });
     return lead;
   }
-  async setStatus(id: string, status: LeadStatus, actor: string) {
+  async setStatus(id: string, status: LeadStatus, actor: string, expected?: LeadStatus) {
     const l = this.leads.get(id);
     if (!l) return null;
+    if (expected && l.status !== expected) return "conflict" as const;
     const from = l.status;
     l.status = status; l.updatedAt = now();
     await this.record({ leadId: id, actor, action: "lead.status_changed", detail: { from, to: status } });

@@ -78,10 +78,12 @@ export class DbStore implements LeadStore {
     await this.record({ leadId: r.id, actor: "intake", action: "lead.created", detail: { channel } });
     return toLead(r);
   }
-  async setStatus(id: string, status: LeadStatus, actor: string) {
+  async setStatus(id: string, status: LeadStatus, actor: string, expected?: LeadStatus) {
     const before = await this.get(id);
     if (!before) return null;
-    const [r] = await db().update(leads).set({ status, updatedAt: new Date() }).where(eq(leads.id, id)).returning();
+    // The expected status is part of the UPDATE, so two people moving the same lead cannot both succeed.
+    const [r] = await db().update(leads).set({ status, updatedAt: new Date() }).where(and(eq(leads.id, id), expected ? eq(leads.status, expected) : undefined)).returning();
+    if (!r) return "conflict" as const;
     await this.record({ leadId: id, actor, action: "lead.status_changed", detail: { from: before.status, to: status } });
     return toLead(r);
   }

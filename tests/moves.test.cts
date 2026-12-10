@@ -19,6 +19,19 @@ test("move table: every pair is either allowed or refused with a reason", () => 
   assert.match(moveError({ status: "contacted" }, "signed")!, /sent to an attorney/);
 });
 
+test("only the rules qualifier may go New -> Qualified, and nothing else", () => {
+  assert.equal(moveError({ status: "new" }, "qualified", "system"), null);
+  assert.notEqual(moveError({ status: "new" }, "qualified"), null);
+  for (const from of STATUSES) for (const to of STATUSES)
+    if (from !== to && !(from === "new" && to === "qualified")) assert.notEqual(moveError({ status: from }, to, "system"), null, `${from} -> ${to}`);
+});
+
+test("a move decided on a stale status is refused by the store, with no audit row", async () => {
+  assert.equal(await store.setStatus("sample-0", "contacted", "t", "qualified"), "conflict");
+  assert.equal((await store.get("sample-0"))!.status, "new");
+  assert.equal((await store.audit("sample-0")).some((e) => e.action === "lead.status_changed"), false);
+});
+
 test("referral needs a qualified lead without a lawyer", () => {
   assert.equal(referBlock({ status: "qualified", represented: "no" }), null);
   assert.equal(referBlock({ status: "new", represented: "no" }), "not_qualified");
