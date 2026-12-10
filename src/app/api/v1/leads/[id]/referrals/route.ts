@@ -27,6 +27,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/r
   if (out === "represented") return json({ ok: false, error: "already_represented" }, 409);
   if (out === "not_qualified") return json({ ok: false, error: "not_qualified" }, 409);
   if (out === "inactive") return json({ ok: false, error: "attorney_inactive" }, 409);
+  if (out === "paused") return json({ ok: false, error: "attorney_paused" }, 409);
   if (out === "not_a_match") return json({ ok: false, error: "attorney_not_a_match" }, 409);
   return json({ ok: true, referral: out }, 201);
 }

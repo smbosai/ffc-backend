@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 delete process.env.FFC_LEADS_DATABASE_URL;
 import { store, SAMPLE_ATTORNEYS } from "../src/lib/store";
 import { qualify } from "../src/lib/routing/qualify";
+import { pauses } from "../src/lib/receiving";
 import { assignStats, candidates, processLead, setProfile } from "../src/lib/routing/router";
 import type { IntakeInput } from "../src/lib/validate";
 
@@ -15,7 +16,7 @@ const input = (o: Partial<IntakeInput> = {}, state = "FL", lang: "en" | "es" = "
 const create = (i: IntakeInput) => store.create(i, "website", { ip: "", userAgent: "" });
 const firmFor = (states: string[], extra: Partial<(typeof SAMPLE_ATTORNEYS)[number]> = {}) =>
   store.createAttorney({ firm: "FAKE Route Firm", contactName: "x", phone: "5550100181", email: "r@example.com", states, cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "", ...extra }, "t");
-const verified = { accepting: true, capacity: 5, licenseVerified: true };
+const verified = { capacity: 5, licenseVerified: true };
 
 test("rules: qualified, not qualified with a reason, needs review", async () => {
   const q = async (o: Partial<IntakeInput>, state = "FL") => qualify(await create(input(o, state)));
@@ -49,7 +50,7 @@ test("a qualified lead is assigned in under 90 s, through the referral service, 
 
 test("ineligible firms are never picked: paused, not accepting, full, unverified, wrong state", async () => {
   const paused = await firmFor(["SC"], { active: false }); setProfile(paused.id, verified);
-  const closed = await firmFor(["SC"]); setProfile(closed.id, { ...verified, accepting: false });
+  const closed = await firmFor(["SC"]); setProfile(closed.id, verified); pauses().set(closed.id, { by: "ffc", reason: "capacity", note: "", resumeOn: "", at: "" });
   const full = await firmFor(["SC"]); setProfile(full.id, { ...verified, capacity: 0 });
   await firmFor(["SC"]); // no profile = not license-verified
   const far = await firmFor(["MS"]); setProfile(far.id, verified);

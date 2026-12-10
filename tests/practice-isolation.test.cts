@@ -34,7 +34,7 @@ const newLead = async (state: string, name: string) => store.create({
 }, "website", { ip: "", userAgent: "" });
 const makeFirm = async (name: string, states: string[]) => {
   const a = await store.createAttorney({ firm: name, contactName: "x", phone: "5550100191", email: "f@example.com", states, cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t");
-  setProfile(a.id, { accepting: true, capacity: 20, licenseVerified: true });
+  setProfile(a.id, { capacity: 20, licenseVerified: true });
   return a;
 };
 

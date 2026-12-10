@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { REFER_BLOCK_TEXT, referBlock } from "@/lib/moves";
 import { DEFAULT_SHARED, REFERRAL_METHODS, REFERRAL_OUTCOMES, SHAREABLE_FIELDS, SYSTEM_OUTCOMES, type Attorney, type Lead, type Referral, type ShareableField } from "@/lib/types";
+import { StateBadges } from "@/components/CoverageCard";
+import { ReceivingBadge } from "@/components/ReceivingSwitch";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -42,7 +44,7 @@ export function ReferralCard({ lead, onChanged, startOpen = false, onCancel }: {
     setMsg("Sending…");
     const { status, data } = await api<{ error?: string }>(`/api/v1/leads/${lead.id}/referrals`, { method: "POST", body: JSON.stringify({ attorneyId, fields, method, note }) });
     if (status === 201) { setOpen(false); setNote(""); setMsg(""); await load(); onChanged(); }
-    else setMsg(({ consent_required: "No stored consent for this lead.", already_represented: "This person already has a lawyer.", not_qualified: REFER_BLOCK_TEXT.not_qualified, ai_review_required: "Review the AI suggestion on this lead first.", attorney_inactive: "That attorney client is paused.", attorney_not_a_match: "That attorney does not cover this lead." } as Record<string, string>)[data.error ?? ""] ?? "Could not record the referral.");
+    else setMsg(({ consent_required: "No stored consent for this lead.", already_represented: "This person already has a lawyer.", not_qualified: REFER_BLOCK_TEXT.not_qualified, ai_review_required: "Review the AI suggestion on this lead first.", attorney_inactive: "That firm's account is off.", attorney_paused: "That firm is paused and is not receiving leads.", attorney_not_a_match: "That attorney does not cover this lead." } as Record<string, string>)[data.error ?? ""] ?? "Could not record the referral.");
   }
   async function outcome(id: string, value: string) {
     await api(`/api/v1/referrals/${id}`, { method: "PATCH", body: JSON.stringify({ outcome: value }) });
@@ -56,7 +58,7 @@ export function ReferralCard({ lead, onChanged, startOpen = false, onCancel }: {
       <p className="mt-1 text-xs text-slate-500">We connect and refer; we are not a law firm.</p>
       <h3 className="mt-2 text-sm font-medium">Matches for {lead.state || "?"} · {lead.language.toUpperCase()}</h3>
       {matches.length === 0 && <p className="text-sm text-slate-500">No active attorney covers this lead yet.</p>}
-      <ul className="my-1 flex flex-col gap-1">{matches.map((a) => <li key={a.id} className="rounded-lg bg-slate-50 p-2 text-sm"><b>{a.firm}</b> <span className="text-slate-500">{a.states.join(" ")}</span></li>)}</ul>
+      <ul className="my-1 flex flex-col gap-1">{matches.map((a) => <li key={a.id} className="rounded-lg bg-slate-50 p-2 text-sm"><b>{a.firm}</b> <StateBadges states={a.states} /> <ReceivingBadge on /></li>)}</ul>
 
       {lead.represented === "yes" ? (
         <p role="note" className="mt-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-900">This person says they already have a lawyer, so they cannot be sent to an attorney client.</p>
