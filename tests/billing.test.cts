@@ -8,6 +8,10 @@ import { store } from "../src/lib/store";
 import { charges } from "../src/lib/billing/ledger";
 import { addTerms, BILLING_DEFAULTS, feeFor, parseTerms, signedFeeOn, termsOk, termsVersion } from "../src/lib/billing/terms";
 import { createFirstOwner, practiceBilling, requirePractice } from "../src/lib/practice/store";
+import { withdraw } from "../src/lib/routing/router";
+import { POST as confirm } from "../src/app/api/v1/leads/[id]/referrals/[referralId]/confirm/route";
+import { GET as myLead } from "../src/app/api/v1/practice/referrals/[id]/route";
+import { upcomingTerms } from "../src/lib/billing/terms";
 import { POST as login } from "../src/app/api/v1/practice/login/route";
 import { POST as join } from "../src/app/api/v1/practice/invites/accept/route";
 import { GET as billing, POST as acceptBilling } from "../src/app/api/v1/practice/billing/route";
@@ -119,7 +123,11 @@ test("only an admin publishes terms; they are validated, never backdated; overri
   assert.equal((await publish(req(f.token, "POST", body), ctx(f.id))).status, 401);
   for (const bad of [{ ...body, effectiveOn: "2020-01-01" }, { ...body, leadFeeCents: -1 }, { ...body, leadFeeCents: 1.5 }, { ...body, billingDay: 31 }, { ...body, overrides: [{ state: "NY", leadFeeCents: 1 }] }])
     assert.equal((await publish(req("dev-token", "POST", bad), ctx(f.id))).status, 422);
-  assert.equal((await publish(req("dev-token", "POST", body), ctx(f.id))).status, 201);
+  const short = await publish(req("dev-token", "POST", body), ctx(f.id));
+  assert.deepEqual([short.status, (await short.json()).error], [422, "notice_required"]);
+  assert.equal((await publish(req("dev-token", "POST", { ...body, noticeReason: "FAKE agreed on a call" }), ctx(f.id))).status, 201);
+  const audit = (await store.audit(null as never)).find((e) => e.action === "billing.terms_published" && e.detail.attorneyId === f.id)!;
+  assert.equal(audit.detail.shortNoticeReason, "FAKE agreed on a call");
   const t = termsVersion(f.id, 2)!;
   assert.deepEqual([feeFor(t, "leadFeeCents", "SC", "car-accidents"), feeFor(t, "leadFeeCents", "SC", "dog-bites"), feeFor(t, "leadFeeCents", "GA", "car-accidents")], [300, 200, 100]);
   assert.deepEqual([t.billingDay, t.dueDays, t.prorate], [BILLING_DEFAULTS.billingDay, BILLING_DEFAULTS.dueDays, true]);
@@ -139,4 +147,44 @@ test("the signed-case fee is hard-off with a database or in production", () => {
     if (before.url === undefined) delete env.FFC_LEADS_DATABASE_URL; else env.FFC_LEADS_DATABASE_URL = before.url;
     if (before.node === undefined) delete env.NODE_ENV; else env.NODE_ENV = before.node;
   }
+});
+
+test("the AI chat's stop reasons are credit reason codes; a billable flag counts for nothing", async () => {
+  const f = await firm("FAKE Money Chat");
+  for (const reason of ["client_has_lawyer", "do_not_contact"]) {
+    const s = await send(f.id);
+    await ack(f.token, s.ref);
+    await withdraw(s.lead.id, "ai:chat-v1", { reason });
+    assert.deepEqual(owed(f.id, s.ref).sort(), [["credit", -10000, "accrued"], ["lead_fee", 10000, "accrued"]], reason);
+  }
+  const kept = await send(f.id);
+  await ack(f.token, kept.ref);
+  await withdraw(kept.lead.id, "ai:chat-v1", { reason: "other", billable: "no" });
+  assert.deepEqual(owed(f.id, kept.ref), [["lead_fee", 10000, "accrued"]]);
+});
+
+test("an admin records a phone or email confirmation: same fee, once, and the firm sees the lead", async () => {
+  const f = await firm("FAKE Money Phone");
+  const s = await send(f.id);
+  const call = (token: string, body: unknown) => confirm(req(token, "POST", body), { params: Promise.resolve({ id: s.lead.id, referralId: s.ref }) } as never);
+  assert.equal((await call("dev-agent-token", { how: "phone" })).status, 403);
+  assert.equal((await call(f.token, { how: "phone" })).status, 401);
+  assert.equal((await call("dev-token", { how: "fax" })).status, 422);
+  assert.deepEqual(owed(f.id), []);
+  assert.equal((await call("dev-token", { how: "phone", note: "FAKE Pat said yes" })).status, 200);
+  assert.equal((await call("dev-token", { how: "email" })).status, 409);
+  await ack(f.token, s.ref);
+  assert.deepEqual(owed(f.id), [["lead_fee", 10000, "accrued"]]);
+  const row = (await store.audit(s.lead.id)).find((e) => e.action === "referral.confirmed_by_staff")!;
+  assert.equal(JSON.stringify(row.detail).includes("Pat"), false);
+  assert.equal((await (await myLead(req(f.token), ctx(s.ref))).json()).referral.contact.name, "FAKE Money Person");
+});
+
+test("the owner is told the deadline for terms that start later", async () => {
+  const f = await firm("FAKE Money Deadline");
+  assert.equal(upcomingTerms(f.id), null);
+  const later = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+  addTerms(f.id, { ...termsVersion(f.id, 1)!, effectiveOn: later }, "t");
+  assert.deepEqual(upcomingTerms(f.id), { version: 2, effectiveOn: later });
+  assert.equal(termsOk(f.id), true); // still receiving until then
 });

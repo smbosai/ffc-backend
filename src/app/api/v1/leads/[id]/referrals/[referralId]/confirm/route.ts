@@ -1,0 +1,18 @@
+import { CONFIRM_METHODS, confirmByStaff } from "@/lib/practice/staff-confirm";
+import { practicesOn } from "@/lib/practice/store";
+import { forbidden, json, requireStaff, unauthorized, unavailable } from "@/lib/session";
+
+// FFC admin only. Body: { how: "phone" | "email", note? }
+export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/referrals/[referralId]/confirm">) {
+  const down = unavailable(); if (down) return down;
+  const actor = await requireStaff(req);
+  if (!actor) return unauthorized(req);
+  if (actor.role !== "admin") return forbidden();
+  if (!practicesOn()) return json({ ok: false, error: "not_available" }, 404);
+  const b = await req.json().catch(() => null);
+  if (!CONFIRM_METHODS.includes(b?.how)) return json({ ok: false, error: "invalid_body" }, 422);
+  const { id, referralId } = await ctx.params;
+  const out = await confirmByStaff(id, referralId, actor.id, b.how, typeof b.note === "string" ? b.note.trim().slice(0, 500) : "");
+  if (out === "not_found") return json({ ok: false, error: out }, 404);
+  return out === "ok" ? json({ ok: true }) : json({ ok: false, error: out }, 409);
+}

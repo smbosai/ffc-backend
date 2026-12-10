@@ -18,7 +18,7 @@ import { PRACTICE_KEY, practiceApi } from "./client";
 type Row = { id: string; ref: string; assignedAt: string; acknowledgeBy: string | null; acknowledgedAt: string | null; outcome: string; summary: Record<string, string> };
 type Detail = Row & { contact: Record<string, string> | null; notes: { body: string; at: string; by: string }[] };
 type Member = { id: string; email: string; name: string; role: string; active: boolean };
-type Me = { role: "owner" | "staff"; firm: string; name: string; receiving: boolean; pausedBy: "" | "ffc" | "firm"; resumeOn: string; coverage: { states: string[]; accidentTypes: string[]; languages: string[] }; termsNeeded: boolean; referrals: Row[] };
+type Me = { role: "owner" | "staff"; firm: string; name: string; receiving: boolean; pausedBy: "" | "ffc" | "firm"; resumeOn: string; coverage: { states: string[]; accidentTypes: string[]; languages: string[] }; termsNeeded: boolean; termsDue: { version: number; effectiveOn: string } | null; referrals: Row[] };
 const control = "min-h-11 text-base";
 const yes = (v: string) => (v === "yes" ? "yes" : v === "no" ? "no" : v === "notyet" ? "not yet" : "unknown");
 
@@ -58,6 +58,7 @@ export default function Portal({ samplePassword }: { samplePassword: string }) {
         </div>
         <p className="mb-3 text-sm text-muted-foreground">You receive leads from <StateBadges states={me.coverage.states} /> · {me.coverage.accidentTypes.length ? me.coverage.accidentTypes.map((t) => PRACTICES.find((p) => p.slug === t)?.name ?? t).join(", ") : "all accident types"} · {me.coverage.languages.map((l) => (l === "es" ? "Spanish" : "English")).join(" and ")}. To change this, contact FaultFreeClaims.</p>
         {me.termsNeeded && <p role="alert" className="mb-3 rounded-lg bg-amber-100 p-2 text-sm text-amber-900">You will not receive new leads until {me.role === "owner" ? "you accept your current terms, under Billing." : "an owner accepts your firm's current terms."}</p>}
+        {me.termsDue && <p role="alert" className="mb-3 rounded-lg bg-amber-100 p-2 text-sm text-amber-900">Accept terms version {me.termsDue.version} before {me.termsDue.effectiveOn}, under Billing, or your firm stops receiving new leads that day.</p>}
         <Tabs defaultValue="leads">
           <TabsList><TabsTrigger value="leads">Leads{waiting ? ` (${waiting} waiting)` : ""}</TabsTrigger>{me.role === "owner" && <><TabsTrigger value="billing">Billing</TabsTrigger><TabsTrigger value="team">Team</TabsTrigger></>}</TabsList>
           <TabsContent value="leads">

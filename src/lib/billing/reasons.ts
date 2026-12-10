@@ -1,0 +1,12 @@
+// THE list of withdrawal reason codes that credit an acknowledged lead back to the firm. The reason code is the only
+// thing billing looks at: whoever takes a lead back (staff, router, AI chat) passes one of these codes, or the lead
+// stays billable. Plain data, safe to import anywhere.
+export const CREDIT_REASONS = {
+  duplicate: "Duplicate lead",
+  invalid_contact: "Wrong or invalid contact details",
+  test: "Test lead",
+  mistake: "Moved by mistake",
+  client_has_lawyer: "The person already has a lawyer",
+  do_not_contact: "The person asked not to be contacted",
+} as const;
+export type CreditReason = keyof typeof CREDIT_REASONS;

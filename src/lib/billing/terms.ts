@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import { usingDatabase } from "../mode";
 import { PRACTICES, STATES } from "../practices";
+import { CREDIT_REASONS } from "./reasons";
 
 export const billingOn = () => !usingDatabase() && process.env.NODE_ENV !== "production";
 /** The signed-case fee exists in sample mode ONLY. Hard-off in code with a database or in production: counsel decides. */
@@ -11,7 +12,9 @@ export const signedFeeOn = () => !usingDatabase() && process.env.NODE_ENV !== "p
 export const SIGNED_FEE_WARNING = "Requires counsel approval per state";
 
 /** Settings. Each version stores its own values, so a firm is always billed by what it accepted. */
-export const BILLING_DEFAULTS = { billingDay: 1, dueDays: 15, prorate: true, creditReasons: ["duplicate", "invalid_contact", "test", "mistake"] };
+export const BILLING_DEFAULTS = { billingDay: 1, dueDays: 15, prorate: true, creditReasons: Object.keys(CREDIT_REASONS) };
+/** New terms give the firm this much warning, unless an admin gives a reason for less (audited). */
+export const NOTICE_DAYS = 7;
 
 export interface Override { state: string; practice: string; leadFeeCents: number | null; signedFeeCents: number | null } // "" = any
 export interface TermsInput {
@@ -51,6 +54,13 @@ export function termsOk(attorneyId: string, now?: number): boolean {
   return Boolean(t && acceptanceOf(attorneyId, t.version));
 }
 
+/** A version still to come that the owner has not accepted: the deadline to show them. */
+export function upcomingTerms(attorneyId: string, now?: number): { version: number; effectiveOn: string } | null {
+  if (!billingOn()) return null;
+  const t = termsFor(attorneyId).find((x) => x.effectiveOn > today(now) && !acceptanceOf(attorneyId, x.version));
+  return t ? { version: t.version, effectiveOn: t.effectiveOn } : null;
+}
+
 /** The words the owner accepts. Their hash is stored with the acceptance. */
 export function termsText(t: TermsInput & { version: number }): string {
   const fee = (o: Override) => [o.state || "any state", o.practice || "any accident type", o.leadFeeCents === null ? "" : `lead ${money(o.leadFeeCents)}`, o.signedFeeCents === null ? "" : `signed case ${money(o.signedFeeCents)}`].filter(Boolean).join(", ");
@@ -72,10 +82,14 @@ const cents = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 && (v a
 const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
 const int = (v: unknown, min: number, max: number, dflt: number) => (v === undefined ? dflt : Number.isInteger(v) && (v as number) >= min && (v as number) <= max ? (v as number) : null);
 
+export const noticeReason = (b: Record<string, unknown>) => (typeof b.noticeReason === "string" ? b.noticeReason.trim().slice(0, 200) : "");
+
 /** Reads a new version from a request. Returns an error code instead when something is wrong. */
 export function parseTerms(b: Record<string, unknown>, attorneyId: string, now = Date.now()): TermsInput | string {
   const last = termsFor(attorneyId).at(-1);
   if (!isDate(b.effectiveOn) || b.effectiveOn < today(now) || (last && b.effectiveOn < last.effectiveOn)) return "effective_date"; // never backdated
+  // A firm already receiving leads gets notice. (With no terms in force it receives nothing, so there is nothing to protect.)
+  if (inForce(attorneyId, now) && b.effectiveOn < today(now + NOTICE_DAYS * 86_400_000) && !noticeReason(b)) return "notice_required";
   const leadFeeCents = cents(b.leadFeeCents ?? 0), signedFeeCents = cents(b.signedFeeCents ?? 0), monthlyFeeCents = cents(b.monthlyFeeCents ?? 0);
   if (leadFeeCents === null || signedFeeCents === null || monthlyFeeCents === null) return "amount";
   const billingDay = int(b.billingDay, 1, 28, BILLING_DEFAULTS.billingDay), dueDays = int(b.dueDays, 0, 90, BILLING_DEFAULTS.dueDays);

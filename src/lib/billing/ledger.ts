@@ -38,7 +38,7 @@ export async function chargeLeadFee(r: Referral, actor: string) {
   if (t && lead) await add(r, "lead_fee", feeFor(t, "leadFeeCents", lead.state, lead.source.practice), t.version, actor);
 }
 
-/** Staff took the lead back. An acknowledged lead stays billable unless the reason is on the accepted terms' credit list. */
+/** The lead was taken back. An acknowledged lead stays billable unless the reason code is on the accepted terms' credit list (./reasons). */
 export async function creditOnWithdraw(r: Referral, reason: string, actor: string) {
   const c = chargeOf(r.id, "lead_fee"), t = pinnedTerms(r.id, r.attorneyId);
   if (c && t?.creditReasons.includes(reason)) await add(r, "credit", -c.amountCents, c.termsVersion, actor);

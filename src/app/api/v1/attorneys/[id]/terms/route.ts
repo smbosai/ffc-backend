@@ -1,5 +1,5 @@
 import { charges } from "@/lib/billing/ledger";
-import { acceptanceOf, addTerms, billingOn, inForce, parseTerms, signedFeeOn, termsFor, termsOk, termsText } from "@/lib/billing/terms";
+import { acceptanceOf, addTerms, billingOn, inForce, noticeReason, parseTerms, signedFeeOn, termsFor, termsOk, termsText } from "@/lib/billing/terms";
 import { forbidden, json, requireStaff, unauthorized } from "@/lib/session";
 import { store } from "@/lib/store";
 
@@ -31,6 +31,6 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/attorneys/[i
   const input = parseTerms(b as Record<string, unknown>, id);
   if (typeof input === "string") return json({ ok: false, error: input }, 422);
   const t = addTerms(id, input, actor.id);
-  await store.record({ leadId: null, actor: actor.id, action: "billing.terms_published", detail: { attorneyId: id, version: String(t.version), effectiveOn: t.effectiveOn, leadFee: String(t.leadFeeCents), signedFee: String(t.signedFeeCents), monthlyFee: String(t.monthlyFeeCents) } });
+  await store.record({ leadId: null, actor: actor.id, action: "billing.terms_published", detail: { attorneyId: id, version: String(t.version), effectiveOn: t.effectiveOn, leadFee: String(t.leadFeeCents), signedFee: String(t.signedFeeCents), monthlyFee: String(t.monthlyFeeCents), ...(noticeReason(b) ? { shortNoticeReason: noticeReason(b) } : {}) } });
   return json({ ok: true, version: t.version }, 201);
 }

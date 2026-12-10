@@ -15,7 +15,7 @@ type Version = { version: number; effectiveOn: string; current: boolean; text: s
 type Data = { versions: Version[]; receivingAllowed: boolean; signedFee: boolean; ledger: LedgerRow[] };
 const toDollars = (c: number) => (c / 100).toString();
 const toCents = (v: string) => Math.round(Number(v || 0) * 100);
-const ERRORS: Record<string, string> = { effective_date: "The effective date cannot be in the past, or before the previous version's.", amount: "Check the amounts.", billing_settings: "Billing day is 1 to 28 and due days 0 to 90.", override: "Each different price needs a state or an accident type, and an amount.", monthly_dates: "The monthly fee ends before it starts." };
+const ERRORS: Record<string, string> = { effective_date: "The effective date cannot be in the past, or before the previous version's.", amount: "Check the amounts.", billing_settings: "Billing day is 1 to 28 and due days 0 to 90.", override: "Each different price needs a state or an accident type, and an amount.", monthly_dates: "The monthly fee ends before it starts.", notice_required: "Give a reason for less than 7 days' notice." };
 
 /** FFC admin: a firm's terms (flat fees only) and what it owes. A new version never edits an old one. */
 export function TermsCard({ firmId }: { firmId: string }) {
@@ -24,6 +24,7 @@ export function TermsCard({ firmId }: { firmId: string }) {
   const [overrides, setOverrides] = useState<Override[]>([]);
   const [o, setO] = useState({ state: "", practice: "", lead: "" });
   const [msg, setMsg] = useState("");
+  const [why, setWhy] = useState("");
   const load = useCallback(async () => { const r = await api<Data>(`/api/v1/attorneys/${firmId}/terms`); if (r.status === 200) setData(r.data); }, [firmId]);
   useEffect(() => { void load(); }, [load]); // eslint-disable-line react-hooks/set-state-in-effect -- fetch on mount
   if (!data) return null; // not an admin, or billing is not available
@@ -31,13 +32,13 @@ export function TermsCard({ firmId }: { firmId: string }) {
   const latest = data.versions[0];
   const start = () => {
     const t = latest?.terms;
-    setMsg(""); setOverrides(t?.overrides ?? []);
-    setForm({ effectiveOn: new Date().toISOString().slice(0, 10), lead: toDollars(t?.leadFeeCents ?? 0), signed: toDollars(t?.signedFeeCents ?? 0), monthly: toDollars(t?.monthlyFeeCents ?? 0), monthlyStart: t?.monthlyStart ?? "", monthlyEnd: t?.monthlyEnd ?? "", billingDay: String(t?.billingDay ?? 1), dueDays: String(t?.dueDays ?? 15), notes: "" });
+    setMsg(""); setWhy(""); setOverrides(t?.overrides ?? []);
+    setForm({ effectiveOn: new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10), lead: toDollars(t?.leadFeeCents ?? 0), signed: toDollars(t?.signedFeeCents ?? 0), monthly: toDollars(t?.monthlyFeeCents ?? 0), monthlyStart: t?.monthlyStart ?? "", monthlyEnd: t?.monthlyEnd ?? "", billingDay: String(t?.billingDay ?? 1), dueDays: String(t?.dueDays ?? 15), notes: "" });
   };
   async function publish(e: React.FormEvent) {
     e.preventDefault();
     if (!form) return;
-    const r = await api<{ error?: string }>(`/api/v1/attorneys/${firmId}/terms`, { method: "POST", body: JSON.stringify({ effectiveOn: form.effectiveOn, leadFeeCents: toCents(form.lead), signedFeeCents: toCents(form.signed), monthlyFeeCents: toCents(form.monthly), monthlyStart: form.monthlyStart || undefined, monthlyEnd: form.monthlyEnd || undefined, billingDay: Number(form.billingDay), dueDays: Number(form.dueDays), notes: form.notes, overrides }) });
+    const r = await api<{ error?: string }>(`/api/v1/attorneys/${firmId}/terms`, { method: "POST", body: JSON.stringify({ effectiveOn: form.effectiveOn, leadFeeCents: toCents(form.lead), signedFeeCents: toCents(form.signed), monthlyFeeCents: toCents(form.monthly), monthlyStart: form.monthlyStart || undefined, monthlyEnd: form.monthlyEnd || undefined, billingDay: Number(form.billingDay), dueDays: Number(form.dueDays), notes: form.notes, overrides, noticeReason: why }) });
     if (r.status !== 201) { setMsg(ERRORS[r.data.error ?? ""] ?? "Could not publish."); return; }
     setForm(null); setMsg("Published. The firm's owner must accept it."); await load();
   }
@@ -79,6 +80,13 @@ export function TermsCard({ firmId }: { firmId: string }) {
             </div>
           </fieldset>
           {field("notes", "Billing notes (the firm sees these)")}
+          {form.effectiveOn <= new Date().toISOString().slice(0, 10)
+            ? <p role="alert" className="rounded-lg bg-amber-100 p-2 text-sm font-medium text-amber-900">This firm will stop receiving leads until its owner accepts.</p>
+            : <p className="text-sm text-muted-foreground">This firm will stop receiving leads on {form.effectiveOn} unless its owner has accepted by then.</p>}
+          {data.versions.some((v) => v.current) && form.effectiveOn < new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10) && ( // eslint-disable-line react-hooks/purity -- compares against today's date
+            <Label className="flex flex-col items-start gap-1 font-normal">Why less than 7 days&apos; notice? (recorded)
+              <Input required value={why} onChange={(e) => setWhy(e.target.value)} className="min-h-11 text-base" /></Label>
+          )}
           <div className="flex gap-2"><Button type="submit" className="min-h-11 px-4">Publish version {(latest?.version ?? 0) + 1}</Button><Button type="button" variant="outline" className="min-h-11" onClick={() => setForm(null)}>Cancel</Button></div>
         </form>
       )}
