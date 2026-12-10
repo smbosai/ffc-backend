@@ -132,6 +132,8 @@ export class DbStore implements LeadStore {
     const rows = await db().select().from(auditEvents).where(eq(auditEvents.leadId, leadId)).orderBy(asc(auditEvents.at));
     return rows.map((e) => ({ id: e.id, leadId: e.leadId, actor: e.actor, action: e.action as AuditEvent["action"], detail: e.detail, at: iso(e.at) }));
   }
+  // Not built: needs the by-number DNC table (roadmap, with the DB tables). Nothing writes an opt-out in DB mode yet.
+  async isDoNotContact(): Promise<boolean> { return false; }
   async record(e: Omit<AuditEvent, "id" | "at">) {
     await db().insert(auditEvents).values({ leadId: e.leadId, actor: e.actor, action: e.action, detail: e.detail });
   }

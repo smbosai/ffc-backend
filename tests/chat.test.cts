@@ -10,7 +10,8 @@ import { mockModel } from "../src/lib/qualifier/mock-model";
 import { screen } from "../src/lib/qualifier/orchestrator";
 import { qualify } from "../src/lib/routing/qualify";
 import { store } from "../src/lib/store";
-import { charges } from "../src/lib/billing/ledger";
+import { charges, syncSigned } from "../src/lib/billing/ledger";
+import { PATCH as staffPatch } from "../src/app/api/v1/leads/[id]/route";
 import { createFirstOwner } from "../src/lib/practice/store";
 import { POST as join } from "../src/app/api/v1/practice/invites/accept/route";
 import { POST as login } from "../src/app/api/v1/practice/login/route";
@@ -203,31 +204,76 @@ test("once the lead is closed or referred the chat ends and writes nothing", asy
 
 const asFirm = (token: string, body?: unknown) => new Request("http://x/", { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body ?? {}) });
 
-test("lawyer or stop after the firm acknowledged: referral withdrawn and the lead fee credited back", async () => {
-  for (const [text, reason] of [["I already have a lawyer", "client_has_lawyer"], ["stop contacting me", "do_not_contact"]] as const) {
-    const f = await firm();
-    const email = `${reason}@example.com`;
-    const invited = await createFirstOwner(f.id, email, "FAKE Owner", "staff-1");
-    await join(asFirm("", { token: invited, password: "sample-password-1" }));
-    const token = (await (await login(asFirm("", { email, password: "sample-password-1" }))).json()).token as string;
+const CASES = [["I already have a lawyer", "lawyer", "client_has_lawyer"], ["stop contacting me", "stop", "do_not_contact"]] as const;
+const snapshot = (firmId: string) => charges(firmId).map((c) => [c.type, c.amountCents, c.status]).sort();
 
-    const l = await newLead();
-    await say(l.key, {});
-    await say(l.key, { choice: "no" });
-    await store.completeIntake(l.key, parseAnswers({ state: "FL" }));
-    assert.ok(await store.setStatus(l.id, "qualified", "t", "new"));
-    const ref = await store.refer(l.id, f.id, "t", { fields: null, method: "portal", note: "" });
-    assert.ok(typeof ref !== "string", String(ref));
-    assert.equal((await act(asFirm(token, { action: "acknowledge" }), { params: Promise.resolve({ id: ref.id }) } as never)).status, 200);
-    assert.deepEqual(charges(f.id).map((c) => c.type), ["lead_fee"]);
+async function referred(tag: string) {
+  const f = await firm();
+  const email = `${tag}@example.com`;
+  const invited = await createFirstOwner(f.id, email, "FAKE Owner", "staff-1");
+  await join(asFirm("", { token: invited, password: "sample-password-1" }));
+  const token = (await (await login(asFirm("", { email, password: "sample-password-1" }))).json()).token as string;
+  const l = await newLead();
+  await say(l.key, {});
+  await say(l.key, { choice: "no" });
+  await store.completeIntake(l.key, parseAnswers({ state: "FL" }));
+  assert.ok(await store.setStatus(l.id, "qualified", "t", "new"));
+  const ref = await store.refer(l.id, f.id, "t", { fields: null, method: "portal", note: "" });
+  assert.ok(typeof ref !== "string", String(ref));
+  const ack = async () => assert.equal((await act(asFirm(token, { action: "acknowledge" }), { params: Promise.resolve({ id: ref.id }) } as never)).status, 200);
+  return { f, l, ack };
+}
 
-    const r = await say(l.key, { text });
-    assert.equal(r.done, true, text);
+test("sent but not acknowledged: withdrawn, closed by the system, nothing charged; staff can move it back", async () => {
+  for (const [text, how, reason] of CASES) {
+    const { f, l } = await referred(`pending-${how}`);
+    assert.equal((await say(l.key, { text })).done, true, text);
     assert.equal((await store.referrals(l.id))[0].outcome, "withdrawn", text);
-    assert.deepEqual(charges(f.id).map((c) => [c.type, c.amountCents]).sort(), [["credit", -10000], ["lead_fee", 10000]], text);
-    assert.ok((await store.audit(l.id)).some((e) => e.action === "practice.revoked" && e.detail?.reason === reason), text);
-    assert.equal((await store.get(l.id))!.status, "sent_to_attorney", "status is left for staff");
+    assert.equal((await store.get(l.id))!.status, "closed_lost", text);
+    assert.deepEqual(charges(f.id), [], text);
+    const log = await store.audit(l.id);
+    assert.ok(log.some((e) => e.action === "lead.move_reason" && e.actor === "system" && e.detail?.reason === reason), text);
+    assert.ok(await store.setStatus(l.id, "contacted", "staff-1", "closed_lost"));
   }
+});
+
+test("acknowledged or signed: nothing withdrawn, closed or billed; urgent note; staff withdraw credits", async () => {
+  for (const status of ["sent_to_attorney", "signed"] as const) for (const [text, how, reason] of CASES) {
+    const tag = `${status}-${how}`;
+    const { f, l, ack } = await referred(tag);
+    await ack();
+    if (status === "signed") {
+      assert.ok(await store.setStatus(l.id, "signed", "staff-1", "sent_to_attorney"));
+      await syncSigned(l.id, "staff-1");
+      assert.ok(charges(f.id).some((c) => c.type === "signed_fee"), tag);
+    }
+    const before = snapshot(f.id);
+
+    assert.equal((await say(l.key, { text })).done, true, tag);
+    const lead = (await store.get(l.id))!;
+    assert.equal(lead.status, status, tag);
+    assert.notEqual((await store.referrals(l.id))[0].outcome, "withdrawn", tag);
+    assert.deepEqual(snapshot(f.id), before, tag);
+    assert.equal(lead.represented, how === "lawyer" ? "yes" : "no", tag);
+    assert.equal(!!lead.doNotContact, how === "stop", tag);
+    assert.ok(!(await store.audit(l.id)).some((e) => e.action === "practice.revoked"), tag);
+    assert.match((await store.notes(l.id)).at(-1)!.body, how === "stop" ? /^URGENT: Client asked not to be contacted/ : /^URGENT: Client said they have a lawyer/);
+
+    const res = await staffPatch(new Request("http://x/", { method: "PATCH", headers: { authorization: "Bearer dev-token" }, body: JSON.stringify({ status: "closed_lost", reason }) }), { params: Promise.resolve({ id: l.id }) } as never);
+    assert.equal(res.status, 200, tag);
+    assert.ok(charges(f.id).some((c) => c.type === "credit" && c.amountCents === -10000), tag);
+  }
+});
+
+test("do not contact follows the phone number to older and newer leads", async () => {
+  const other = await newLead({ phone: "8645550188" });
+  const first = await newLead({ phone: "8645550188" });
+  await say(first.key, {});
+  await say(first.key, { text: "stop contacting me" });
+  const later = await newLead({ phone: "(864) 555-0188" });
+  for (const x of [other, first, later]) assert.equal((await store.get(x.id))!.doNotContact, true);
+  assert.equal((await store.list({})).filter((x) => x.doNotContact && x.phone.replace(/\D/g, "").endsWith("8645550188")).length, 3);
+  assert.equal(await store.isDoNotContact("+1 864 555 0188"), true);
 });
 
 test("a 'stop' from a tab left open past two hours is still recorded", async (t) => {
