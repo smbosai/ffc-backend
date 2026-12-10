@@ -13,6 +13,8 @@ export async function intake(body: unknown, channel: Lead["source"]["channel"], 
   // Each channel has its own consent wording: spoken wording only for a call, written wording never for one.
   // A later AI voice channel (phone_ai) belongs in this line too, with its own version.
   if ((r.value.consentVersion === PHONE_CONSENT_VERSION) !== (channel === "phone_agent")) return { ok: false as const, error: "wrong_consent_version" };
+  // Wording that counsel has not approved is never recorded on a real lead.
+  if (r.value.consentVersion.includes("draft") && process.env.NODE_ENV === "production") return { ok: false as const, error: "consent_not_approved" };
   // Save first, alert second: persist before anything else (notifications, forwarding) can fail.
   const lead = await store.create(r.value, channel, meta);
   // Qualify and assign after the reply is sent: the website waits at most 3 s per try.

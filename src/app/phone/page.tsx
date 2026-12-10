@@ -131,7 +131,7 @@ function ActiveCall({ call, post }: { call: CallView; post: (url: string, body: 
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">
             <Button variant="outline" className={controlCls} aria-pressed={call.muted} onClick={() => control("mute", { on: !call.muted })}>{call.muted ? <MicOff /> : <Mic />}{call.muted ? "Unmute" : "Mute"}</Button>
             <Button variant="outline" className={controlCls} aria-pressed={call.held} onClick={() => control("hold", { on: !call.held })}>{call.held ? <Play /> : <Pause />}{call.held ? "Resume" : "Hold"}</Button>
-            <Button variant="outline" className={controlCls} onClick={() => control("transfer", { to: "Supervisor" })}><ArrowRightLeft />Transfer</Button>
+            <Button variant="outline" className={controlCls} onClick={() => control("transfer", { to: "supervisor" })}><ArrowRightLeft />Transfer</Button>
             <Button variant="destructive" className={controlCls} onClick={() => control("hangup")}><PhoneOff />Hang up</Button>
           </div>
         )}

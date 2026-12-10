@@ -3,7 +3,7 @@
 import { telephony } from "../telephony/provider";
 import { store } from "../store";
 import type { AuditAction } from "../types";
-import type { Call, CallView, Disposition, Presence } from "./types";
+import { TRANSFER_TARGETS, type Call, type CallView, type Disposition, type Presence } from "./types";
 
 type State = { presence: Map<string, Presence>; calls: Call[] };
 const g = globalThis as unknown as { __ffcPhone?: State };
@@ -55,7 +55,7 @@ export function board(me: string) {
 }
 
 export type Action = "answer" | "decline" | "mute" | "hold" | "transfer" | "hangup" | "wrapup";
-export type ActionError = "not_found" | "not_yours" | "wrong_state" | "busy" | "missing_disposition";
+export type ActionError = "not_found" | "not_yours" | "wrong_state" | "busy" | "missing_disposition" | "unknown_target";
 
 export async function act(id: string, action: Action, me: { id: string; name: string }, o: { on?: boolean; to?: string; disposition?: Disposition; notes?: string } = {}): Promise<Call | ActionError> {
   const c = getCall(id);
@@ -92,7 +92,10 @@ export async function act(id: string, action: Action, me: { id: string; name: st
   if (action === "mute") { c.muted = Boolean(o.on); await telephony().mute(c.id, c.muted); }
   else if (action === "hold") { c.held = Boolean(o.on); await telephony().hold(c.id, c.held); }
   else {
-    if (action === "transfer") { c.transferredTo = (o.to ?? "").slice(0, 60) || "Supervisor"; await telephony().transfer(c.id, c.transferredTo); }
+    if (action === "transfer") {
+      if (!o.to || !Object.hasOwn(TRANSFER_TARGETS, o.to)) return "unknown_target";
+      c.transferredTo = TRANSFER_TARGETS[o.to as keyof typeof TRANSFER_TARGETS]; await telephony().transfer(c.id, o.to);
+    }
     else await telephony().hangUp(c.id);
     c.state = "ended"; c.endedAt = now();
     await audit(me.id, "phone.ended", { callId: c.id, how: action });

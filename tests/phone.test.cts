@@ -3,6 +3,7 @@ import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 delete process.env.FFC_LEADS_DATABASE_URL;
 import { store } from "../src/lib/store";
+import { intake } from "../src/lib/intake";
 import { PHONE_CONSENT_VERSION } from "../src/lib/consent";
 import { resetPhone, getCall } from "../src/lib/phone/store";
 import { GET as getPresence, PUT as putPresence } from "../src/app/api/v1/phone/presence/route";
@@ -97,4 +98,23 @@ test("spoken consent wording is for calls only, written wording never for a call
   const r = await webIntake(req(ADMIN, "POST", body));
   assert.equal(r.status, 422);
   assert.equal((await r.json()).error, "wrong_consent_version");
+});
+
+test("never in production: no phone routes, and draft consent wording is refused", async () => {
+  const env = process.env as Record<string, string | undefined>, was = env.NODE_ENV;
+  const id = await answered(), before = await count();
+  env.NODE_ENV = "production";
+  try {
+    assert.notEqual((await calls(req(AGENT))).status, 200);
+    assert.notEqual((await createLead(req(AGENT, "POST", answers), ctx(id))).status, 201);
+    const r = await intake({ name: "FAKE", phone: "5550100000", consent: true, consentVersion: PHONE_CONSENT_VERSION, lang: "en", source: { url: "" } }, "phone_agent", { ip: "", userAgent: "" });
+    assert.deepEqual(r, { ok: false, error: "consent_not_approved" });
+  } finally { env.NODE_ENV = was; }
+  assert.equal(await count(), before);
+});
+
+test("transfer only to a listed target", async () => {
+  const id = await answered();
+  for (const to of [undefined, "+15550100999", "__proto__"]) assert.equal((await act(req(AGENT, "POST", { action: "transfer", to }), ctx(id))).status, 422);
+  assert.equal((await act(req(AGENT, "POST", { action: "transfer", to: "supervisor" }), ctx(id))).status, 200);
 });

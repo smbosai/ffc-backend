@@ -19,6 +19,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     disposition: MANUAL_DISPOSITIONS.find((d) => d === b.disposition) as Disposition | undefined,
     notes: typeof b.notes === "string" ? b.notes : undefined,
   });
-  if (typeof r === "string") return json({ ok: false, error: r }, r === "not_found" ? 404 : r === "not_yours" ? 403 : r === "missing_disposition" ? 422 : 409);
+  if (typeof r === "string") return json({ ok: false, error: r }, r === "not_found" ? 404 : r === "not_yours" ? 403 : r === "missing_disposition" || r === "unknown_target" ? 422 : 409);
   return json({ ok: true, call: view(r, actor.id) });
 }
