@@ -1,6 +1,7 @@
 import { store } from "@/lib/store";
 import { getActor, json, unauthorized, unavailable } from "@/lib/session";
 import { parseQualifier, parseStatus } from "@/lib/validate";
+import { moveError } from "@/lib/moves";
 
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]">) {
   const down = unavailable(); if (down) return down;
@@ -29,7 +30,11 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/leads/[id]"
   if (b.status !== undefined) {
     const s = parseStatus(b.status);
     if (!s) return json({ ok: false, error: "invalid_status" }, 422);
-    if (!(await store.setStatus(id, s, actor.id))) return json({ ok: false, error: "not_found" }, 404);
+    const lead = await store.get(id);
+    if (!lead) return json({ ok: false, error: "not_found" }, 404);
+    const why = moveError(lead, s);
+    if (why) return json({ ok: false, error: "move_not_allowed", message: why }, 409);
+    if (s !== lead.status && !(await store.setStatus(id, s, actor.id))) return json({ ok: false, error: "not_found" }, 404);
   }
   if (hasQ && !(await store.updateQualifier(id, q.value, actor.id))) return json({ ok: false, error: "not_found" }, 404);
   if (typeof b.note === "string" && b.note.trim()) {

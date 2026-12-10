@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
+import { referBlock } from "./moves";
 import { auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
 import type { AttorneyInput, IntakeInput, QualifierPatch } from "./validate";
 import { practiceSlug } from "./practices";
@@ -187,7 +188,7 @@ export class DbStore implements LeadStore {
     if (!lead.consent.given) return "no_consent" as const;
     const [pending] = await db().select({ id: aiSuggestions.id }).from(aiSuggestions).where(and(eq(aiSuggestions.leadId, leadId), eq(aiSuggestions.status, "pending"))).limit(1);
     if (pending) return "needs_review" as const; // AI answers not yet reviewed by staff
-    if (lead.represented === "yes") return "represented" as const;
+    const block = referBlock(lead); if (block) return block; // has a lawyer, or not qualified yet
     if (!a.active) return "inactive" as const;
     if (!matchAttorneys([a], lead).length) return "not_a_match" as const;
     const fields = o.fields ?? DEFAULT_SHARED;

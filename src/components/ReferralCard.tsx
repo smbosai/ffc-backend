@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
+import { REFER_BLOCK_TEXT, referBlock } from "@/lib/moves";
 import { DEFAULT_SHARED, REFERRAL_METHODS, REFERRAL_OUTCOMES, SHAREABLE_FIELDS, type Attorney, type Lead, type Referral, type ShareableField } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -15,10 +16,10 @@ const LABEL: Record<ShareableField, string> = {
 };
 
 /** Matching attorneys, the "send to attorney" action with an explicit field picker, and referral history. */
-export function ReferralCard({ lead, onChanged }: { lead: Lead; onChanged: () => void }) {
+export function ReferralCard({ lead, onChanged, startOpen = false, onCancel }: { lead: Lead; onChanged: () => void; startOpen?: boolean; onCancel?: () => void }) {
   const [matches, setMatches] = useState<Attorney[]>([]);
   const [refs, setRefs] = useState<Referral[]>([]);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   const [attorneyId, setAttorneyId] = useState("");
   const [fields, setFields] = useState<ShareableField[]>(DEFAULT_SHARED);
   const [method, setMethod] = useState("manual");
@@ -31,6 +32,7 @@ export function ReferralCard({ lead, onChanged }: { lead: Lead; onChanged: () =>
       api<{ referrals: Referral[] }>(`/api/v1/leads/${lead.id}/referrals`),
     ]);
     setMatches(m.data.attorneys ?? []); setRefs(r.data.referrals ?? []);
+    setAttorneyId((cur) => cur || (m.data.attorneys?.[0]?.id ?? ""));
   }, [lead.id]);
   useEffect(() => { void load(); }, [load]); // eslint-disable-line react-hooks/set-state-in-effect -- fetch on mount; state is set after the await
 
@@ -40,7 +42,7 @@ export function ReferralCard({ lead, onChanged }: { lead: Lead; onChanged: () =>
     setMsg("Sending…");
     const { status, data } = await api<{ error?: string }>(`/api/v1/leads/${lead.id}/referrals`, { method: "POST", body: JSON.stringify({ attorneyId, fields, method, note }) });
     if (status === 201) { setOpen(false); setNote(""); setMsg(""); await load(); onChanged(); }
-    else setMsg(({ consent_required: "No stored consent for this lead.", already_represented: "This person already has a lawyer.", attorney_inactive: "That attorney client is paused.", attorney_not_a_match: "That attorney does not cover this lead." } as Record<string, string>)[data.error ?? ""] ?? "Could not record the referral.");
+    else setMsg(({ consent_required: "No stored consent for this lead.", already_represented: "This person already has a lawyer.", not_qualified: REFER_BLOCK_TEXT.not_qualified, ai_review_required: "Review the AI suggestion on this lead first.", attorney_inactive: "That attorney client is paused.", attorney_not_a_match: "That attorney does not cover this lead." } as Record<string, string>)[data.error ?? ""] ?? "Could not record the referral.");
   }
   async function outcome(id: string, value: string) {
     await api(`/api/v1/referrals/${id}`, { method: "PATCH", body: JSON.stringify({ outcome: value }) });
@@ -58,6 +60,8 @@ export function ReferralCard({ lead, onChanged }: { lead: Lead; onChanged: () =>
 
       {lead.represented === "yes" ? (
         <p role="note" className="mt-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-900">This person says they already have a lawyer, so they cannot be sent to an attorney client.</p>
+      ) : referBlock(lead) === "not_qualified" ? (
+        <p role="note" className="mt-2 text-sm text-slate-600">{REFER_BLOCK_TEXT.not_qualified}</p>
       ) : matches.length === 0 ? (
         <p role="note" className="mt-2 text-sm text-slate-600">No active attorney client covers this lead&apos;s state, language and accident type, so it cannot be sent yet.</p>
       ) : !open ? (
@@ -77,7 +81,7 @@ export function ReferralCard({ lead, onChanged }: { lead: Lead; onChanged: () =>
           <Label className="flex flex-col items-stretch gap-1 font-normal"><span className="text-muted-foreground">Note (optional)</span><Input value={note} onChange={(e) => setNote(e.target.value)} className="min-h-11 text-base" /></Label>
           <p className="text-xs text-slate-500">This records exactly the {fields.length} selected fields as shared now. It does not send anything by itself.</p>
           {msg && <p role="status" className="text-sm">{msg}</p>}
-          <div className="flex gap-2"><Button disabled={!attorneyId || fields.length === 0} onClick={send} className="min-h-11 px-4">Record referral</Button><Button variant="outline" onClick={() => setOpen(false)} className="min-h-11">Cancel</Button></div>
+          <div className="flex gap-2"><Button disabled={!attorneyId || fields.length === 0} onClick={send} className="min-h-11 px-4">Record referral</Button><Button variant="outline" onClick={() => { setOpen(false); onCancel?.(); }} className="min-h-11">Cancel</Button></div>
         </div>
       )}
 

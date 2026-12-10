@@ -15,7 +15,7 @@ const tel = (l: Lead) => `tel:${l.phone.replace(/[^\d+]/g, "")}`;
 const LawyerFlag = ({ l }: { l: Lead }) => l.represented === "yes"
   ? <Badge className="h-auto bg-amber-100 py-0.5 text-amber-900"><Scale />Has a lawyer</Badge> : null;
 
-function Age({ l, now }: { l: Lead; now: number }) {
+export function Age({ l, now }: { l: Lead; now: number }) {
   const late = isLate(l, now);
   return (
     <span title={new Date(l.createdAt).toLocaleString()} className={`shrink-0 font-mono text-xs ${late ? "font-semibold text-amber-700" : "text-muted-foreground"}`}>

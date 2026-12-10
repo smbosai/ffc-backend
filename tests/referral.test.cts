@@ -31,6 +31,8 @@ test("attorney matching, referral snapshot, status move and outcome", async () =
   assert.equal(q.data.lead.policeReport, "yes");
   assert.ok(q.data.lead.qualifiedAt);
 
+  assert.equal((await call(L, "PATCH", "/", { status: "contacted" }, "sample-0")).status, 200); // only qualified leads can be referred
+  assert.equal((await call(L, "PATCH", "/", { status: "qualified" }, "sample-0")).status, 200);
   const R = "../src/app/api/v1/leads/[id]/referrals/route";
   const r = await call(R, "POST", "/", { attorneyId: fl.data.attorney.id, method: "email" }, "sample-0");
   assert.equal(r.status, 201);

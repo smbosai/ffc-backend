@@ -2,9 +2,11 @@
 import Link from "next/link";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { LayoutGrid, Link2, List, PhoneCall, SlidersHorizontal, X } from "lucide-react";
+import { Kanban, LayoutGrid, Link2, List, PhoneCall, SlidersHorizontal, X } from "lucide-react";
 import { FilterPanel } from "@/components/FilterPanel";
+import { LeadBoard } from "@/components/LeadBoard";
 import { LeadGrid, LeadTable } from "@/components/LeadViews";
+import { Toaster } from "@/components/ui/sonner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -13,7 +15,8 @@ import { api, clearToken, getToken } from "@/lib/client";
 import { applyFilters, fromQuery, sourcePage, toQuery, type Filters } from "@/lib/lead-filters";
 import type { Lead } from "@/lib/types";
 
-// View and banner choices are per browser.
+const VIEWS = ["grid", "list", "board"];
+// The view is in the URL like the filters; the last one used is the default. The banner choice is per browser.
 const pref = (k: string) => (typeof window === "undefined" ? null : localStorage.getItem(k));
 
 export default function Page() {
@@ -22,12 +25,13 @@ export default function Page() {
 
 function Inbox() {
   const router = useRouter();
-  const query = useSearchParams().toString();
+  const params = useSearchParams();
+  const query = params.toString();
+  const view = [params.get("view"), pref("ffc-view"), "grid"].find((v) => v && VIEWS.includes(v))!;
   const filters = useMemo(() => fromQuery(new URLSearchParams(query)), [query]);
   const [leads, setLeads] = useState<Lead[] | null>(null);
   const [search, setSearch] = useState("");
   const [sheet, setSheet] = useState(false);
-  const [view, setView] = useState(() => (pref("ffc-view") === "list" ? "list" : "grid"));
   const [banner, setBanner] = useState(() => pref("ffc-banner-filters") !== "off");
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
@@ -48,7 +52,8 @@ function Inbox() {
 
   const shown = applyFilters(leads ?? [], filters, search);
   const nextNew = shown.filter((l) => l.status === "new").at(-1); // the list is newest first: this one has waited longest
-  const apply = (f: Filters) => { const q = toQuery(f); router.replace(q ? `/?${q}` : "/", { scroll: false }); setSheet(false); };
+  const go = (f: Filters, v: string) => { const q = new URLSearchParams(toQuery(f)); q.set("view", v); router.replace(`/?${q}`, { scroll: false }); };
+  const apply = (f: Filters) => { go(f, view); setSheet(false); };
   const panel = <FilterPanel key={query} value={filters} search={search} onSearch={setSearch} onApply={apply} sources={(leads ?? []).map(sourcePage).filter(Boolean)} />;
 
   return (
@@ -63,9 +68,10 @@ function Inbox() {
               <SheetTrigger asChild><Button variant="outline" className="h-9 lg:hidden"><SlidersHorizontal /><span className="max-sm:sr-only">Filters</span></Button></SheetTrigger>
               <SheetContent side="left" className="overflow-y-auto p-4" aria-describedby={undefined}><SheetTitle className="sr-only">Filters</SheetTitle>{panel}</SheetContent>
             </Sheet>
-            <ToggleGroup type="single" variant="outline" value={view} onValueChange={(v) => { if (v) { setView(v); localStorage.setItem("ffc-view", v); } }} aria-label="View">
-              <ToggleGroupItem value="list" aria-label="List view" className="size-9"><List /></ToggleGroupItem>
-              <ToggleGroupItem value="grid" aria-label="Card view" className="size-9"><LayoutGrid /></ToggleGroupItem>
+            <ToggleGroup type="single" variant="outline" value={view} onValueChange={(v) => { if (v) { localStorage.setItem("ffc-view", v); go(filters, v); } }} aria-label="View">
+              <ToggleGroupItem value="grid" aria-label="Grid view" title="Grid" className="size-9"><LayoutGrid /></ToggleGroupItem>
+              <ToggleGroupItem value="list" aria-label="List view" title="List" className="size-9"><List /></ToggleGroupItem>
+              <ToggleGroupItem value="board" aria-label="Board view" title="Board" className="size-9"><Kanban /></ToggleGroupItem>
             </ToggleGroup>
             {nextNew && <Button asChild className="h-9"><Link href={`/leads/${nextNew.id}`}><PhoneCall /><span className="max-sm:sr-only">Next new lead</span></Link></Button>}
           </div>
@@ -79,9 +85,11 @@ function Inbox() {
               <Button variant="ghost" size="icon" aria-label="Dismiss tip" onClick={() => { setBanner(false); localStorage.setItem("ffc-banner-filters", "off"); }}><X /></Button>
             </div>
           )}
-          {view === "list" ? <LeadTable leads={shown} now={now} /> : <LeadGrid leads={shown} now={now} />}
+          {view === "board" ? <LeadBoard leads={shown} now={now} reload={() => void load()} onLocalStatus={(id, status) => setLeads((all) => all?.map((l) => (l.id === id ? { ...l, status } : l)) ?? all)} />
+            : view === "list" ? <LeadTable leads={shown} now={now} /> : <LeadGrid leads={shown} now={now} />}
         </main>
       </div>
+      <Toaster position="top-center" />
     </div>
   );
 }
