@@ -239,7 +239,7 @@ function CallLog({ log }: { log: CallView[] }) {
             <span className="text-muted-foreground">{new Date(c.startedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · {langName(c.lang)}</span>
             <span className="mr-auto font-medium">{outcome(c)}</span>
             <span className="text-muted-foreground">{c.agentName || "—"}</span>
-            {c.leadId && <Link className="inline-flex min-h-11 items-center font-medium text-primary underline" href={`/leads/${c.leadId}`}>Lead</Link>}
+            {c.leadId && <Link className="inline-flex min-h-11 min-w-11 items-center justify-center font-medium text-primary underline" href={`/leads/${c.leadId}`}>Lead</Link>}
           </li>
         ))}
       </ul>
