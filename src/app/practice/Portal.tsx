@@ -81,7 +81,7 @@ function LeadRow({ row, owner, now, reload }: { row: Row; owner: boolean; now: n
         <span className="font-medium">{s.accidentType || "Accident"} · {[s.city, s.state].filter(Boolean).join(", ")}</span>
         {row.acknowledgedAt ? <Badge variant="secondary">Acknowledged</Badge> : left !== null && <Badge className={`font-mono ${left <= 5 ? "bg-red-100 text-red-900" : "bg-amber-100 text-amber-900"}`}>{left > 0 ? `${left} min left` : "Time is up"}</Badge>}
       </div>
-      <p className="text-muted-foreground">Accident: {s.accidentDate || WHEN_LABEL[s.accidentWhen as AccidentWhen] || "date unknown"} · Injured: {yes(s.injured)} · Treated: {yes(s.treatment)} · {(s.language || "en").toUpperCase()}</p>
+      <p className="text-muted-foreground">Accident: {s.accidentDate || WHEN_LABEL[s.accidentWhen as AccidentWhen] || "date unknown"} · {s.accidentType?.match(/wrongful|muerte/i) ? "Family member passed away" : "Injured"}: {yes(s.injured)} · Treated: {yes(s.treatment)} · {(s.language || "en").toUpperCase()}</p>
       {!row.acknowledgedAt ? (
         <>
           <p className="text-xs text-muted-foreground">Name and contact details appear after you acknowledge.</p>

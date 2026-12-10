@@ -63,8 +63,12 @@ export class DbStore implements LeadStore {
     const l = toLead(row);
     if (!canComplete(l, (await this.referrals(l.id)).length)) return "closed" as const;
     const patch = emptyOnly(l, answers);
-    const { accidentDate, ...rest } = patch;
-    const [r] = await db().update(leads).set({ ...rest, ...(accidentDate ? { accidentDate } : {}), updatedAt: new Date() }).where(eq(leads.id, l.id)).returning();
+    // "Only if still empty" is part of the UPDATE itself, so a staff edit made meanwhile is never overwritten.
+    const set = Object.fromEntries(Object.entries(patch).map(([k, v]) => {
+      const col = leads[k as keyof Answers];
+      return [k, k === "accidentDate" ? sql`coalesce(${col}, ${v}::date)` : sql`case when ${col} = '' then ${v} else ${col} end`];
+    }));
+    const [r] = await db().update(leads).set({ ...set, updatedAt: new Date() }).where(eq(leads.id, l.id)).returning();
     await this.record({ leadId: l.id, actor: "intake", action: "lead.updated", detail: { fields: Object.keys(patch).join(",") } });
     return toLead(r);
   }

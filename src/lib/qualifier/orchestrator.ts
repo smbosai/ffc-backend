@@ -21,6 +21,10 @@ export interface ConvState {
 }
 export interface StepResult { state: ConvState; outbound: Outbound[]; proposal: Proposal | null }
 
+// The assistant asks "who caused it: the other party / partly me / mostly me / not sure", with its own words for these.
+const FROM_AI_FAULT: Record<string, string> = { no: "other_side_mostly", partly: "partly_me", mostly: "mostly_me", unsure: "not_sure" };
+const TO_AI_FAULT: Record<string, string> = { no: "no", other_side_mostly: "no", partly_me: "partly", partly: "partly", mostly_me: "mostly", not_sure: "unsure", unsure: "unsure", "": "" };
+
 export interface GateInput { lead: Pick<Lead, "consent" | "represented" | "phone" | "language" | "source" | "accidentType" | "accidentDate" | "state" | "city" | "injured" | "treatment" | "fault" | "policeReport" | "bestTime">; optedOut: (phone: string) => boolean }
 export type GateResult = { ok: true } | { ok: false; reason: "no_consent" | "opted_out" | "represented" | "wrongful_death" };
 
@@ -49,7 +53,7 @@ export function start(lead: GateInput["lead"]): StepResult {
   const known = (v: string) => (v ? v : undefined);
   facts.accidentType = PRACTICE_SLUGS.includes(lead.source.practice) ? lead.source.practice : undefined;
   facts.accidentDate = known(lead.accidentDate); facts.state = known(lead.state); facts.city = known(lead.city);
-  facts.injured = known(lead.injured); facts.treatment = known(lead.treatment); facts.fault = known(lead.fault); facts.policeReport = known(lead.policeReport);
+  facts.injured = known(lead.injured); facts.treatment = known(lead.treatment); facts.fault = known(TO_AI_FAULT[lead.fault]); facts.policeReport = known(lead.policeReport);
   facts.bestTime = known(lead.bestTime);
   const queue = QUESTIONS.filter((q) => q === "represented" || !FIELD_OF[q] || !facts[FIELD_OF[q] as keyof ConvState["facts"]]);
   const lang: Lang = lead.language === "es" ? "es" : "en";
@@ -83,14 +87,13 @@ export function buildProposal(s: ConvState): Proposal {
   if (f.city) raw.city = f.city;
   if (f.injured) raw.injured = f.injured;
   if (f.treatment) raw.treatment = f.treatment;
-  if (f.fault && f.fault !== "mostly") raw.fault = f.fault;
+  if (f.fault) raw.fault = FROM_AI_FAULT[f.fault] ?? "";
   if (f.policeReport) raw.policeReport = f.policeReport;
   if (f.represented) raw.represented = f.represented;
   if (f.bestTime) raw.bestTime = f.bestTime;
   raw.language = s.lang;
   const q = parseQualifier(raw);
   const unmapped = { ...s.unmapped };
-  if (f.fault === "mostly") unmapped.fault = "mostly the claimant (no matching field yet)";
   if (f.insuranceClaim) unmapped.insuranceClaim = f.insuranceClaim;
   return { fields: q.ok ? q.value : {}, unmapped, transcriptSafe: true };
 }
