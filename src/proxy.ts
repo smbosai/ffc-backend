@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { devNoAuth } from "@/lib/mode";
 
 // Security headers + per-request CSP nonce (see node_modules/next/dist/docs/app/guides/content-security-policy.md).
 // The token sits in localStorage until the Capacitor shell uses secure storage, so a strict CSP
 // (no inline/3rd-party script) is the main XSS mitigation.
 export function proxy(request: NextRequest) {
+  if (request.nextUrl.pathname === "/sign-in" && devNoAuth()) return NextResponse.redirect(new URL("/", request.url));
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const dev = process.env.NODE_ENV === "development";
   const csp = [

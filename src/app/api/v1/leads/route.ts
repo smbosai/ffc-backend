@@ -24,7 +24,8 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   const down = unavailable(); if (down) return down;
-  const actor = await getActor(req);
+  // A request that presents the intake header is the website: its secret must be right. No staff session stands in for it.
+  const actor = req.headers.has("x-ffc-intake-secret") ? null : await getActor(req);
   if (!actor && !isIntake(req)) return unauthorized(req);
   // Flood guard for intake (the website forwards the claimant IP in x-forwarded-for): per-IP and global.
   if (!actor) {

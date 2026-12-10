@@ -26,7 +26,9 @@ export function hydrateToken(): Promise<void> {
   return hydrated;
 }
 
-export const getToken = () => memory;
+// Dev "login off" mode: the root layout puts a marker on <body>; screens then treat the visitor as signed in.
+// The marker only affects the UI. The server decides on every request.
+export const getToken = () => memory ?? (typeof document !== "undefined" && document.body?.dataset.devNoAuth ? "dev-no-auth" : null);
 
 export function setToken(t: string) {
   memory = t;

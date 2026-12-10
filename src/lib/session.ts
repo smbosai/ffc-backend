@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { getAuth } from "./auth";
-import { backendProblem, devStubAllowed, realAuthConfigured, usingDatabase } from "./mode";
+import { store } from "./store";
+import { backendProblem, devNoAuth, devStubAllowed, realAuthConfigured, usingDatabase } from "./mode";
 
 export type Role = "admin" | "agent";
 export interface Actor { id: string; role: Role }
@@ -19,6 +20,10 @@ const blocked = new WeakMap<Request, "password_change_required">();
 
 /** Staff auth. Accepts `Authorization: Bearer <token>` (same for browser and native shell). */
 export async function getActor(req: Request, opts: { allowPasswordChange?: boolean } = {}): Promise<Actor | null> {
+  if (devNoAuth()) { // local development on sample data only, see ./mode
+    await store.record({ leadId: null, actor: "dev-no-auth", action: "auth.dev_bypass", detail: { method: req.method, path: new URL(req.url).pathname } });
+    return { id: "dev-no-auth", role: "admin" };
+  }
   const header = req.headers.get("authorization") ?? "";
   if (!header.toLowerCase().startsWith("bearer ")) return null;
   const token = header.slice(7).trim();

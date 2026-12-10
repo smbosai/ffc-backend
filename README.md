@@ -72,3 +72,6 @@ Hosting is not decided: it must run on Vercel but nothing is deployed.
 
 ## Status
 Milestone 1 scaffold. Not yet done: UI for attorneys/referrals, actually sending a referral (email/portal), admin role checks before any attorney-facing view, the AI qualifier itself, PNG icons.
+
+## Dev only: login off
+Put `FFC_DEV_NO_AUTH=1` in `.env.development.local` (gitignored) and start with `FFC_SAMPLE_DATA=1 node scripts/dev.mjs`. Every screen and API then acts as an admin, each request is audited as `dev-no-auth`, and a red "DEV MODE: login off" badge shows. It works only on sample data (never with a database); anyone who can reach the port is an admin. `next build` and `next start` refuse to run if the variable is set in production or on Vercel. Remove the line and restart to turn login back on.
