@@ -1,6 +1,7 @@
 // Qualify then assign. SAMPLE MODE ONLY for now: the extra attorney fields and the timestamps live in memory, so no
 // database migration happens before the design is reviewed. With a database nothing here runs.
 import { creditOnWithdraw } from "../billing/ledger";
+import { sweepFollowUps } from "../messaging/followups";
 import { usingDatabase } from "../mode";
 import { moveError } from "../moves";
 import { matchAttorneys } from "../referrals";
@@ -173,6 +174,7 @@ export const expect = (leadId: string) => { state().pending.add(leadId); };
 /** The once-a-minute job: retry unprocessed leads, take back unanswered automatic assignments. Safe to run twice. */
 export async function sweep(now: number = Date.now()): Promise<number> {
   for (const [id, pause] of [...pauses()]) if (resumeDue(pause, now)) await resumeFirm(id, "system:router", "resume_date");
+  await sweepFollowUps(now);
   for (const id of [...state().pending]) { await processLead(id); state().pending.delete(id); }
   let released = 0;
   for (const l of await store.list({ status: "sent_to_attorney" }))

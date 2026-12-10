@@ -2,13 +2,16 @@
 // a database or in production. Before real firms: DB tables, an email sender and REQUIRED 2FA (design review).
 // Tenant rule: practiceStore(actor) is the only way practice routes reach data, and the firm id comes from the session.
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import { charges, chargeLeadFee, chargeOf, leadRef } from "../billing/ledger";
+import { billingStatus, charges, chargeLeadFee, chargeOf, leadRef, openDispute } from "../billing/ledger";
+import { isFinal } from "../messaging/followups";
+import { recordUpdate, type UpdateKind } from "../messaging/outcomes";
+import { addMessage, containsContact, markRead, thread, unread } from "../messaging/threads";
 import { acceptable, acceptanceOf, addAcceptance, billingOn, inForce, termsFor, termsText, textHash } from "../billing/terms";
 import { usingDatabase } from "../mode";
 import { PRACTICE_TOKEN_PREFIX, json } from "../session";
 import { acknowledged, release } from "../routing/router";
 import { SAMPLE_ATTORNEYS, store } from "../store";
-import type { Referral, ReferralOutcome } from "../types";
+import type { Referral } from "../types";
 import { ACK_WINDOW_MS, referralState } from "./referral-state";
 
 export const practicesOn = () => !usingDatabase() && process.env.NODE_ENV !== "production";
@@ -79,11 +82,15 @@ export function practiceStore(actor: PracticeActor) {
       out.push(...(await store.referrals(l.id)).filter((r) => r.attorneyId === actor.practiceId && !referralState(r.id).revokedAt));
     return out.sort((a, b) => b.sentAt.localeCompare(a.sentAt));
   };
+  const who = () => state().members.get(actor.memberId)?.name ?? "";
   const find = async (referralId: string) => (await mine()).find((r) => r.id === referralId) ?? null;
   const ackBy = (r: Referral) => (r.sentBy === "system:router" ? new Date(Date.parse(r.sentAt) + ACK_WINDOW_MS).toISOString() : null);
   const view = (r: Referral) => ({
     id: r.id, ref: leadRef(r.id), assignedAt: r.sentAt, acknowledgeBy: ackBy(r), acknowledgedAt: referralState(r.id).acknowledgedAt, outcome: r.outcome,
     summary: Object.fromEntries(SUMMARY.map((k) => [k, r.snapshot[k] ?? ""])),
+    final: isFinal(r),
+    unread: referralState(r.id).acknowledgedAt ? unread(actor.memberId, r.id, "firm") : 0, // the thread opens on acknowledge
+    billing: actor.memberRole === "owner" ? billingStatus(r.id, isFinal(r)) : null,
   });
 
   return {
@@ -99,10 +106,13 @@ export function practiceStore(actor: PracticeActor) {
       const r = await find(referralId);
       if (!r) return null;
       const v = view(r);
-      if (!v.acknowledgedAt) return { ...v, contact: null, notes: [] };
+      if (!v.acknowledgedAt) return { ...v, contact: null, notes: [], messages: [] };
       await audit(actor, "practice.viewed", r.leadId, { referralId });
       const notes = state().notes.filter((n) => n.practiceId === actor.practiceId && n.referralId === referralId).map((n) => ({ body: n.body, at: n.at, by: state().members.get(n.memberId)?.name ?? "" }));
-      return { ...v, contact: r.snapshot, notes };
+      markRead(actor.memberId, r.id);
+      // The firm sees FFC as one voice, not individual staff.
+      const messages = thread(r.id).map((m) => ({ seq: m.seq, from: m.from, author: m.from === "firm" ? m.author : m.from === "ffc" ? "FaultFreeClaims" : m.author, body: m.body, at: m.at }));
+      return { ...v, unread: 0, contact: r.snapshot, notes, messages };
     },
     async acknowledge(referralId: string): Promise<"ok" | "not_found" | "window_closed" | "possible_spam"> {
       const r = await find(referralId);
@@ -128,12 +138,20 @@ export function practiceStore(actor: PracticeActor) {
       await release(r.id, r.leadId, "declined");
       return "ok";
     },
-    async outcome(referralId: string, outcome: ReferralOutcome): Promise<"ok" | "not_found" | "acknowledge_first"> {
+    async outcome(referralId: string, kind: UpdateKind, date: string, reason: string) {
+      const r = await find(referralId);
+      if (!r) return "not_found" as const;
+      if (!referralState(r.id).acknowledgedAt) return "acknowledge_first" as const;
+      return recordUpdate(r, kind, date, reason, `practice:${actor.memberId}`, who());
+    },
+    async message(referralId: string, body: string): Promise<"ok" | "not_found" | "acknowledge_first" | "has_contact"> {
       const r = await find(referralId);
       if (!r) return "not_found";
       if (!referralState(r.id).acknowledgedAt) return "acknowledge_first";
-      await store.setReferralOutcome(r.id, outcome, `practice:${actor.memberId}`);
-      await audit(actor, "practice.outcome", r.leadId, { referralId, outcome });
+      const lead = await store.get(r.leadId);
+      if (lead && containsContact(body, lead)) return "has_contact";
+      addMessage(r, "firm", who(), body);
+      await audit(actor, "message.sent", r.leadId, { referralId });
       return "ok";
     },
     async note(referralId: string, body: string): Promise<"ok" | "not_found" | "acknowledge_first"> {
@@ -158,8 +176,10 @@ export function practiceBilling(actor: PracticeActor) {
         const a = acceptanceOf(firm, t.version);
         return { version: t.version, effectiveOn: t.effectiveOn, current: t.version === current?.version, text: termsText(t), hash: textHash(t), acceptedAt: a?.at ?? null };
       });
-      return { versions, ledger: charges(firm).map(({ ref, type, amountCents, termsVersion, status, at }) => ({ ref, type, amountCents, termsVersion, status, at })) };
+      const ledger = charges(firm).map(({ id, ref, type, amountCents, termsVersion, status, at, dispute }) => ({ id, ref, type, amountCents, termsVersion, status, at, dispute: dispute ? { note: dispute.note, resolution: dispute.resolution, resolutionNote: dispute.resolutionNote } : null }));
+      return { versions, ledger };
     },
+    dispute: (chargeId: string, note: string) => openDispute(firm, chargeId, note, `practice:${actor.memberId}`),
     /** `hash` is of the words they were shown, so nobody accepts text they did not see. */
     async accept(version: number, hash: string, meta: { ip: string; userAgent: string }): Promise<"ok" | "not_found" | "text_changed"> {
       const t = acceptable(firm, version) ? termsFor(firm).find((x) => x.version === version) : null;

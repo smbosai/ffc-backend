@@ -16,7 +16,7 @@ const MAIN: Item[] = [
   { label: "AI Review", icon: Sparkles },
   { label: "Referrals", icon: Send },
   { label: "Attorneys", icon: Users, href: "/attorneys" },
-  { label: "Follow-ups", icon: ListChecks },
+  { label: "Follow-ups", icon: ListChecks, href: "/follow-ups" },
   { label: "Calendar", icon: CalendarDays },
 ];
 const TEAM: Item[] = [
@@ -31,12 +31,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [me, setMe] = useState<{ role?: string; name?: string }>({});
   const [fresh, setFresh] = useState(0);
+  const [unread, setUnread] = useState(0);
   const bare = path === "/sign-in" || path.startsWith("/practice"); // firm users never see the staff shell
 
   useEffect(() => {
     if (bare || !getToken()) return;
     void api<{ role?: string; name?: string }>("/api/v1/me").then((r) => { if (r.status === 200) setMe(r.data); });
     void api<{ leads?: unknown[] }>("/api/v1/leads?status=new").then((r) => setFresh(r.data.leads?.length ?? 0));
+    void api<{ unread?: { count: number }[] }>("/api/v1/followups").then((r) => setUnread(r.data.unread?.reduce((n, t) => n + t.count, 0) ?? 0));
   }, [bare, path]);
 
   if (bare) return <>{children}</>;
@@ -64,9 +66,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <SidebarHeader className="pt-safe">
             <div className="flex min-h-11 items-center gap-1 px-2">
               <span className="mr-auto font-semibold tracking-tight">FaultFreeClaims</span>
-              <Link href="/?status=new" aria-label={`${fresh} new leads`} className="relative flex size-9 pointer-coarse:size-11 max-md:size-11 items-center justify-center rounded-lg hover:bg-sidebar-accent">
+              <Link href={unread ? "/follow-ups" : "/?status=new"} aria-label={`${fresh} new leads, ${unread} new messages`} className="relative flex size-9 pointer-coarse:size-11 max-md:size-11 items-center justify-center rounded-lg hover:bg-sidebar-accent">
                 <Bell className="size-4" />
-                {fresh > 0 && <span className="absolute -top-0.5 -right-0.5 rounded-full bg-red-600 px-1 font-mono text-[10px] font-semibold text-white">{fresh > 99 ? "99+" : fresh}</span>}
+                {fresh + unread > 0 && <span className="absolute -top-0.5 -right-0.5 rounded-full bg-red-600 px-1 font-mono text-[10px] font-semibold text-white">{fresh + unread > 99 ? "99+" : fresh + unread}</span>}
               </Link>
               <SidebarTrigger />
             </div>
