@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { usingDatabase } from "../mode";
 import { PRACTICES, STATES } from "../practices";
-import { CREDIT_REASONS } from "./reasons";
+import { ALWAYS_CREDITED, CREDIT_REASONS } from "./reasons";
 
 export const billingOn = () => !usingDatabase() && process.env.NODE_ENV !== "production";
 /** The signed-case fee exists in sample mode ONLY. Hard-off in code with a database or in production: counsel decides. */
@@ -71,7 +71,7 @@ export function termsText(t: TermsInput & { version: number }): string {
     t.monthlyFeeCents ? `Monthly fee: ${money(t.monthlyFeeCents)} from ${t.monthlyStart}${t.monthlyEnd ? ` to ${t.monthlyEnd}` : ""}${t.prorate ? ", part months charged by the day" : ""}.` : "No monthly fee.",
     ...t.overrides.map((o) => `Different price for ${fee(o)}.`),
     `Invoiced on day ${t.billingDay} of the month, due in ${t.dueDays} days.`,
-    `A lead we withdraw after you acknowledged it is credited if the reason is: ${t.creditReasons.join(", ").replaceAll("_", " ") || "none"}. Otherwise it stays billable.`,
+    `A lead we withdraw after you acknowledged it is credited if the reason is: ${[...new Set([...t.creditReasons, ...ALWAYS_CREDITED])].join(", ").replaceAll("_", " ") || "none"}. Otherwise it stays billable.`,
     t.notes,
     "Sample data. Not a contract; pricing needs legal review in each state before real use.",
   ].filter(Boolean).join("\n");
@@ -88,8 +88,6 @@ export const noticeReason = (b: Record<string, unknown>) => (typeof b.noticeReas
 export function parseTerms(b: Record<string, unknown>, attorneyId: string, now = Date.now()): TermsInput | string {
   const last = termsFor(attorneyId).at(-1);
   if (!isDate(b.effectiveOn) || b.effectiveOn < today(now) || (last && b.effectiveOn < last.effectiveOn)) return "effective_date"; // never backdated
-  // A firm already receiving leads gets notice. (With no terms in force it receives nothing, so there is nothing to protect.)
-  if (inForce(attorneyId, now) && b.effectiveOn < today(now + NOTICE_DAYS * 86_400_000) && !noticeReason(b)) return "notice_required";
   const leadFeeCents = cents(b.leadFeeCents ?? 0), signedFeeCents = cents(b.signedFeeCents ?? 0), monthlyFeeCents = cents(b.monthlyFeeCents ?? 0);
   if (leadFeeCents === null || signedFeeCents === null || monthlyFeeCents === null) return "amount";
   const billingDay = int(b.billingDay, 1, 28, BILLING_DEFAULTS.billingDay), dueDays = int(b.dueDays, 0, 90, BILLING_DEFAULTS.dueDays);
@@ -107,7 +105,10 @@ export function parseTerms(b: Record<string, unknown>, attorneyId: string, now =
     overrides.push({ state: st, practice, leadFeeCents: lead, signedFeeCents: signed });
   }
   if (!signedFeeOn() && (signedFeeCents || overrides.some((o) => o.signedFeeCents))) return "signed_fee_off";
-  const creditReasons = Array.isArray(b.creditReasons) ? b.creditReasons.filter((x): x is string => typeof x === "string" && /^[a-z_]{1,30}$/.test(x)) : BILLING_DEFAULTS.creditReasons;
+  const chosen = Array.isArray(b.creditReasons) ? b.creditReasons : BILLING_DEFAULTS.creditReasons;
+  const creditReasons = Object.keys(CREDIT_REASONS).filter((k) => ALWAYS_CREDITED.includes(k) || chosen.includes(k)); // known codes only
+  // A firm already receiving leads gets notice. (With no terms in force it receives nothing, so there is nothing to protect.)
+  if (inForce(attorneyId, now) && b.effectiveOn < today(now + NOTICE_DAYS * 86_400_000) && !noticeReason(b)) return "notice_required";
   return { effectiveOn: b.effectiveOn, leadFeeCents, signedFeeCents, monthlyFeeCents, monthlyStart, monthlyEnd, billingDay, dueDays, prorate: b.prorate !== false, creditReasons, overrides, notes: typeof b.notes === "string" ? b.notes.trim().slice(0, 1000) : "" };
 }
 

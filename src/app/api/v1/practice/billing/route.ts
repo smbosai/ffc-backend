@@ -11,13 +11,20 @@ export async function GET(req: Request) {
   return refuse(actor) ?? json({ ok: true, ...practiceBilling(actor).view() });
 }
 
-// Body: { version, hash }
+// Body: { version, hash } to accept terms, or { action: "dispute", chargeId, note }
 export async function POST(req: Request) {
   const actor = await requirePractice(req);
   if (!actor) return noPractice();
   const no = refuse(actor);
   if (no) return no;
   const b = await req.json().catch(() => null);
+  if (b?.action === "dispute") {
+    const note = typeof b.note === "string" ? b.note.trim().slice(0, 1000) : "";
+    if (typeof b.chargeId !== "string" || !note) return json({ ok: false, error: "invalid_body" }, 422);
+    const done = await practiceBilling(actor).dispute(b.chargeId, note);
+    if (done === "not_found") return json({ ok: false, error: done }, 404);
+    return done === "ok" ? json({ ok: true }) : json({ ok: false, error: done }, done === "has_contact" ? 422 : 409);
+  }
   if (!Number.isInteger(b?.version) || typeof b?.hash !== "string") return json({ ok: false, error: "invalid_body" }, 422);
   const { ip, userAgent } = clientMeta(req, false);
   const out = await practiceBilling(actor).accept(b.version, b.hash, { ip, userAgent });

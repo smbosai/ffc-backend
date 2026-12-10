@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { REFER_BLOCK_TEXT, referBlock } from "@/lib/moves";
 import { DEFAULT_SHARED, REFERRAL_METHODS, REFERRAL_OUTCOMES, SHAREABLE_FIELDS, SYSTEM_OUTCOMES, type Attorney, type Lead, type Referral, type ShareableField } from "@/lib/types";
+import { SEND_ERRORS, Thread, type ThreadMessage } from "@/components/Thread";
 import { StateBadges } from "@/components/CoverageCard";
 import { ReceivingBadge } from "@/components/ReceivingSwitch";
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,21 @@ const LABEL: Record<ShareableField, string> = {
   represented: "Already has a lawyer", policeReport: "Police report", accidentWhen: "When (approx.)", otherPartyType: "Other party", otherPartyCompany: "Other party company",
 };
 
-type StaffReferral = Referral & { acknowledgedAt: string | null; confirmedBy: string; canConfirm: boolean };
+type StaffReferral = Referral & { acknowledgedAt: string | null; confirmedBy: string; canConfirm: boolean; thread: boolean; revoked: boolean; unread: number; billing: string | null };
+const BILLING: Record<string, string> = { accrued: "Fee accrued", disputed: "Fee disputed", pending_outcome: "Pending outcome", not_billable: "Not billable" };
+
+function StaffThread({ leadId, referral }: { leadId: string; referral: StaffReferral }) {
+  const [messages, setMessages] = useState<ThreadMessage[] | null>(null);
+  const url = `/api/v1/leads/${leadId}/referrals/${referral.id}/messages`;
+  const load = async () => { const r = await api<{ messages?: ThreadMessage[] }>(url); setMessages(r.data.messages ?? []); };
+  if (!messages) return <Button variant="outline" className="mt-1 min-h-11 self-start" onClick={() => void load()}>Messages{referral.unread ? ` (${referral.unread} new)` : ""}</Button>;
+  return <div className="mt-2"><Thread messages={messages} mine="ffc" onSend={referral.revoked ? undefined : async (body) => {
+    const r = await api<{ error?: string }>(url, { method: "POST", body: JSON.stringify({ body }) });
+    if (r.status !== 201) return SEND_ERRORS[r.data.error ?? ""] ?? "Could not send.";
+    await load();
+    return "";
+  }} /></div>;
+}
 
 /** For a firm that took the lead off the portal: records its acknowledgement (and the lead fee). Admins only. */
 function ConfirmByStaff({ leadId, referral, onDone }: { leadId: string; referral: StaffReferral; onDone: () => Promise<void> }) {
@@ -34,8 +49,8 @@ function ConfirmByStaff({ leadId, referral, onDone }: { leadId: string; referral
     <div className="mt-1 flex flex-col gap-2 rounded-lg border p-2">
       <p className="text-xs text-muted-foreground">This counts as the firm&apos;s acknowledgement: the lead fee is charged and the firm sees the lead in its portal.</p>
       <NativeSelect aria-label="How the firm confirmed" value={how} onChange={(e) => setHow(e.target.value)} className="w-full [&>select]:min-h-11 [&>select]:text-base"><NativeSelectOption value="phone">By phone</NativeSelectOption><NativeSelectOption value="email">By email</NativeSelectOption></NativeSelect>
-      <Input aria-label="Confirmation note" placeholder="Who confirmed (optional)" value={note} onChange={(e) => setNote(e.target.value)} className="min-h-11 text-base" />
-      <div className="flex gap-2"><Button className="min-h-11 px-4" onClick={() => void record()}>Record</Button><Button variant="outline" className="min-h-11" onClick={() => setOpen(false)}>Cancel</Button></div>
+      <Input aria-label="Confirmation note" placeholder="Who at the firm confirmed (required)" required value={note} onChange={(e) => setNote(e.target.value)} className="min-h-11 text-base" />
+      <div className="flex gap-2"><Button className="min-h-11 px-4" disabled={!note.trim()} onClick={() => void record()}>Record</Button><Button variant="outline" className="min-h-11" onClick={() => setOpen(false)}>Cancel</Button></div>
       {msg && <p role="status" className="text-sm text-red-700">{msg}</p>}
     </div>
   );
@@ -118,6 +133,8 @@ export function ReferralCard({ lead, onChanged, startOpen = false, onCancel }: {
           <div className="flex justify-between gap-2"><b>{r.firm}</b><span className="text-xs text-slate-500">{new Date(r.sentAt).toLocaleString()}</span></div>
           <div className="text-xs text-slate-500">via {r.method} · shared: {r.sharedFields.join(", ")}</div>
           {r.acknowledgedAt && <div className="text-xs text-slate-500">Acknowledged {new Date(r.acknowledgedAt).toLocaleString()}{r.confirmedBy ? ` (by ${r.confirmedBy}, recorded by staff)` : " in the portal"}</div>}
+          {r.billing && <div className="text-xs text-slate-500">Billing: {BILLING[r.billing]}</div>}
+          {r.thread && <StaffThread leadId={lead.id} referral={r} />}
           {r.canConfirm && <ConfirmByStaff leadId={lead.id} referral={r} onDone={async () => { await load(); onChanged(); }} />}
           <NativeSelect aria-label={`Outcome for ${r.firm}`} value={r.outcome} onChange={(e) => outcome(r.id, e.target.value)} className="mt-1 w-full [&>select]:min-h-11 [&>select]:text-base">
             {REFERRAL_OUTCOMES.filter((o) => o === r.outcome || !SYSTEM_OUTCOMES.includes(o)).map((o) => <NativeSelectOption key={o} value={o}>{o.replace("_", " ")}</NativeSelectOption>)}</NativeSelect>
