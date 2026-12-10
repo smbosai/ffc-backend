@@ -83,7 +83,7 @@ export function ReferralCard({ lead, onChanged, startOpen = false, onCancel }: {
     setMsg("Sending…");
     const { status, data } = await api<{ error?: string }>(`/api/v1/leads/${lead.id}/referrals`, { method: "POST", body: JSON.stringify({ attorneyId, fields, method, note }) });
     if (status === 201) { setOpen(false); setNote(""); setMsg(""); await load(); onChanged(); }
-    else setMsg(({ do_not_contact: "This person asked us to stop contacting them (DNC).", consent_required: "No stored consent for this lead.", already_represented: "This person already has a lawyer.", not_qualified: REFER_BLOCK_TEXT.not_qualified, ai_review_required: "Review the AI suggestion on this lead first.", attorney_inactive: "That firm's account is off.", attorney_paused: "That firm is paused and is not receiving leads.", terms_not_accepted: "That firm has not accepted its current terms.", attorney_not_a_match: "That attorney does not cover this lead." } as Record<string, string>)[data.error ?? ""] ?? "Could not record the referral.");
+    else setMsg(({ do_not_contact: "This person asked us to stop contacting them (DNC).", consent_required: "No stored consent for this lead.", possible_spam: REFER_BLOCK_TEXT.possible_spam, already_represented: "This person already has a lawyer.", not_qualified: REFER_BLOCK_TEXT.not_qualified, ai_review_required: "Review the AI suggestion on this lead first.", attorney_inactive: "That firm's account is off.", attorney_paused: "That firm is paused and is not receiving leads.", terms_not_accepted: "That firm has not accepted its current terms.", attorney_not_a_match: "That attorney does not cover this lead." } as Record<string, string>)[data.error ?? ""] ?? "Could not record the referral.");
   }
   async function outcome(id: string, value: string) {
     await api(`/api/v1/referrals/${id}`, { method: "PATCH", body: JSON.stringify({ outcome: value }) });
@@ -101,8 +101,8 @@ export function ReferralCard({ lead, onChanged, startOpen = false, onCancel }: {
 
       {lead.represented === "yes" ? (
         <p role="note" className="mt-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-900">This person says they already have a lawyer, so they cannot be sent to an attorney client.</p>
-      ) : referBlock(lead) === "not_qualified" ? (
-        <p role="note" className="mt-2 text-sm text-slate-600">{REFER_BLOCK_TEXT.not_qualified}</p>
+      ) : referBlock(lead) === "not_qualified" || referBlock(lead) === "possible_spam" ? (
+        <p role="note" className="mt-2 text-sm text-slate-600">{REFER_BLOCK_TEXT[referBlock(lead)!]}</p>
       ) : matches.length === 0 ? (
         <p role="note" className="mt-2 text-sm text-slate-600">No active attorney client covers this lead&apos;s state, language and accident type, so it cannot be sent yet.</p>
       ) : !open ? (

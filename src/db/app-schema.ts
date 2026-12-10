@@ -31,6 +31,7 @@ export const leads = pgTable(
     accidentWhen: text("accident_when").notNull().default(""),
     otherPartyType: text("other_party_type").notNull().default(""),
     otherPartyCompany: text("other_party_company").notNull().default(""),
+    spamSuspect: text("spam_suspect").notNull().default(""),
     qualifiedAt: timestamp("qualified_at", { withTimezone: true }),
     qualifiedBy: text("qualified_by").notNull().default(""),
     // consent (TCPA): exact text + time + page
