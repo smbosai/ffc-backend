@@ -25,6 +25,8 @@ export interface LeadStore {
   addNote(leadId: string, author: string, body: string): Promise<Note | null>;
   audit(leadId: string): Promise<AuditEvent[]>;
   record(e: Omit<AuditEvent, "id" | "at">): Promise<void>;
+  /** Has this phone number told us to stop? The one DNC check: referral and the screens both use it. */
+  isDoNotContact(phone: string): Promise<boolean>;
   updateQualifier(id: string, patch: QualifierPatch, actor: string): Promise<Lead | null>;
   attorneys(): Promise<Attorney[]>;
   attorney(id: string): Promise<Attorney | null>;
@@ -50,6 +52,8 @@ export interface LeadStore {
 
 const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
+// US numbers: "+1 864..." and "(864)..." are the same line.
+const dncNumber = (phone: string) => phone.replace(/\D/g, "").slice(-10);
 const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 
 function sample(i: number, p: Partial<Lead> & { name: string }): Lead {
@@ -97,12 +101,13 @@ class MemoryStore implements LeadStore {
   private _audit: AuditEvent[] = [];
 
   async list(f: LeadFilters) {
-    return [...this.leads.values()]
+    return Promise.all([...this.leads.values()]
       .filter((l) => (!f.status || l.status === f.status) && (!f.state || l.state === f.state) &&
         (!f.practice || l.source.practice === f.practice) && (!f.language || l.language === f.language))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((l) => this.mark(l)));
   }
-  async get(id: string) { return this.leads.get(id) ?? null; }
+  async get(id: string) { const l = this.leads.get(id); return l ? this.mark(l) : null; }
   async completeIntake(key: string, answers: Answers) {
     const l = this.leads.get(this.keys.get(key) ?? "");
     if (!l) return "not_found" as const;
@@ -158,6 +163,12 @@ class MemoryStore implements LeadStore {
   }
   async audit(leadId: string) { return this._audit.filter((e) => e.leadId === leadId); }
   async record(e: Omit<AuditEvent, "id" | "at">) { this._audit.push({ ...e, id: uid(), at: now() }); }
+  // By number, not by lead: a duplicate or later lead from the same phone is covered too.
+  async isDoNotContact(phone: string) {
+    const number = dncNumber(phone);
+    return !!number && this._audit.some((e) => e.action === "sms.opt_out" && dncNumber(this.leads.get(e.leadId ?? "")?.phone ?? "") === number);
+  }
+  private async mark(l: Lead) { l.doNotContact = await this.isDoNotContact(l.phone); return l; }
   // Only the dev server gets the demo firms; tests start with none.
   private _attorneys = new Map<string, Attorney>(process.env.NODE_ENV === "development" ? SAMPLE_ATTORNEYS.map((a) => [a.id, { ...a }]) : []);
   private _referrals: Referral[] = [];
@@ -188,8 +199,7 @@ class MemoryStore implements LeadStore {
     const l = this.leads.get(leadId); if (!l) return "no_lead" as const;
     const a = this._attorneys.get(attorneyId); if (!a) return "no_attorney" as const;
     if (!l.consent.given) return "no_consent" as const;
-    const digits = l.phone.replace(/\D/g, "");
-    if (this._audit.some((e) => e.action === "sms.opt_out" && (this.leads.get(e.leadId ?? "")?.phone.replace(/\D/g, "") === digits))) return "do_not_contact" as const; // same number, any lead
+    if (await this.isDoNotContact(l.phone)) return "do_not_contact" as const;
     if (this._suggestions.some((x) => x.leadId === leadId && x.status === "pending")) return "needs_review" as const; // AI answers not yet reviewed by staff
     const block = referBlock(l); if (block) return block; // has a lawyer, or not qualified yet
     if (!a.active) return "inactive" as const;
