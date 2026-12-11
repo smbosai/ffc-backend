@@ -163,9 +163,8 @@ export interface Attorney {
 export interface ConsentProof {
   v: 1; kind: "consent" | "answers"; leadId: string; channel: string; formId: string; language: string; at: string;
   consentVersion: string; consentText: string; websiteTextMatches: boolean | null; pageUrl: string; ipHash: string; ipNote: string; userAgentFamily: string;
-  keyed: boolean; // personal-detail hashes made with the server key (false only if it was missing)
   answers: Record<string, string>; // nothing personal
-  piiHashes: Record<string, string>; previous: string; // previous: the hash of the record before this one
+  piiHashes: Record<string, string>; piiNote: string; previous: string; // previous: the hash of the record before this one
 }
 export interface SealedProof { record: ConsentProof; hash: string; pii?: Record<string, string> /* erasable, outside the seal */ }
 

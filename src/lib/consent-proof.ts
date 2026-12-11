@@ -1,33 +1,34 @@
 // Proof of what a person agreed to, and what they sent with it. Each record is sealed with SHA-256 over its canonical
 // JSON, and the seal is also written to the audit log, so a later change to either one shows. No raw IP is kept.
 import { createHash, createHmac } from "node:crypto";
+import { devStubAllowed } from "./mode";
 import type { AuditEvent, ConsentProof, Lead, SealedProof } from "./types";
 import type { IntakeInput } from "./validate";
 
-/** Production must have its own key. Never rotate it: old records would stop matching. */
-export const hashKeyMissing = () => process.env.NODE_ENV === "production" && !process.env.FFC_IP_HASH_SALT;
-// A deploy without the key is stopped at build (see lib/mode). If one runs anyway, the lead is still saved: no IP
-// hash, plain SHA-256 for the personal details, and the record says so.
-const digest = (v: string, keyed: boolean) => (keyed ? createHmac("sha256", process.env.FFC_IP_HASH_SALT || "sample-only-salt") : createHash("sha256")).update(v).digest("hex");
+// The server key for every hash of personal data. Never rotate it: old records would stop matching. The built-in
+// sample key exists only on a development server with fake data. No key = no hash at all, never a weaker one. A deploy
+// without the key is stopped at build and start (lib/mode); if one runs anyway, the lead is still saved and says so.
+const hashKey = () => process.env.FFC_IP_HASH_SALT || (devStubAllowed() ? "sample-only-salt" : "");
+const digest = (v: string) => { const key = hashKey(); return key ? createHmac("sha256", key).update(v).digest("hex") : ""; };
 
-/** Keyed, so an address cannot be found by trying every IP. No key = no hash. */
-export const ipHash = (ip: string) => (ip && !hashKeyMissing() ? digest(ip, true) : "");
+/** Keyed, so an address cannot be found by trying every IP. */
+export const ipHash = (ip: string) => (ip ? digest(ip) : "");
 
 // Personal details are sealed as keyed hashes. The values sit beside the record, outside the seal, so a deletion
 // request can remove them and the record still verifies, and still matches the details if they are shown later.
 const PII = ["name", "phone", "email", "where", "description", "otherPartyCompany"];
 const plain = (field: string, v: string) => (field === "phone" ? v.replace(/\D/g, "").slice(-10) : field === "name" || field === "email" ? v.trim().toLowerCase().replace(/\s+/g, " ") : v.trim());
-const piiHash = (leadId: string, field: string, v: string, keyed: boolean) => digest(`${leadId}|${field}|${plain(field, v)}`, keyed);
+const piiHash = (leadId: string, field: string, v: string) => digest(`${leadId}|${field}|${plain(field, v)}`);
 /** Was this the value they gave? Works after the value itself has been erased. */
-export const piiMatches = (p: SealedProof, field: string, v: string) => !(p.record.keyed && hashKeyMissing()) && p.record.piiHashes[field] === piiHash(p.record.leadId, field, v, p.record.keyed);
+export const piiMatches = (p: SealedProof, field: string, v: string) => Boolean(p.record.piiHashes[field]) && p.record.piiHashes[field] === piiHash(p.record.leadId, field, v);
 
-function sealSplit(base: Omit<ConsentProof, "answers" | "piiHashes" | "keyed">, said: Record<string, string>): SealedProof {
-  const keyed = !hashKeyMissing();
-  if (!keyed) console.error("!!! CONFIG: FFC_IP_HASH_SALT is not set. The lead is saved, but its consent record has no IP hash.");
+function sealSplit(base: Omit<ConsentProof, "answers" | "piiHashes" | "piiNote">, said: Record<string, string>): SealedProof {
+  const keyed = Boolean(hashKey());
+  if (!keyed) console.error("!!! CONFIG: FFC_IP_HASH_SALT is not set. The lead is saved, but its consent record has no IP or personal-detail hashes.");
   const pii = Object.fromEntries(Object.entries(said).filter(([k]) => PII.includes(k)));
   const answers = Object.fromEntries(Object.entries(said).filter(([k]) => !PII.includes(k)));
-  const piiHashes = Object.fromEntries(Object.entries(pii).map(([k, v]) => [k, piiHash(base.leadId, k, v, keyed)]));
-  return { ...seal({ ...base, keyed, answers, piiHashes }), pii };
+  const piiHashes = keyed ? Object.fromEntries(Object.entries(pii).map(([k, v]) => [k, piiHash(base.leadId, k, v)])) : {};
+  return { ...seal({ ...base, answers, piiHashes, piiNote: keyed ? "" : "pii not hashed" }), pii };
 }
 
 export function uaFamily(ua: string): string {
@@ -55,7 +56,7 @@ export function consentProof(leadId: string, input: IntakeInput, channel: Lead["
     consentVersion: input.consentVersion, consentText: input.consentText,
     websiteTextMatches: web && input.senderText ? input.senderText === input.consentText : null,
     pageUrl: web ? (input.consentPage || input.source.url) : "",
-    ipHash: web ? ipHash(meta.ip) : "", ipNote: web && hashKeyMissing() ? "ip not recorded" : "", userAgentFamily: web ? uaFamily(meta.userAgent) : "",
+    ipHash: web ? ipHash(meta.ip) : "", ipNote: web && !hashKey() ? "ip not recorded" : "", userAgentFamily: web ? uaFamily(meta.userAgent) : "",
     previous: "",
   }, given({
       name: input.name, phone: input.phone, email: input.email, bestTime: input.bestTime, accidentType: input.accidentType, state: input.source.state,
@@ -80,6 +81,6 @@ export function verifyProofs(lead: Lead, audit: AuditEvent[]): "ok" | "mismatch"
   const logged = audit.filter((e) => e.action === "consent.recorded").map((e) => e.detail.hash);
   if (!proofs.length) return logged.length ? "mismatch" : "none";
   const whole = proofs.every((p, i) => seal(p.record).hash === p.hash && p.record.leadId === lead.id && p.record.previous === (i ? proofs[i - 1].hash : "") && logged.includes(p.hash)
-    && Object.entries(p.pii ?? {}).every(([k, v]) => piiMatches(p, k, v))); // erased is fine, altered is not
+    && (p.record.piiNote !== "" || Object.entries(p.pii ?? {}).every(([k, v]) => piiMatches(p, k, v)))); // erased is fine, altered is not
   return whole && logged.length === proofs.length ? "ok" : "mismatch";
 }

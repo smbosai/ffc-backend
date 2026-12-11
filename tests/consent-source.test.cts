@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 process.env.FFC_SAMPLE_DATA = "1";
 process.env.FFC_LEADS_INTAKE_SECRET = "local-test-secret";
 
-import { canonical, piiMatches, seal, uaFamily, verifyProofs } from "../src/lib/consent-proof";
+import { canonical, ipHash, piiMatches, seal, uaFamily, verifyProofs } from "../src/lib/consent-proof";
 import { marketingChannel, sourceReport } from "../src/lib/reports/sources";
 import { GET as certificate } from "../src/app/api/v1/leads/[id]/consent/route";
 import { GET as sources } from "../src/app/api/v1/reports/sources/route";
@@ -154,9 +154,19 @@ test("if the key is missing at runtime the lead is still saved, marked, and the 
   t.mock.method(console, "error", (m: string) => logged.push(m));
   const l = await make({ email: "nokey@example.com" });
   const p = l.consentProofs![0];
-  assert.deepEqual([p.record.ipHash, p.record.ipNote, p.record.keyed], ["", "ip not recorded", false]);
+  assert.deepEqual([p.record.ipHash, p.record.ipNote, p.record.piiHashes, p.record.piiNote], ["", "ip not recorded", {}, "pii not hashed"]);
+  assert.equal(p.pii!.email, "nokey@example.com"); // raw values stay in the erasable part only
+  assert.doesNotMatch(JSON.stringify(p.record), /FAKE Proof|555018|nokey/);
   assert.equal(verifyProofs(l, await store.audit(l.id)), "ok");
-  assert.ok(piiMatches(p, "email", "nokey@example.com"));
+  assert.ok(!piiMatches(p, "email", "nokey@example.com"));
+  assert.equal(ipHash("203.0.113.9"), "");
   assert.match(logged.join(), /FFC_IP_HASH_SALT/);
   assert.doesNotMatch(logged.join(), /FAKE Proof|555018|nokey|203\.0/);
+});
+
+test("a database without the key never gets the sample key, even on a development server", (t) => {
+  assert.equal(ipHash("203.0.113.9").length, 64); // fake data on a development server
+  process.env.FFC_LEADS_DATABASE_URL = "postgres://fake";
+  t.after(() => { delete process.env.FFC_LEADS_DATABASE_URL; });
+  assert.equal(ipHash("203.0.113.9"), "");
 });
