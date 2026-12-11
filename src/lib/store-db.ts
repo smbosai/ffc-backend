@@ -50,6 +50,12 @@ const toSuggestion = (r: SRow): AiSuggestion => ({ id: r.id, leadId: r.leadId, c
 
 const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * FAIL CLOSED: guards that exist on sample data and not yet in the database. While any is listed, nothing is sent to a
+ * firm with a database, by hand or by the router. Each DB slice removes the ones it builds, with its tests.
+ */
+export const DB_REFERRAL_GUARDS_MISSING: string[] = ["bar license", "duplicate case", "do not contact", "accepted terms"];
+
 export class DbStore implements LeadStore {
   async list(f: LeadFilters) {
     const c = [
@@ -260,6 +266,7 @@ export class DbStore implements LeadStore {
   }
   async matches(lead: Lead) { return matchAttorneys(await this.attorneys(), lead); }
   async refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string; alsoReason?: string }) {
+    if (DB_REFERRAL_GUARDS_MISSING.length) return "referrals_off" as const;
     const lead = await this.get(leadId); if (!lead) return "no_lead" as const;
     const a = await this.attorney(attorneyId); if (!a) return "no_attorney" as const;
     if (!lead.consent.given) return "no_consent" as const;
