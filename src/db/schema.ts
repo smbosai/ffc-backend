@@ -8,3 +8,4 @@ export * from "./message-schema";
 export * from "./ledger-schema";
 export * from "./report-schema";
 export * from "./phone-schema";
+export * from "./routing-schema";

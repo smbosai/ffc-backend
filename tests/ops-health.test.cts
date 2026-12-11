@@ -21,7 +21,7 @@ const conditions = async (now: number) => (await problems(now)).map((p) => p.con
 
 const routingFor = (leadId: string, retryAt: string) => {
   const s = (globalThis as unknown as { __ffcRouting: { records: Map<string, unknown> } }).__ffcRouting;
-  s.records.set(leadId, { leadId, retryAt: retryAt || undefined });
+  s.records.set(leadId, { leadId, queue: retryAt ? "waiting_for_open" : "", retryAt: retryAt || undefined });
 };
 
 test("business time: weekdays in New York, within opening hours", () => {

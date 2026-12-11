@@ -7,7 +7,7 @@ import { ladderFrom } from "../repo/alerts";
 import type { Db } from "../repo/firm";
 import { sweepFollowUpsDb } from "../repo/followups";
 import { cannotSend, flushOutbox, lateAssignments, sweepSteps, waitingDb, type Sender } from "../repo/sweep";
-import { autoAssignOn, release } from "../routing/router";
+import { autoAssignOn, release, retryRouting, withAFirm } from "../routing/router";
 import { store } from "../store";
 import { firmNotifier } from "./notifier";
 
@@ -19,13 +19,13 @@ export async function runDbSweep(now = Date.now(), reassign = autoAssignOn(), se
   let released = 0;
   for (let page = reassign ? await lateAssignments(plain(), now) : []; page.length; page = await lateAssignments(plain(), now, page[page.length - 1].id)) {
     for (const r of page) {
-      // release() takes it back only if still unanswered, then returns the lead to staff. Choosing the next firm by
-      // itself needs the routing tables, which are not in the database yet.
+      // release() takes it back only if still unanswered; it goes to the next firm only while auto-assign is on.
       if (!(await release(r.id, r.leadId, "expired"))) continue;
       released++;
-      await store.addNote(r.leadId, "system", "URGENT: the firm did not answer in time and the lead was taken back. Send it to another firm.");
+      if (!(await withAFirm(r.leadId))) await store.addNote(r.leadId, "system", "URGENT: the firm did not answer in time and the lead was taken back. Send it to another firm.");
     }
   }
+  if (reassign) await retryRouting(now, true);
   const followUps = await withTxDb((d) => sweepFollowUpsDb(d as unknown as Db, now));
   const sent = await flushOutbox(plain(), sender, now);
   await beat("sweep", now); // after the work: a sweep that fails every time must look stalled

@@ -20,7 +20,7 @@ export async function firmCard(attorneyId: string, now: number = Date.now()) {
     month: received(attorneyId, held, now, facts.schedule.tz).month,
     skippedBecause: [...(active ? [] : ["Account is off"]), ...blockersOf(attorneyId, held, now, now, facts).map((b) => BLOCKER_LABEL[b]), ...(all ? [`No license: ${noLicense.join(", ")}`] : [])],
     noLicenseStates: all ? [] : noLicense,
-    lastAssignedAt: usingDatabase() ? held.filter(({ r }) => r.sentBy === "system:router").map(({ r }) => r.sentAt).sort().at(-1) ?? null : lastAssignedAt(attorneyId),
+    lastAssignedAt: usingDatabase() ? held.filter(({ r }) => r.sentBy === "system:router").map(({ r }) => r.sentAt).sort().at(-1) ?? null : await lastAssignedAt(attorneyId),
   };
 }
 
