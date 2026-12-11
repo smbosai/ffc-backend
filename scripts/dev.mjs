@@ -18,12 +18,12 @@ if (db.error) { console.error(db.error); process.exit(1); }
 
 const env = { ...process.env };
 // A dev or QA run never sends real email: no mail key, sender or alert address, from the shell or any .env file.
-const isMailSetting = (name) => /^RESEND_|_FROM$|_ALERT_EMAIL$/.test(name);
+const isMailSetting = (name) => /^MAILGUN_|_FROM$|_ALERT_EMAIL$/.test(name);
 const local = [".env.development.local", ".env.local", ".env.development", ".env"].map((f) => resolve(root, f));
 // Blank, not deleted: Next does not let a .env file in this folder replace a variable that is already there.
 for (const source of [process.env, ...[...files, ...local].map(readEnvFile)])
   for (const [name, value] of Object.entries(source)) if (isDbSetting(name, value) || isMailSetting(name)) env[name] = "";
-env.RESEND_API_KEY = "";
+env.MAILGUN_API_KEY = "";
 env.FFC_LEADS_DATABASE_URL = db.url;
 if (db.url) {
   for (const [name, value] of Object.entries(files.length ? readEnvFile(files[0]) : {})) if (!isDbSetting(name, value) && !isMailSetting(name)) env[name] ??= value;

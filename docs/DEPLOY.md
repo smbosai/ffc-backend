@@ -20,7 +20,8 @@ chat and the phone console are **never on in a production build**, previews incl
 - [ ] The code has **never run against real Postgres**: a throwaway Neon project for the rehearsal below, the checks in
       section 8 and the screens in a browser.
 - [ ] Security has reviewed every migration from 0009 up.
-- [ ] Resend: an API key and verified senders (section 2). Without them no firm is told about a lead.
+- [ ] Mailgun: the sending key set, and `send.faultfreeclaims.com` **verified** in Mailgun (section 2). Without both no firm
+      is told about a lead.
 - [ ] `docs/DELETION-PROCEDURE.md` is agreed.
 - [ ] Counsel has approved the consent text, the privacy page, the firm terms and the retention periods.
 
@@ -57,8 +58,10 @@ Generate each secret separately with `openssl rand -base64 32`, straight into th
 | `CRON_SECRET` | protects the cron routes | generate |
 | `FFC_LEADS_TRUSTED_ORIGINS` | optional extra origins (mobile shell, section 10) | leave unset for web only |
 
-**Email from the app.** `RESEND_API_KEY` plus a sender on a domain
-verified in Resend:
+**Email from the app** (Mailgun, US region). `MAILGUN_API_KEY` (mark it Sensitive; a sending key for the domain is
+enough) plus a sender address `…@send.faultfreeclaims.com`, a domain that must show as verified in Mailgun. Optional:
+`MAILGUN_DOMAIN` (default `send.faultfreeclaims.com`), `MAILGUN_API_BASE` (only `https://api.eu.mailgun.net`, for an EU
+domain). Any other value turns email off.
 
 | Name | Sends | Without it |
 |---|---|---|
@@ -199,7 +202,7 @@ There is no `vercel.json` yet. Add this one in a reviewed commit before launch:
 ```
 Vercel sends `Authorization: Bearer $CRON_SECRET` by itself when the variable is set.
 - **Health checks (`/api/v1/cron/ops`, every minute, needs Pro):** add `{ "path": "/api/v1/cron/ops", "schedule": "* * * * *" }`.
-  On a plan with daily crons only, set `FFC_CRON_DAILY_ONLY=1`: health then warns instead of failing. Alerts are emailed only when `RESEND_API_KEY`, `FFC_OPS_ALERT_EMAIL` and
+  On a plan with daily crons only, set `FFC_CRON_DAILY_ONLY=1`: health then warns instead of failing. Alerts are emailed only when `MAILGUN_API_KEY`, `FFC_OPS_ALERT_EMAIL` and
   `FFC_OPS_ALERT_FROM` are set; otherwise they are only listed on `/ops`.
 - **Outside monitor:** point an uptime service at `/api/v1/health` (503 = database down or a cron stopped). It is the only
   thing that notices if the whole app or all crons stop: nothing inside the app can.
@@ -208,10 +211,11 @@ Vercel sends `Authorization: Bearer $CRON_SECRET` by itself when the variable is
 - **Sweeper (`/api/v1/cron/sweep`, every minute, needs Pro):**
   `{ "path": "/api/v1/cron/sweep", "schedule": "* * * * *" }`. It reminds at 5 minutes, flags staff at 10, and posts the
   follow-up reminders (auto-assign is off with a database, so nothing is taken back). Safe to run
-  twice. Firm emails go out only when `RESEND_API_KEY`, `FFC_FIRM_ALERT_FROM` (a verified sender), `FFC_ALERT_LINK_SECRET`
+  twice. Firm emails go out only when `MAILGUN_API_KEY`, `FFC_FIRM_ALERT_FROM` (a verified sender), `FFC_ALERT_LINK_SECRET`
   (long, random) and an https `FFC_APP_URL` are all set; until then `/alerts` and `/ops` say firms are not being emailed.
   The 10-minute staff email goes to `FFC_OPS_ALERT_EMAIL`. Only members with a **verified** email address are written to.
-  Turn click and open tracking **off** for the sending domain in Resend, so the one-tap link is not rewritten. No texts.
+  Every message asks Mailgun for no tracking; leave open and click tracking **off** for the domain too, so the one-tap
+  link is never rewritten. No texts.
 
 ## 7. The website
 **Check first, today:** the website's pushed `origin/main` (as last fetched) has an `/api/lead` that **logs the whole
@@ -221,7 +225,7 @@ who used the form is only in those logs, which expire.
 **Also check:** local website `main` is 45 commits ahead of `origin/main`. A push publishes all of them.
 
 **Stopgap while the leads app is not live:** `coderb/lead-email-hotfix` (from the live commit) emails each submission
-instead (`RESEND_API_KEY`, `FFC_LEAD_ALERT_EMAIL`, `FFC_LEAD_ALERT_FROM`). The branches below replace that email with
+instead (use `coderb/lead-email-mailgun`: `MAILGUN_API_KEY`, `FFC_LEAD_ALERT_EMAIL`, `FFC_LEAD_ALERT_FROM`). The branches below replace that email with
 forwarding, so publish them only when the leads app works; they conflict with the hotfix in `route.ts` and
 `GetStartedForm.tsx` (take theirs, delete `leadEmail.ts` and its test). Same setting names on both.
 
@@ -233,7 +237,7 @@ Order matters: a production website with these branches and **no** working intak
 |---|---|
 | `FFC_LEADS_INTAKE_URL` | `https://<leads domain>/api/v1/leads` (must be https) |
 | `FFC_LEADS_INTAKE_SECRET` | same value as in the leads app |
-| `RESEND_API_KEY`, `FFC_LEAD_ALERT_EMAIL`, `FFC_LEAD_ALERT_FROM` | email when a lead could not be saved (name, phone, state, type). Without them such a lead is only a log line with no contact details |
+| `MAILGUN_API_KEY`, `FFC_LEAD_ALERT_EMAIL`, `FFC_LEAD_ALERT_FROM` | email when a lead could not be saved (name, phone, state, type). Without them such a lead is only a log line with no contact details |
 | `FFC_IP_HASH_SALT` | optional on the website (rate limits); may differ from the app's |
 
    Leave `NEXT_PUBLIC_FFC_CHAT` unset.

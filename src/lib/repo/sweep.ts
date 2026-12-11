@@ -68,7 +68,7 @@ export interface Recipient { id: string; email: string; role: "owner" | "staff";
 export interface Sender { notifier: Notifier; members: (attorneyId: string) => Promise<Recipient[]>; staffEmail: string }
 
 /** Why nothing can go out right now; "" if it can. Queued alerts wait, and are dropped once the firm has answered. */
-export const cannotSend = (n: Notifier) => (n.name === "mock" ? "email is not configured (RESEND_API_KEY and FFC_FIRM_ALERT_FROM)" : !process.env.FFC_ALERT_LINK_SECRET ? "FFC_ALERT_LINK_SECRET is not set" : !/^https:\/\//.test(process.env.FFC_APP_URL ?? "") ? "FFC_APP_URL is not https" : "");
+export const cannotSend = (n: Notifier) => (n.name === "mock" ? "email is not configured (MAILGUN_API_KEY and FFC_FIRM_ALERT_FROM)" : !process.env.FFC_ALERT_LINK_SECRET ? "FFC_ALERT_LINK_SECRET is not set" : !/^https:\/\//.test(process.env.FFC_APP_URL ?? "") ? "FFC_APP_URL is not https" : "");
 
 export async function flushOutbox(db: Db, s: Sender, now = Date.now()): Promise<number> {
   if (cannotSend(s.notifier)) return 0;

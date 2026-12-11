@@ -19,10 +19,11 @@ state, city, accident type and date. **[COUNSEL]** confirm each may be kept, and
 
 ## 2. Email
 - [ ] **"New request from the website" emails** (the stopgap before the leads app, if it was published) hold the
-      **whole submission**. Search and delete as below, including in Resend.
+      **whole submission**. Search and delete as below, including in Mailgun.
 - [ ] **"Lead needs manual entry" emails** (from the website when saving failed) hold name, phone, state and type.
       Search the receiving mailbox for the phone number and name; delete, then empty the trash.
-- [ ] The same message in **Resend**'s sent log. Retention on our plan: ______ . Ask Resend to delete it if they can.
+- [ ] The same message in **Mailgun**'s logs and stored messages. Retention on our plan: ______ . Ask Mailgun to delete it if
+      they can.
 - [ ] **Firm alert emails** carry only accident type, state and a one-time link (no details). Nothing to delete.
 - [ ] Anything staff sent or forwarded by hand: mailboxes, texts, chat tools, notes, downloads, spreadsheets,
       screenshots. Ask each staff member.
