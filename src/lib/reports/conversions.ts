@@ -7,7 +7,7 @@ import { auditEvents, conversionSettings as table } from "../../db/schema";
 import { usingDatabase } from "../mode";
 import { store } from "../store";
 import type { AuditEvent, Lead } from "../types";
-import { reportCases, type ReportCase } from "./read";
+import { clickCases, type ReportCase } from "./read";
 
 export const EVENTS = ["qualified", "accepted", "signed"] as const;
 export type EventKey = (typeof EVENTS)[number];
@@ -70,7 +70,7 @@ const erased = (c: ReportCase) => Boolean(c.lead.erasure) || c.audit.some((e) =>
 const consented = (l: Lead) => l.consent.given && Boolean(l.consentProofs?.some((p) => p.record.kind === "consent"));
 
 export async function conversions(): Promise<Conversion[]> {
-  const cases = await reportCases(), byId = new Map(cases.map((c) => [c.lead.id, c]));
+  const cases = await clickCases(), byId = new Map(cases.map((c) => [c.lead.id, c]));
   const leads = cases.map((c) => c.lead);
   const out: Conversion[] = [];
   for (const head of leads.filter((l) => !l.duplicateOf)) {

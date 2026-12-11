@@ -1,4 +1,5 @@
-import { fresh, recordCall, callIsFrom, validSignature } from "@/lib/calls";
+import { fresh, recordCall, callIsFrom, MATCH_DAYS, validSignature } from "@/lib/calls";
+import { leadContacts } from "@/lib/reports/read";
 import { readCapped } from "@/lib/read-capped";
 import { json } from "@/lib/session";
 import { store } from "@/lib/store";
@@ -17,7 +18,8 @@ export async function POST(req: Request) {
   const out = await recordCall(body);
   if (out.result === "invalid") return json({ ok: false, error: "invalid_body" }, 422);
   if (out.result === "saved") {
-    const lead = (await store.list({})).filter((l) => callIsFrom(out.call, l)).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
+    const since = new Date(Date.parse(out.call.at) - MATCH_DAYS * 86_400_000).toISOString();
+    const lead = (await leadContacts(since)).filter((l) => callIsFrom(out.call, l)).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
     if (lead) await store.record({ leadId: lead.id, actor: "callrail", action: "call.matched", detail: { channel: out.call.channel, answered: out.call.answered ? "yes" : "no" } });
   }
   return json({ ok: true, result: out.result });

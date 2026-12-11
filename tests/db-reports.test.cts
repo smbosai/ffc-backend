@@ -6,7 +6,7 @@ import { useTestDb } from "../src/db";
 import * as schema from "../src/db/schema";
 import { allCalls, callIndex, purgeCalls, recordCall, saveTrackingNumbers, trackingNumbers } from "../src/lib/calls";
 import { conversions, conversionSettings, DEFAULT_SETTINGS, saveConversionSettings } from "../src/lib/reports/conversions";
-import { reportCases } from "../src/lib/reports/read";
+import { clickCases, leadContacts, reportCases } from "../src/lib/reports/read";
 import { removeSpend, saveSpend, spendEntries } from "../src/lib/reports/spend";
 import { store } from "../src/lib/store";
 import { DbStore } from "../src/lib/store-db";
@@ -67,4 +67,32 @@ test("the report read: leads with their referrals and facts in a fixed number of
   assert.deepEqual([mine.referrals.length, Boolean(mine.referrals[0].acknowledgedAt), mine.referrals[0].revokedAt, mine.referrals[0].billedCents], [1, true, null, 0]);
   assert.ok(mine.audit.some((e) => e.action === "practice.outcome"));
   assert.deepEqual((await conversions()).filter((c) => c.leadId === lead.id).map((c) => c.event).sort(), ["accepted", "qualified", "signed"]);
+});
+
+test("past the inbox's 500: reports, the export and call matching still see every lead", async () => {
+  const day = 86_400_000;
+  const row = (i: number, over: Partial<typeof schema.leads.$inferInsert> = {}) => ({
+    createdAt: new Date(Date.now() - 40 * day + i * 1000), name: `FAKE Bulk ${i}`, phone: `556${String(i).padStart(7, "0")}`, email: "", language: "en" as const, accidentType: "Car Accidents", state: "FL", city: "", bestTime: "" as const,
+    where: "", description: "", consentGiven: true, consentVersion: "2026-12-v1", consentText: "x", consentIp: "", consentUserAgent: "", consentAt: new Date(), consentSourceUrl: "", sourceUrl: "", sourceChannel: "website" as const, sourcePractice: "", utm: {}, ...over,
+  });
+  const before = (await reportCases()).length;
+  const proof = (await reportCases()).find((c) => c.lead.name === "FAKE Signed")!.lead.consentProofs!;
+  // The OLDEST of 1,100 is the one with a click: the first to fall off a newest-500 list.
+  const [oldest] = await env.db.insert(schema.leads).values(row(0, { clickIds: { gclid: "Cj0KCQ-db-oldest" }, consentProofs: proof, status: "qualified" })).returning();
+  for (let i = 1; i < 1100; i += 200) await env.db.insert(schema.leads).values(Array.from({ length: Math.min(200, 1100 - i) }, (_, k) => row(i + k)));
+  await env.db.insert(schema.auditEvents).values({ leadId: oldest.id, actor: "staff", action: "lead.status_changed", detail: { from: "new", to: "qualified" } });
+
+  const all = await reportCases();
+  assert.equal(all.length, before + 1100);
+  assert.equal((await store.list({})).length, 500); // the cap the reports must not inherit
+  assert.equal(all.find((c) => c.lead.id === oldest.id)!.audit.length, 1);
+  assert.equal((await reportCases(new Date(Date.now() - 41 * day).toISOString())).length, before + 1100);
+  assert.equal((await leadContacts()).length, before + 1100);
+  assert.deepEqual((await conversions()).filter((c) => c.leadId === oldest.id).map((c) => c.event), ["qualified"]);
+  const candidates = await clickCases();
+  assert.ok(candidates.length < 10 && candidates.some((c) => c.lead.id === oldest.id)); // only people with a click
+
+  // One of their other requests, with no click of its own, still rules them out.
+  await env.db.insert(schema.leads).values(row(5000, { duplicateOf: oldest.id, consentProofs: [] }));
+  assert.deepEqual((await conversions()).filter((c) => c.leadId === oldest.id), []);
 });

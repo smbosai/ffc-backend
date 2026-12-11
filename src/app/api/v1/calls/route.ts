@@ -1,6 +1,6 @@
 import { allCalls, callIndex, saveTrackingNumbers, trackingNumbers } from "@/lib/calls";
 import { forbidden, json, requireStaff, unauthorized, unavailable } from "@/lib/session";
-import { store } from "@/lib/store";
+import { leadContacts } from "@/lib/reports/read";
 
 // Staff: calls that match no lead. Admins also see and set which tracking number belongs to which channel.
 export async function GET(req: Request) {
@@ -8,7 +8,7 @@ export async function GET(req: Request) {
   const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   const calls = await allCalls(), of = callIndex(calls);
-  const matched = new Set((await store.list({})).flatMap((l) => of(l).map((c) => c.id)));
+  const matched = new Set((await leadContacts()).flatMap((l) => of(l).map((c) => c.id)));
   const unmatched = calls.filter((c) => !matched.has(c.id)).reverse().slice(0, 100)
     .map(({ id, at, channel, answered, seconds, last4, campaign }) => ({ id, at, channel, answered, seconds, last4, campaign }));
   return json({ ok: true, unmatched, ...(actor.role === "admin" ? { numbers: await trackingNumbers() } : {}) });
