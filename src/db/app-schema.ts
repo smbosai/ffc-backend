@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { boolean, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { STATUSES } from "@/lib/types";
 
@@ -71,7 +72,8 @@ export const auditEvents = pgTable(
     detail: jsonb("detail").$type<Record<string, string>>().notNull().default({}),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("audit_lead_idx").on(t.leadId)],
+  // The second index serves the admin Activity view of one firm.
+  (t) => [index("audit_lead_idx").on(t.leadId), index("audit_firm_idx").on(sql`(${t.detail}->>'attorneyId')`)],
 );
 
 // Fixed-window counters for intake rate limiting (serverless-safe: state lives in Postgres).

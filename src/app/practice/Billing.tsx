@@ -4,6 +4,7 @@ import { LedgerList, type LedgerRow } from "@/components/LedgerList";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { practiceApi } from "./client";
 
 type Version = { version: number; effectiveOn: string; current: boolean; text: string; hash: string; acceptedAt: string | null };
@@ -33,7 +34,26 @@ export function Billing({ onAccepted }: { onAccepted: () => Promise<void> }) {
         </CardContent></Card>
       ))}
       {msg && <p role="status" className="text-sm text-red-700">{msg}</p>}
-      <Card size="sm"><CardContent className="flex flex-col gap-2"><h2 className="font-semibold">Charges</h2><LedgerList rows={data.ledger} /></CardContent></Card>
+      <Card size="sm"><CardContent className="flex flex-col gap-2"><h2 className="font-semibold">Charges</h2><LedgerList rows={data.ledger} action={(r) => (r.status === "accrued" && !r.dispute && (r.type === "lead_fee" || r.type === "signed_fee") ? <DisputeForm chargeId={r.id} onDone={load} /> : null)} /></CardContent></Card>
     </div>
+  );
+}
+
+function DisputeForm({ chargeId, onDone }: { chargeId: string; onDone: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [msg, setMsg] = useState("");
+  if (!open) return <Button variant="outline" className="min-h-11 self-start" onClick={() => setOpen(true)}>Dispute…</Button>;
+  async function send(e: React.FormEvent) {
+    e.preventDefault();
+    const r = await practiceApi<{ error?: string }>("/billing", { method: "POST", body: JSON.stringify({ action: "dispute", chargeId, note }) });
+    if (r.status === 200) await onDone();
+    else setMsg(r.data.error === "has_contact" ? "Remove the person's phone or email from the note." : "This charge cannot be disputed.");
+  }
+  return (
+    <form onSubmit={send} className="flex flex-col gap-1">
+      <div className="flex gap-2"><Input aria-label="Why is this charge wrong?" placeholder="Why is this wrong?" required value={note} onChange={(e) => setNote(e.target.value)} className="min-h-11 text-base" /><Button type="submit" className="min-h-11">Send</Button></div>
+      {msg && <p role="status" className="text-sm text-red-700">{msg}</p>}
+    </form>
   );
 }

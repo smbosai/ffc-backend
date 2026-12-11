@@ -91,7 +91,29 @@ export function TermsCard({ firmId }: { firmId: string }) {
         </form>
       )}
       {msg && <p role="status" className="text-sm">{msg}</p>}
-      <LedgerList rows={data.ledger} />
+      <LedgerList rows={data.ledger} action={(r) => (r.status === "disputed" ? <ResolveForm firmId={firmId} row={r} onDone={load} /> : null)} />
     </CardContent></Card>
+  );
+}
+
+function ResolveForm({ firmId, row, onDone }: { firmId: string; row: LedgerRow; onDone: () => Promise<void> }) {
+  const [note, setNote] = useState("");
+  const [amount, setAmount] = useState("");
+  const [msg, setMsg] = useState("");
+  async function settle(resolution: "keep" | "void" | "adjust") {
+    const r = await api(`/api/v1/attorneys/${firmId}/disputes`, { method: "POST", body: JSON.stringify({ chargeId: row.id, resolution, note, ...(resolution === "adjust" ? { amountCents: toCents(amount) } : {}) }) });
+    if (r.status === 200) await onDone(); else setMsg("Could not settle it. A new amount must be lower than the charge.");
+  }
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border p-2">
+      <Input aria-label="Answer to the firm" placeholder="Answer to the firm (optional)" value={note} onChange={(e) => setNote(e.target.value)} className="min-h-11 text-base" />
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" className="min-h-11" onClick={() => void settle("keep")}>Keep charge</Button>
+        <Button variant="outline" className="min-h-11" onClick={() => void settle("void")}>Void</Button>
+        <Input aria-label="New amount (USD)" placeholder="USD" type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className="min-h-11 w-24 text-base" />
+        <Button variant="outline" className="min-h-11" disabled={!amount} onClick={() => void settle("adjust")}>Adjust</Button>
+      </div>
+      {msg && <p role="status" className="text-sm text-red-700">{msg}</p>}
+    </div>
   );
 }

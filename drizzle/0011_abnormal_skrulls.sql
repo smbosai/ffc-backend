@@ -1,0 +1,1 @@
+CREATE INDEX "audit_firm_idx" ON "audit_events" USING btree (("detail"->>'attorneyId'));

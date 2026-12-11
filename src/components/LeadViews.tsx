@@ -14,11 +14,14 @@ import type { Lead } from "@/lib/types";
 const place = (l: Lead) => [l.city, l.state].filter(Boolean).join(", ") || "Place unknown";
 const type = (l: Lead) => l.accidentType || "Type unknown";
 const tel = (l: Lead) => `tel:${l.phone.replace(/[^\d+]/g, "")}`;
-const Flags = ({ l }: { l: Lead }) => <>
-  {l.represented === "yes" && <Badge className="h-auto bg-amber-100 py-0.5 text-amber-900"><Scale />Has a lawyer</Badge>}
-  {l.doNotContact && <Badge className="h-auto bg-red-100 py-0.5 text-red-900">Do not contact</Badge>}
-  {l.duplicateOf && <Badge className="h-auto bg-slate-200 py-0.5 text-slate-800">Duplicate</Badge>}
-</>;
+const Flags = ({ l }: { l: Lead }) => (
+  <>
+    {l.represented === "yes" && <Badge className="h-auto bg-amber-100 py-0.5 text-amber-900"><Scale />Has a lawyer</Badge>}
+    {l.spamSuspect && <Badge className="h-auto bg-amber-100 py-0.5 text-amber-900">Possible spam</Badge>}
+    {l.doNotContact && <Badge className="h-auto bg-red-100 py-0.5 text-red-900">Do not contact</Badge>}
+    {l.duplicateOf && <Badge className="h-auto bg-slate-200 py-0.5 text-slate-800">Duplicate</Badge>}
+  </>
+);
 
 export function Age({ l, now }: { l: Lead; now: number }) {
   const late = isLate(l, now);
@@ -33,13 +36,14 @@ export function Age({ l, now }: { l: Lead; now: number }) {
 function Actions({ l, compact = false }: { l: Lead; compact?: boolean }) {
   const text = compact ? "sr-only" : "";
   const size = compact ? "size-9 p-0" : "h-9";
+  const noRefer = l.doNotContact ? "Do not contact" : l.spamSuspect ? "Possible spam: clear the flag first" : l.represented === "yes" ? "Already has a lawyer" : "";
   return (
     <div className={`flex gap-2 ${compact ? "" : "flex-wrap"}`}>
       {l.doNotContact
         ? <Button variant="outline" className={size} disabled title="Do not contact"><Phone /><span className={text}>Call</span></Button>
         : <Button asChild variant="outline" className={size}><a href={tel(l)} title="Call"><Phone /><span className={text}>Call</span></a></Button>}
-      {l.represented === "yes"
-        ? <Button variant="outline" className={size} disabled title="Already has a lawyer"><Send /><span className={text}>Refer</span></Button>
+      {noRefer
+        ? <Button variant="outline" className={size} disabled title={noRefer}><Send /><span className={text}>Refer</span></Button>
         : <Button asChild variant="outline" className={size}><Link href={`/leads/${l.id}#refer`} title="Refer"><Send /><span className={text}>Refer</span></Link></Button>}
       <Button variant="outline" className={size} disabled title="Follow-up lists are not built yet"><ListPlus /><span className={text}>Follow-up</span></Button>
     </div>
