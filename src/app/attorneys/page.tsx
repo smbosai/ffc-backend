@@ -11,7 +11,7 @@ import { ReceivingBadge, ReceivingSwitch } from "@/components/ReceivingSwitch";
 import { Badge } from "@/components/ui/badge";
 import { btn, card, field } from "@/components/form-styles";
 
-const empty = { firm: "", contactName: "", phone: "", email: "", states: [] as string[], cities: "", accidentTypes: [] as string[], languages: ["en"] as Lang[], notes: "" };
+const empty = { firm: "", contactName: "", phone: "", email: "", states: [] as string[], cities: "", accidentTypes: [] as string[], allAccidentTypes: false, languages: ["en"] as Lang[], notes: "" };
 const pausedLine = (p: Pause) => `Paused by ${p.by === "ffc" ? "FFC" : "the firm"}: ${PAUSE_REASONS[p.reason]}${p.note ? `, ${p.note}` : ""}${p.resumeOn ? ` · resumes ${p.resumeOn}` : ""}`;
 const toggle = <T,>(l: T[], v: T) => (l.includes(v) ? l.filter((x) => x !== v) : [...l, v]);
 
@@ -73,12 +73,13 @@ export default function Attorneys() {
             <fieldset><legend className="text-sm text-slate-500">Languages (required)</legend>
               <div className="flex gap-2">{(["en", "es"] as Lang[]).map((l) => (
                 <label key={l} className="flex min-h-11 items-center gap-2 rounded-lg border border-slate-300 px-3 text-sm"><input type="checkbox" checked={f.languages.includes(l)} onChange={() => setF((x) => ({ ...x, languages: toggle(x.languages, l) }))} />{l === "en" ? "English" : "Español"}</label>))}</div></fieldset>
-            <fieldset><legend className="text-sm text-slate-500">Accident types (none ticked = all)</legend>
-              {PRACTICES.map((p) => (
+            <fieldset><legend className="text-sm text-slate-500">Accident types (required)</legend>
+              <label className="flex min-h-11 items-center gap-3 text-sm font-semibold"><input type="checkbox" className="h-5 w-5" checked={f.allAccidentTypes} onChange={() => setF((x) => ({ ...x, allAccidentTypes: !x.allAccidentTypes, accidentTypes: [] }))} />All types</label>
+              {!f.allAccidentTypes && PRACTICES.map((p) => (
                 <label key={p.slug} className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" className="h-5 w-5" checked={f.accidentTypes.includes(p.slug)} onChange={() => setF((x) => ({ ...x, accidentTypes: toggle(x.accidentTypes, p.slug) }))} />{p.name}</label>))}</fieldset>
             {text("cities", "Cities (comma separated; empty = all cities in those states)")}
             {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
-            <div className="flex gap-2"><button disabled={!f.firm || f.states.length === 0 || f.languages.length === 0} className={btn}>Save</button>
+            <div className="flex gap-2"><button disabled={!f.firm || f.states.length === 0 || f.languages.length === 0 || (!f.allAccidentTypes && f.accidentTypes.length === 0)} className={btn}>Save</button>
               <button type="button" onClick={() => setOpen(false)} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">Cancel</button></div>
           </form>
         )}

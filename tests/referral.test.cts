@@ -17,7 +17,7 @@ test("attorney matching, referral snapshot, status move and outcome", async () =
   assert.equal((await call(A, "POST", "/api/v1/attorneys", { firm: "X", states: ["TX"], languages: ["en"] })).status, 422); // not a served state
   assert.equal((await call(A, "POST", "/api/v1/attorneys", { firm: "X", states: ["FL"], languages: ["en"], accidentTypes: ["Car accident"] })).status, 422); // must be a slug
   const fl = await call(A, "POST", "/api/v1/attorneys", { firm: "FAKE Firm FL", states: ["FL"], languages: ["en"], accidentTypes: ["car-accidents"] });
-  const tx = await call(A, "POST", "/api/v1/attorneys", { firm: "FAKE Firm MS", states: ["MS"], languages: ["es", "en"] });
+  const tx = await call(A, "POST", "/api/v1/attorneys", { firm: "FAKE Firm MS", states: ["MS"], languages: ["es", "en"], allAccidentTypes: true });
   assert.equal(fl.status, 201);
   acceptTerms(fl.data.attorney); acceptTerms(tx.data.attorney);
 
@@ -57,7 +57,7 @@ test("agents cannot create or change attorney clients; admins can; /me reports t
     return res.status;
   };
   const A = "../src/app/api/v1/attorneys/route", AI = "../src/app/api/v1/attorneys/[id]/route";
-  const firm = { firm: "FAKE Role Firm", states: ["FL"], languages: ["en"] };
+  const firm = { firm: "FAKE Role Firm", states: ["FL"], languages: ["en"], allAccidentTypes: true };
   assert.equal(await as("dev-agent-token", A, "POST", "/", firm), 403);
   assert.equal(await as("dev-agent-token", A, "GET", "/"), 200);
   assert.equal(await as("dev-agent-token", AI, "PATCH", "/", { active: false }, "x"), 403);
@@ -67,10 +67,10 @@ test("agents cannot create or change attorney clients; admins can; /me reports t
 
 test("referral refused (409) when the lead already has a lawyer, or the firm is paused or does not cover the lead", async () => {
   const A = "../src/app/api/v1/attorneys/route", AI = "../src/app/api/v1/attorneys/[id]/route", R = "../src/app/api/v1/leads/[id]/referrals/route";
-  const live = await call(A, "POST", "/api/v1/attorneys", { firm: "FAKE Live FL", states: ["FL"], languages: ["en"] });
-  const paused = await call(A, "POST", "/api/v1/attorneys", { firm: "FAKE Paused FL", states: ["FL"], languages: ["en"] });
+  const live = await call(A, "POST", "/api/v1/attorneys", { firm: "FAKE Live FL", states: ["FL"], languages: ["en"], allAccidentTypes: true });
+  const paused = await call(A, "POST", "/api/v1/attorneys", { firm: "FAKE Paused FL", states: ["FL"], languages: ["en"], allAccidentTypes: true });
   await call(AI, "PATCH", "/", { active: false }, paused.data.attorney.id);
-  const far = await call(A, "POST", "/api/v1/attorneys", { firm: "FAKE LA only", states: ["LA"], languages: ["en"] });
+  const far = await call(A, "POST", "/api/v1/attorneys", { firm: "FAKE LA only", states: ["LA"], languages: ["en"], allAccidentTypes: true });
   for (const f of [live, paused, far]) acceptTerms(f.data.attorney);
 
   // sample-5: FL / en but already represented
