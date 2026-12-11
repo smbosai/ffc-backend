@@ -186,11 +186,11 @@ export function practiceBilling(actor: PracticeActor) {
       const ledger = charges(firm).map(({ id, ref, type, amountCents, termsVersion, status, at, dispute, invoiceId }) => ({ id, ref, type, amountCents, termsVersion, status, at, invoiced: Boolean(invoiceId && invoiceById(invoiceId)?.status !== "draft"), dispute: dispute ? { note: dispute.note, resolution: dispute.resolution, resolutionNote: dispute.resolutionNote } : null }));
       return { versions, ledger };
     },
-    // Invoices: never drafts, and only this firm's (an id from another firm looks like a made-up one).
-    invoices: () => invoices(firm).filter((i) => i.status !== "draft").map(view_),
+    // Invoices: only ones that were issued (they have a number; never drafts or discarded drafts), and only this firm's.
+    invoices: () => invoices(firm).filter((i) => i.number).map(view_),
     invoice(id: string) {
       const i = invoiceById(id);
-      return i && i.attorneyId === firm && i.status !== "draft" ? view_(i) : null;
+      return i && i.attorneyId === firm && i.number ? view_(i) : null;
     },
     dispute: (chargeId: string, note: string) => openDispute(firm, chargeId, note, `practice:${actor.memberId}`),
     /** `hash` is of the words they were shown, so nobody accepts text they did not see. */

@@ -165,3 +165,33 @@ test("if the provider fails, the draft stays a draft and no number is used", asy
   assert.equal((await doIt(i, { action: "issue" })).status, 200);
   assert.match(i.number, /^SAMPLE-\d{4}$/);
 });
+
+test("a firm never sees a discarded draft; a voided issued invoice stays, with its number", async () => {
+  const f = await firm("FAKE Inv Discard");
+  await lead(f);
+  const discarded = await draft(f.id);
+  await doIt(discarded, { action: "void", reason: "FAKE wrong month" });
+  const seen = async () => (await (await myInvoices(req(f.token))).json()).invoices as { id: string; number: string; status: string }[];
+  assert.deepEqual(await seen(), []);
+  assert.equal((await myInvoice(req(f.token), ctx(discarded.id))).status, 404);
+  assert.ok((await (await staffInvoices(req("dev-token"))).json()).invoices.some((x: { id: string }) => x.id === discarded.id));
+  const issued = await draft(f.id);
+  await doIt(issued, { action: "issue" });
+  await doIt(issued, { action: "void", reason: "FAKE sent in error" });
+  assert.deepEqual((await seen()).map((x) => [x.id, x.status, x.number]), [[issued.id, "void", issued.number]]);
+});
+
+test("a later good payment clears a failed attempt, but keeps a note of money that did not match", async () => {
+  for (const [bad, left] of [[{ status: "payment_failed" }, undefined], [{ amountCents: 1 }, /refund/]] as const) {
+    const f = await firm(`FAKE Inv Retry ${"status" in bad ? "failed" : "short"}`);
+    await lead(f);
+    const i = await draft(f.id);
+    await doIt(i, { action: "issue" });
+    for (const [eventId, over] of [[`a-${i.id}`, bad], [`b-${i.id}`, {}]] as const) {
+      const body = JSON.stringify({ eventId, externalId: i.externalId, status: "paid", amountCents: 10000, currency: "usd", ...over });
+      await webhook(new Request("http://x/", { method: "POST", headers: { "x-billing-signature": signMock(body, "FAKE-local-webhook-secret") }, body }));
+    }
+    assert.equal(i.status, "paid");
+    if (left) assert.match(i.paymentIssue!, left); else assert.equal(i.paymentIssue, undefined);
+  }
+});

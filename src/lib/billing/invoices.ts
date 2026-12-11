@@ -178,18 +178,22 @@ export async function creditNote(i: Invoice, amountCents: number, reason: string
   return "ok";
 }
 
+const FAILED = "A payment attempt failed.";
 /** A payment event from the provider (already signature-checked). Repeats of the same event do nothing. */
 export async function paymentEvent(e: PaymentEvent): Promise<"ok" | "unknown"> {
   if (state().events.has(e.eventId)) return "ok";
   const i = state().invoices.find((x) => x.externalId === e.externalId);
   if (!i) return "unknown";
   state().events.add(e.eventId);
-  const why = e.status === "payment_failed" ? "A payment attempt failed."
+  const why = e.status === "payment_failed" ? (i.paymentIssue && i.paymentIssue !== FAILED ? i.paymentIssue : FAILED)
     : i.status !== "issued" ? `A payment arrived for an invoice that is ${i.status}. Check whether to refund it.`
     : e.currency !== "usd" || e.amountCents !== amountDue(i) ? "A payment arrived that does not match the amount due. It was not marked paid."
     : "";
-  if (!why) await markPaid(i, "billing:provider");
-  else {
+  if (!why) {
+    // A failed attempt is history once the money arrives; an earlier payment that did arrive may still need refunding.
+    i.paymentIssue = i.paymentIssue && i.paymentIssue !== FAILED ? "Paid. An earlier payment that did not match also arrived: check whether to refund it." : undefined;
+    await markPaid(i, "billing:provider");
+  } else {
     i.paymentIssue = why;
     await audit(i, "billing:provider", "invoice.payment_unmatched", { status: e.status, paid: String(e.amountCents), currency: e.currency.slice(0, 3) });
   }
