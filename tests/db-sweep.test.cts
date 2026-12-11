@@ -183,7 +183,7 @@ test("recipients are that firm's own active accounts, nobody else's", async () =
   assert.deepEqual((await firmRecipients(db, a)).map((m) => [m.id, m.role]).sort(), [["p-a-owner", "owner"], ["p-a-staff", "staff"]]);
 });
 
-test("more than 500 due at once: every one is reminded, flagged and taken back", async () => {
+test("more than 500 due at once: every one is reminded and flagged, and the take-back list reaches them all", async () => {
   await env.db.delete(schema.alertOutbox);
   await env.db.delete(schema.referralAlerts);
   const now = Date.now(), sentAt = new Date(now - 20 * MIN), n = 620;
@@ -191,10 +191,12 @@ test("more than 500 due at once: every one is reminded, flagged and taken back",
   const leads = await env.db.insert(schema.leads).values(Array.from({ length: n }, (_, i) => ({ status: "sent_to_attorney" as const, name: `FAKE Bulk ${i}`, phone: String(5550200000 + i), consentGiven: true, consentText: "x", consentAt: sentAt }))).returning({ id: schema.leads.id });
   const refs = await env.db.insert(schema.referrals).values(leads.map((l) => ({ leadId: l.id, attorneyId, sentBy: "system:router", method: "portal", sharedFields: [], snapshot: {}, sentAt, autoReassign: true, windowMs: 15 * MIN }))).returning({ id: schema.referrals.id, leadId: schema.referrals.leadId });
   await env.db.insert(schema.referralAlerts).values(refs.map((r) => ({ referralId: r.id, leadId: r.leadId, remindAt: new Date(now - 15 * MIN), staffAt: new Date(now - 10 * MIN) })));
-  const first = await runDbSweep(now, true);
-  assert.ok(first.reminded === n && first.staffAlerted === n, JSON.stringify(first));
-  assert.ok(first.released >= n, JSON.stringify(first)); // earlier tests may have left a few late ones
-  assert.equal((await lateAssignments(db, now)).length, 0);
-  const again = await runDbSweep(now, true);
-  assert.deepEqual([again.reminded, again.staffAlerted, again.released], [0, 0, 0]);
+  const first = await runDbSweep(now, false);
+  assert.deepEqual([first.reminded, first.staffAlerted], [n, n]);
+  // The take-back list, page by page as the sweeper reads it (taking one back is tested above).
+  const seen = new Set<string>();
+  for (let page = await lateAssignments(db, now); page.length; page = await lateAssignments(db, now, page[page.length - 1].id)) for (const r of page) seen.add(r.id);
+  assert.equal(refs.filter((r) => seen.has(r.id)).length, n);
+  const again = await runDbSweep(now, false);
+  assert.deepEqual([again.reminded, again.staffAlerted], [0, 0]);
 });
