@@ -307,3 +307,30 @@ test("disputes: only the firm's own owner, once, no contact details; FFC adjusts
   const after = (await ledger()).find((c) => c.type === "lead_fee")!;
   assert.deepEqual([after.dispute!.note, after.dispute!.resolution, after.amountCents], [repo().ERASED_MESSAGE, "adjusted", 10000]);
 });
+
+test("alert settings are one's own, and an alert link opens once, for its member, only the firm's own referral", async () => {
+  const firm = await newFirm("FAKE Alert Firm"), other = await newFirm("FAKE Alert Other");
+  const owner = await person(firm, "a-owner@example.com", "owner"), intake = await person(firm, "a-intake@example.com", "staff");
+  const stranger = await person(other, "a-other@example.com", "owner");
+  const alerts = require("../src/app/api/v1/practice/alerts/route") as Route, openRoute = require("../src/app/api/v1/practice/open/route") as Route;
+  const { DEFAULT_PREFS } = require("../src/lib/alerts/prefs") as typeof import("../src/lib/alerts/prefs");
+  const prefs = async (t: string) => (await (await alerts.GET(as(t))).json()).prefs;
+  assert.equal((await alerts.POST(as(owner, { ...DEFAULT_PREFS, email: false }))).status, 200);
+  assert.equal((await prefs(owner)).email, false);
+  assert.equal((await prefs(intake)).email, DEFAULT_PREFS.email, "a colleague's settings are their own");
+
+  await acceptTerms(owner);
+  const ref = await send(await qualified(), firm);
+  process.env.FFC_ALERT_LINK_SECRET = "test-only-link-secret";
+  const { makeLink } = require("../src/lib/alerts/links") as typeof import("../src/lib/alerts/links");
+  const boss = (await idOf("a-owner@example.com")).id, outsider = (await idOf("a-other@example.com")).id;
+  const token = (member: string) => makeLink(ref, member).split("#o=")[1];
+  const tap = async (t: string, value: string) => (await openRoute.POST(as(t, { token: value }))).status;
+  const mine = token(boss);
+  assert.equal(await tap(intake, mine), 410, "made for someone else");
+  assert.equal(await tap(owner, mine), 200);
+  assert.equal(await tap(owner, mine), 410, "used once");
+  assert.equal(await tap(stranger, token(outsider)), 410, "another firm's referral opens nothing");
+  assert.equal((await (await R.one.GET(as(owner), ctx(ref))).json()).referral.contact, null, "opening a link acknowledges nothing");
+  delete process.env.FFC_ALERT_LINK_SECRET;
+});

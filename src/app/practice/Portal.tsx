@@ -46,7 +46,7 @@ export default function Portal({ samplePassword, devKey, database = false }: { s
     const t = /^#o=([\w.-]+)$/.exec(location.hash)?.[1];
     if (t) { sessionStorage.setItem(LINK_KEY, t); history.replaceState(null, "", location.pathname); }
   }, []);
-  const signedIn = Boolean(me) && !database; // alert links are not built with a database yet
+  const signedIn = Boolean(me);
   useEffect(() => {
     const token = signedIn ? sessionStorage.getItem(LINK_KEY) : null;
     if (!token) return;
@@ -104,13 +104,13 @@ export default function Portal({ samplePassword, devKey, database = false }: { s
         {me.role === "owner" && !database && <Onboarding onChanged={load} />}
         {linkMsg && <p role="status" className="mb-3 text-sm">{linkMsg}</p>}
         <Tabs defaultValue="leads">
-          <TabsList className="max-w-full justify-start overflow-x-auto"><TabsTrigger value="leads" aria-label={waiting ? `Leads, ${waiting} waiting` : "Leads"}>Leads{waiting ? ` (${waiting})` : ""}{unread ? <Badge className="bg-red-600 text-white" aria-label={`${unread} new messages`}>{unread}</Badge> : null}</TabsTrigger>{me.role === "owner" && <TabsTrigger value="billing">Billing</TabsTrigger>}{me.role === "owner" && <TabsTrigger value="hours">Hours</TabsTrigger>}{me.role === "owner" && <TabsTrigger value="team">Team</TabsTrigger>}{!database && <TabsTrigger value="alerts">Alerts</TabsTrigger>}<TabsTrigger value="devices">Devices</TabsTrigger></TabsList>
+          <TabsList className="max-w-full justify-start overflow-x-auto"><TabsTrigger value="leads" aria-label={waiting ? `Leads, ${waiting} waiting` : "Leads"}>Leads{waiting ? ` (${waiting})` : ""}{unread ? <Badge className="bg-red-600 text-white" aria-label={`${unread} new messages`}>{unread}</Badge> : null}</TabsTrigger>{me.role === "owner" && <TabsTrigger value="billing">Billing</TabsTrigger>}{me.role === "owner" && <TabsTrigger value="hours">Hours</TabsTrigger>}{me.role === "owner" && <TabsTrigger value="team">Team</TabsTrigger>}<TabsTrigger value="alerts">Alerts</TabsTrigger><TabsTrigger value="devices">Devices</TabsTrigger></TabsList>
           <TabsContent value="devices"><Devices database={database} /></TabsContent>
           <TabsContent value="leads">
             {me.referrals.length === 0 && <p className="p-2 text-sm text-muted-foreground">No leads have been referred to your firm yet.</p>}
             <ul className="flex flex-col gap-3">{me.referrals.map((r) => <li key={r.id} id={`ref-${r.id}`} className={focus === r.id ? "rounded-xl ring-2 ring-primary" : ""}><LeadRow row={r} owner={me.role === "owner"} now={now} reload={load} /></li>)}</ul>
           </TabsContent>
-          {!database && <TabsContent value="alerts"><AlertSettings /></TabsContent>}
+          <TabsContent value="alerts"><AlertSettings /></TabsContent>
           {me.role === "owner" && <TabsContent value="billing"><Billing onAccepted={load} /></TabsContent>}
           {me.role === "owner" && <TabsContent value="hours"><Hours /></TabsContent>}
           {me.role === "owner" && <TabsContent value="team"><Team database={database} /></TabsContent>}

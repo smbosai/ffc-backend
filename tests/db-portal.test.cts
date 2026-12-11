@@ -11,7 +11,7 @@ const day = () => new Date().toISOString().slice(0, 10);
 const as = (token: string, body?: unknown) => new Request("http://localhost:3000/x", { method: body ? "POST" : "GET", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) }) as never;
 type Route = Record<"GET" | "POST", (r: Request, c?: never) => Promise<Response>>;
-let R: { list: Route; one: Route; billing: Route; alerts: { GET: Route["GET"] }; members: { GET: Route["GET"] } };
+let R: { list: Route; one: Route; billing: Route; };
 let L: { db: typeof import("../src/db"); schema: typeof import("../src/db/schema"); store: typeof import("../src/lib/store") };
 
 before(async () => {
@@ -21,7 +21,7 @@ before(async () => {
   L = { db: dbModule, schema: require("../src/db/schema"), store: require("../src/lib/store") };
   R = {
     list: require("../src/app/api/v1/practice/referrals/route"), one: require("../src/app/api/v1/practice/referrals/[id]/route"),
-    billing: require("../src/app/api/v1/practice/billing/route"), alerts: require("../src/app/api/v1/practice/alerts/route"), members: require("../src/app/api/v1/practice/members/route"),
+    billing: require("../src/app/api/v1/practice/billing/route"),
   };
 });
 
@@ -93,7 +93,7 @@ test("owner reads and accepts the terms, a lead arrives, contact appears only af
   assert.equal((await R.one.POST(as(owner, { action: "decline" }), ctx(ref))).status, 409);
 });
 
-test("declining is for owners, and puts the lead back in Qualified; the other firm routes stay closed", async () => {
+test("declining is for owners, and puts the lead back in Qualified", async () => {
   const firm = await newFirm("FAKE Declining Firm");
   const owner = await person(firm, "owner2@example.com", "owner"), intake = await person(firm, "intake2@example.com", "staff");
   await acceptTerms(owner);
@@ -104,7 +104,6 @@ test("declining is for owners, and puts the lead back in Qualified; the other fi
   assert.equal(await status(lead), "qualified");
   assert.equal((await R.one.GET(as(owner), ctx(ref))).status, 404);
   assert.equal((await (await R.list.GET(as(owner))).json()).referrals.length, 0);
-  for (const route of [R.alerts]) assert.ok([401, 404].includes((await route.GET(as(owner))).status));
 });
 
 test("a session cookie without the bearer token is not enough", async () => {
