@@ -71,12 +71,12 @@ async function honour(leadId: string, how: "lawyer" | "stop"): Promise<string> {
   await tellStaffAboutLinked(leadId, how, CHAT_ACTOR);
   if (held) { if (how === "stop") await tellFirmsOfStop(leadId, CHAT_ACTOR); return HELD_TASK[how]; }
   await takeBack(leadId, how);
-  return TASK[how]!;
+  return (await heldByFirm(leadId)) ? HELD_TASK[how] : TASK[how]!; // opened while we were taking it back
 }
 
 async function takeBack(leadId: string, how: "lawyer" | "stop") {
   const reason: CreditReason = how === "lawyer" ? "client_has_lawyer" : "do_not_contact";
-  if (!(await withdraw(leadId, CHAT_ACTOR, { reason }))) return;
+  if (!(await withdraw(leadId, CHAT_ACTOR, { reason }, { unopened: true }))) return; // opened meanwhile = staff decide
   // Taken back from a firm: close it. Staff can move it again.
   const lead = await store.get(leadId);
   if (!lead || lead.status === "closed_lost") return;

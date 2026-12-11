@@ -133,22 +133,23 @@ export class DbStore implements LeadStore {
     }
     return (await this.get(r.id)) ?? toLead(r);
   }
-  async setStatus(id: string, status: LeadStatus, actor: string, expected?: LeadStatus, release?: Record<string, string>) {
+  async moveAndRelease(id: string, move: { from: LeadStatus; to: LeadStatus }, actor: string, detail: Record<string, string>) {
+    if (!uuidRe.test(id)) return "conflict" as const;
+    // The new status and the firm losing the lead happen together, or not at all.
+    const taken = await withTxDb((d) => d.transaction(async (t) => {
+      const tx = t as unknown as Db;
+      const c = await lockCase(tx, id);
+      if (!c || c.row.status !== move.from) return null;
+      await tx.update(leads).set({ status: move.to, updatedAt: new Date() }).where(eq(leads.id, id));
+      const ids = await releaseAll(tx, id, actor, detail);
+      await tx.insert(auditEvents).values({ leadId: id, actor, action: "lead.status_changed", detail: { from: move.from, to: move.to } });
+      return ids;
+    }));
+    return taken ? (await this.referrals(id)).filter((r) => taken.includes(r.id)) : ("conflict" as const);
+  }
+  async setStatus(id: string, status: LeadStatus, actor: string, expected?: LeadStatus) {
     const before = await this.get(id);
     if (!before) return null;
-    if (release) {
-      // The new status and the firm losing the lead happen together, or not at all.
-      const moved = await withTxDb((d) => d.transaction(async (t) => {
-        const tx = t as unknown as Db;
-        const c = await lockCase(tx, id);
-        if (!c || (expected && c.row.status !== expected)) return null;
-        const [r] = await tx.update(leads).set({ status, updatedAt: new Date() }).where(eq(leads.id, id)).returning();
-        await releaseAll(tx, id, actor, release);
-        await tx.insert(auditEvents).values({ leadId: id, actor, action: "lead.status_changed", detail: { from: before.status, to: status } });
-        return r;
-      }));
-      return moved ? toLead(moved) : ("conflict" as const);
-    }
     // The expected status is part of the UPDATE, so two people moving the same lead cannot both succeed.
     const [r] = await db().update(leads).set({ status, updatedAt: new Date() }).where(and(eq(leads.id, id), expected ? eq(leads.status, expected) : undefined)).returning();
     if (!r) return "conflict" as const;

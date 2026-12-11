@@ -78,10 +78,14 @@ export async function revokeIn(tx: Db, referralId: string, actor: string, o: Rev
 }
 
 /** Every firm holding this lead loses it, with the audit rows. For use in the same transaction as a status change. */
-export async function releaseAll(tx: Db, leadId: string, actor: string, detail: Record<string, string>) {
-  for (const r of await tx.select().from(referrals).where(and(eq(referrals.leadId, leadId), isNull(referrals.revokedAt))))
-    if (await revokeIn(tx, r.id, actor, { outcome: "withdrawn", reason: detail.reason }))
-      await record(tx, leadId, actor, "practice.revoked", { ...detail, referralId: r.id, attorneyId: r.attorneyId });
+export async function releaseAll(tx: Db, leadId: string, actor: string, detail: Record<string, string>): Promise<string[]> {
+  const taken: string[] = [];
+  for (const r of await tx.select().from(referrals).where(and(eq(referrals.leadId, leadId), isNull(referrals.revokedAt)))) {
+    if (!(await revokeIn(tx, r.id, actor, { outcome: "withdrawn", reason: detail.reason }))) continue;
+    await record(tx, leadId, actor, "practice.revoked", { ...detail, referralId: r.id, attorneyId: r.attorneyId });
+    taken.push(r.id);
+  }
+  return taken;
 }
 
 export const revokeReferral = (db: Db, referralId: string, actor: string, o: Revoke) =>

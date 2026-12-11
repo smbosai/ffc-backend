@@ -29,8 +29,12 @@ export interface LeadStore {
   get(id: string): Promise<Lead | null>;
   create(input: IntakeInput, channel: Lead["source"]["channel"], meta: IntakeMeta): Promise<Lead & { duplicate?: boolean }>;
   /** With `expected`, writes only if the status is still that (else "conflict"). */
-  /** `release`: the move takes the lead from its firm(s). A database does both at once; call withdraw() as well. */
-  setStatus(id: string, status: LeadStatus, actor: string, expected?: LeadStatus, release?: Record<string, string>): Promise<Lead | "conflict" | null>;
+  setStatus(id: string, status: LeadStatus, actor: string, expected?: LeadStatus): Promise<Lead | "conflict" | null>;
+  /**
+   * A status move that takes the lead from its firm(s), as one step. Returns the referrals taken back. ONLY withdraw()
+   * (routing/router) calls this, so that every take-back meets the credit rules.
+   */
+  moveAndRelease(id: string, move: { from: LeadStatus; to: LeadStatus }, actor: string, detail: Record<string, string>): Promise<Referral[] | "conflict">;
   /** What each referral of the lead has been through. */
   referralTrail(leadId: string): Promise<Map<string, ReferralTrail>>;
   /** Takes a referral back for good. False if it already was (or, with `unopened`, was opened). */
@@ -428,6 +432,17 @@ class MemoryStore implements LeadStore {
     r.outcome = outcome; r.outcomeAt = now(); if (note) r.note = note;
     await this.record({ leadId: r.leadId, actor, action: "referral.outcome", detail: { referralId: id, outcome } });
     return r;
+  }
+  async moveAndRelease(id: string, move: { from: LeadStatus; to: LeadStatus }, actor: string, detail: Record<string, string>) {
+    const out = await this.setStatus(id, move.to, actor, move.from);
+    if (!out || out === "conflict") return "conflict" as const;
+    const taken: Referral[] = [];
+    for (const r of await this.referrals(id)) {
+      if (!(await this.revokeReferral(r.id, actor, { outcome: "withdrawn", reason: detail.reason }))) continue;
+      await this.record({ leadId: id, actor, action: "practice.revoked", detail: { ...detail, referralId: r.id, attorneyId: r.attorneyId } });
+      taken.push(r);
+    }
+    return taken;
   }
   async referralTrail(leadId: string) {
     return new Map(this._referrals.filter((r) => r.leadId === leadId).map((r) => { const t = referralState(r.id); return [r.id, { acknowledgedAt: t.acknowledgedAt, revokedAt: t.revokedAt, confirmedBy: t.confirmedBy ?? "" }]; }));
