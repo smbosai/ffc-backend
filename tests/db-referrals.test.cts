@@ -1,10 +1,15 @@
 // DB slice 2 on a real Postgres (PGlite): terms, sending, acknowledging, taking back, duplicate cases.
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
+import { eq } from "drizzle-orm";
 import { useTestDb } from "../src/db";
 import * as schema from "../src/db/schema";
 import type { Db } from "../src/lib/repo/firm";
+import { firmRepo } from "../src/lib/repo/firm";
+import { firmReferrals, revokeReferral, sendReferral } from "../src/lib/repo/referrals";
 import { termsRepo } from "../src/lib/repo/terms";
+import { DbStore } from "../src/lib/store-db";
+import { parseIntake } from "../src/lib/validate";
 import { testDb } from "./pg-helper";
 
 process.env.FFC_IP_HASH_SALT ||= "test-salt-not-a-secret";
@@ -36,4 +41,90 @@ test("terms: numbered per firm, accepted word for word, and neither can be chang
   assert.equal(await a.acceptedVersion(), null);
   for (const sql of ["update firm_terms set text_hash = 'x'", "delete from firm_terms", "update terms_acceptances set ip = 'x'", "delete from terms_acceptances", "truncate terms_acceptances"])
     await assert.rejects(env.pg.exec(sql), /insert-only/, sql);
+});
+
+const store = new DbStore();
+let phones = 5550170000;
+async function qualified(o: { phone?: string; name?: string; state?: string } = {}) {
+  const phone = o.phone ?? String(++phones);
+  const p = parseIntake({ name: o.name ?? `FAKE Person ${phone}`, phone, email: `p${phone}@example.com`, consent: true, consentVersion: "2026-12-v1", lang: "en", accidentType: "Car Accidents", description: "FAKE story", source: { state: o.state ?? "FL", lang: "en", url: "/x" } });
+  assert.ok(p.ok);
+  const l = await store.create(p.value, "website", { ip: "203.0.113.5", userAgent: "ua" });
+  await env.db.update(schema.leads).set({ status: "qualified" }).where(eq(schema.leads.id, l.id));
+  return l.id;
+}
+const LICENCE = () => ({ state: "FL", holder: "FAKE Lawyer", number: "1", verifiedOn: today(), via: "bar site", by: "admin", reverifyBy: "" });
+/** A firm that may be sent Florida leads: licensed there, terms accepted. */
+async function ready(name: string, skip: { license?: boolean; terms?: boolean } = {}) {
+  const id = await newFirm(name);
+  if (!skip.license) await firmRepo(db(), id).saveLicence(LICENCE());
+  if (!skip.terms) {
+    const t = termsRepo(db(), id);
+    await t.publish({ effectiveOn: today(), leadFeeCents: 10000 }, "admin");
+    await t.accept(1, (await t.history())[0].textHash, WHO);
+  }
+  return id;
+}
+const send = (lead: string, firm: string, o: { alsoReason?: string } = {}) => sendReferral(db(), lead, firm, "staff-1", { fields: null, method: "portal", note: "", ...o });
+const refused = async (lead: string, firm: string, why: string) => { assert.equal(await send(lead, firm), why); assert.equal((await store.referrals(lead)).length, 0, why); };
+const sent = async (lead: string, firm: string, o: { alsoReason?: string } = {}) => { const r = await send(lead, firm, o); assert.ok(typeof r === "object", String(r)); return r; };
+
+test("send: refused without a license, accepted terms, receiving, a stop-free number; the accepted version is pinned", async () => {
+  const lead = await qualified();
+  await refused(lead, await ready("FAKE No License", { license: true }), "no_license");
+  await refused(lead, await ready("FAKE No Terms", { terms: true }), "no_terms");
+  const paused = await ready("FAKE Paused");
+  await firmRepo(db(), paused).setPause({ by: "ffc", reason: "x", resumeOn: "", at: new Date().toISOString() }, "admin");
+  await refused(lead, paused, "paused");
+  const revoked = await ready("FAKE Revoked");
+  await firmRepo(db(), revoked).revokeLicence("FL", "suspended", "", "admin");
+  await refused(lead, revoked, "no_license");
+
+  const good = await ready("FAKE Good");
+  const stopped = await qualified();
+  await store.record({ leadId: stopped, actor: "staff-1", action: "sms.opt_out", detail: { channel: "staff" } });
+  await refused(stopped, good, "do_not_contact");
+  await refused(await qualified({ phone: (await store.get(stopped))!.phone }), good, "do_not_contact"); // by number
+
+  const r = await sent(lead, good);
+  assert.equal((await store.get(lead))!.status, "sent_to_attorney");
+  assert.equal((await env.db.select().from(schema.referrals).where(eq(schema.referrals.id, r.id)))[0].termsVersion, 1);
+  assert.equal(await send(lead, good), "already_referred");
+  assert.equal(await send(lead, await ready("FAKE Second")), "other_firm");
+  await sent(lead, await ready("FAKE Third"), { alsoReason: "second_opinion" });
+});
+
+test("two sends at once make one referral, and the index stops a second live row even without the checks", async () => {
+  const lead = await qualified(), a = await ready("FAKE Race A"), b = await ready("FAKE Race B");
+  const [x, y] = await Promise.all([send(lead, a), send(lead, b)]);
+  assert.deepEqual([typeof x, typeof y].sort(), ["object", "string"]);
+  assert.equal((await store.referrals(lead)).length, 1);
+  const [r] = await env.db.select().from(schema.referrals).where(eq(schema.referrals.leadId, lead));
+  const copy = { leadId: lead, attorneyId: r.attorneyId, sentBy: "x", sharedFields: [], snapshot: {} };
+  await assert.rejects(env.db.insert(schema.referrals).values(copy));
+  await revokeReferral(db(), r.id, "admin", { outcome: "withdrawn" });
+  await env.db.insert(schema.referrals).values(copy); // the old one is dead, so a new one may exist
+});
+
+test("acknowledge and decline: only the firm that holds it; once; never after it was taken back", async () => {
+  const a = await ready("FAKE Ack A"), b = await ready("FAKE Ack B");
+  const r = await sent(await qualified(), a);
+  assert.equal(await firmReferrals(db(), b).acknowledge(r.id, "practice:b"), "not_found");
+  assert.equal(await firmReferrals(db(), b).decline(r.id, "practice:b"), "not_found");
+  assert.deepEqual(await firmReferrals(db(), b).list(), []);
+  assert.equal((await firmReferrals(db(), a).list()).length, 1);
+  assert.equal(await firmReferrals(db(), a).acknowledge(r.id, "practice:a"), "ok");
+  assert.equal(await firmReferrals(db(), a).acknowledge(r.id, "practice:a"), "already");
+  assert.equal(await firmReferrals(db(), a).decline(r.id, "practice:a"), "already_acknowledged");
+  assert.equal((await store.referral(r.id))!.outcome, "accepted");
+
+  const gone = await sent(await qualified(), a);
+  assert.equal(await revokeReferral(db(), gone.id, "admin", { outcome: "withdrawn", reason: "client_has_lawyer" }), true);
+  assert.equal(await revokeReferral(db(), gone.id, "admin", { outcome: "withdrawn" }), false);
+  assert.equal(await firmReferrals(db(), a).acknowledge(gone.id, "practice:a"), "not_found");
+
+  const late = await sent(await qualified(), a);
+  await env.db.update(schema.referrals).set({ autoReassign: true, windowMs: 60_000 }).where(eq(schema.referrals.id, late.id));
+  assert.equal(await firmReferrals(db(), a).acknowledge(late.id, "practice:a", undefined, Date.now() + 120_000), "window_closed");
+  assert.equal(await firmReferrals(db(), a).acknowledge(late.id, "admin", "phone", Date.now() + 120_000), "ok");
 });

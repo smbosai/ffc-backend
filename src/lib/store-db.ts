@@ -2,14 +2,11 @@ import { canComplete, emptyOnly } from "./intake-complete";
 import type { Answers } from "./validate";
 import { ACTIVITY_ACTIONS } from "./activity";
 import { firmAudit } from "./firm-audit";
-import { isReceiving } from "./receiving";
-import { termsOk } from "./billing/terms";
 import { and, asc, desc, eq, ne, sql, inArray, gte, isNotNull, lt } from "drizzle-orm";
 import { db, withTxDb } from "@/db";
 import { chatSessions, aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
-import { referBlock } from "./moves";
-import { liveBlock, auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
-import { liftStop, numberStopped, stopNumber } from "./repo/do-not-contact";
+import { auditChanges, type AiSuggestion, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
+import { liftStop, stopNumber } from "./repo/do-not-contact";
 import { isNewAfterStop, STOP_ACTIONS, stoppedAt, type StopEvent } from "./dnc";
 import type { AuditAction } from "./types";
 import { ERASED_NAME, ERASED_TEXT, PERSONAL_FIELDS, type DeletionRequest } from "./types";
@@ -17,40 +14,14 @@ import { clickIdCutoff } from "./click-ids";
 import { answersProof, consentProof, dncHash } from "./consent-proof";
 import type { AttorneyInput, IntakeInput, QualifierPatch } from "./validate";
 import { practiceSlug } from "./practices";
-import { matchAttorneys, snapshotOf } from "./referrals";
+import { matchAttorneys } from "./referrals";
 import type { IntakeMeta, LeadStore } from "./store";
-
-type Row = typeof leads.$inferSelect;
-const iso = (d: Date) => d.toISOString();
+import { iso, toAttorney, toLead, toReferral } from "./repo/rows";
+import { sendReferral } from "./repo/referrals";
+import type { Db } from "./repo/firm";
 
 const noQuery = (url: string) => url.split(/[?#]/)[0];
 const dncNumber = (phone: string) => phone.replace(/\D/g, "").slice(-10);
-
-function toLead(r: Row): Lead {
-  return {
-    id: r.id, createdAt: iso(r.createdAt), updatedAt: iso(r.updatedAt), status: r.status,
-    name: r.name, phone: r.phone, email: r.email, bestTime: r.bestTime as Lead["bestTime"], language: r.language as Lead["language"],
-    accidentType: r.accidentType, state: r.state, city: r.city, accidentDate: r.accidentDate ?? "", where: r.where,
-    description: r.description, injured: r.injured as Lead["injured"], treatment: r.treatment as Lead["treatment"],
-    fault: r.fault as Lead["fault"], represented: r.represented as Lead["represented"],
-    policeReport: r.policeReport as Lead["policeReport"], accidentWhen: r.accidentWhen as Lead["accidentWhen"], otherPartyType: r.otherPartyType as Lead["otherPartyType"], otherPartyCompany: r.otherPartyCompany, spamSuspect: r.spamSuspect as Lead["spamSuspect"], qualifiedAt: r.qualifiedAt ? iso(r.qualifiedAt) : null, qualifiedBy: r.qualifiedBy as Lead["qualifiedBy"],
-    consent: { given: r.consentGiven, version: r.consentVersion, text: r.consentText, ip: r.consentIp, userAgent: r.consentUserAgent, at: iso(r.consentAt), sourceUrl: r.consentSourceUrl },
-    consentProofs: r.consentProofs,
-    erasure: r.erasure ?? undefined,
-    source: {
-      url: r.sourceUrl, state: r.state, city: r.city, practice: r.sourcePractice, lang: r.language as Lead["language"],
-      utm: r.utm as Lead["source"]["utm"], channel: r.sourceChannel as Lead["source"]["channel"],
-    },
-  };
-}
-
-type ARow = typeof attorneys.$inferSelect;
-const toAttorney = (a: ARow): Attorney => ({ id: a.id, createdAt: iso(a.createdAt), firm: a.firm, contactName: a.contactName, phone: a.phone, email: a.email,
-  states: a.states, cities: a.cities, accidentTypes: a.accidentTypes, languages: a.languages as Attorney["languages"], active: a.active, notes: a.notes });
-type RRow = typeof referrals.$inferSelect;
-const toReferral = (r: RRow, firm: string): Referral => ({ id: r.id, leadId: r.leadId, attorneyId: r.attorneyId, firm, sentAt: iso(r.sentAt), sentBy: r.sentBy,
-  method: r.method as ReferralMethod, sharedFields: r.sharedFields as ShareableField[], snapshot: r.snapshot, outcome: r.outcome as ReferralOutcome,
-  outcomeAt: r.outcomeAt ? iso(r.outcomeAt) : null, note: r.note });
 
 type SRow = typeof aiSuggestions.$inferSelect;
 const toSuggestion = (r: SRow): AiSuggestion => ({ id: r.id, leadId: r.leadId, createdAt: iso(r.createdAt), source: r.source, fields: r.fields as AiSuggestion["fields"], unmapped: r.unmapped,
@@ -339,27 +310,9 @@ export class DbStore implements LeadStore {
   async matches(lead: Lead) { return matchAttorneys(await this.attorneys(), lead); }
   async refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string; alsoReason?: string }) {
     if (DB_REFERRAL_GUARDS_MISSING.length) return "referrals_off" as const;
-    const lead = await this.get(leadId); if (!lead) return "no_lead" as const;
-    const a = await this.attorney(attorneyId); if (!a) return "no_attorney" as const;
-    if (!lead.consent.given) return "no_consent" as const;
-    if (lead.erasure) return "erased" as const;
-    if (await this.isDoNotContact(lead.phone)) return "do_not_contact" as const;
-    // By number, and per lead as before. Slice 2 repeats the number check inside the send transaction.
-    if ((await numberStopped(db(), lead.phone)) || (await this.audit(leadId)).some((e) => e.action === "sms.opt_out")) return "do_not_contact" as const;
-    const [pending] = await db().select({ id: aiSuggestions.id }).from(aiSuggestions).where(and(eq(aiSuggestions.leadId, leadId), eq(aiSuggestions.status, "pending"))).limit(1);
-    if (pending) return "needs_review" as const; // AI answers not yet reviewed by staff
-    const block = referBlock(lead); if (block) return block; // has a lawyer, or not qualified yet
-    if (!a.active) return "inactive" as const;
-    if (!isReceiving(a.id)) return "paused" as const;
-    if (!termsOk(a.id)) return "no_terms" as const; // always true with a database until billing is built there
-    if (!matchAttorneys([a], lead).length) return "not_a_match" as const;
-    // DB step: back this with a unique index on (lead_id, attorney_id) over live rows; two requests at once can pass this read.
-    const live = liveBlock(await this.referrals(leadId), a.id, o.alsoReason); if (live) return live;
-    const fields = o.fields ?? DEFAULT_SHARED;
-    const [r] = await db().insert(referrals).values({ leadId, attorneyId, sentBy: actor, method: o.method, sharedFields: fields, snapshot: snapshotOf(lead, fields), note: o.note }).returning();
-    await db().update(leads).set({ status: "sent_to_attorney", updatedAt: new Date() }).where(eq(leads.id, leadId));
-    await this.record({ leadId, actor, action: "referral.created", detail: { attorneyId, method: o.method, fields: fields.join(","), ...(o.alsoReason ? { alsoReason: o.alsoReason } : {}) } });
-    return toReferral(r, a.firm);
+    if (!uuidRe.test(leadId)) return "no_lead" as const;
+    if (!uuidRe.test(attorneyId)) return "no_attorney" as const;
+    return withTxDb((d) => sendReferral(d as unknown as Db, leadId, attorneyId, actor, o));
   }
   async referral(id: string) {
     if (!uuidRe.test(id)) return null;
