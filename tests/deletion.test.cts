@@ -16,7 +16,7 @@ import { billedCents, charges, chargeLeadFee, creditOnWithdraw } from "../src/li
 import { verifyProofs } from "../src/lib/consent-proof";
 import { deleteOnRequest } from "../src/lib/deletion";
 import { addMessage, thread } from "../src/lib/messaging/threads";
-import { useTestDb } from "../src/db";
+import { useDbForTests } from "../src/db";
 import { store } from "../src/lib/store";
 import { DbStore } from "../src/lib/store-db";
 import { getTableName } from "drizzle-orm";
@@ -125,8 +125,8 @@ test("database erase is one transaction with the marker last: a failure writes n
     return Object.assign(q, { values: (v: Record<string, unknown>) => { (q as { values: unknown }).values = v; return q; } });
   };
   const read = (rows: unknown[]) => { const q = { from: (tb: unknown) => read(getTableName(tb as never) === "leads" ? [row] : []), leftJoin: () => q, where: () => q, orderBy: () => q, limit: () => q, then: (f: (r: unknown[]) => unknown) => f(rows) }; return q; };
-  useTestDb({ select: () => read([]), update: (tb: unknown) => write("update", tb), insert: (tb: unknown) => write("insert", tb), batch: async (list: typeof batch) => { batch = list; throw new Error("boom"); } });
-  t.after(() => useTestDb(null));
+  useDbForTests({ select: () => read([]), update: (tb: unknown) => write("update", tb), insert: (tb: unknown) => write("insert", tb), batch: async (list: typeof batch) => { batch = list; throw new Error("boom"); } });
+  t.after(() => useDbForTests(null));
   await assert.rejects(new DbStore().eraseLead(row.id, "admin-1", ASK, ["task"]), /boom/);
   assert.deepEqual(alone, [], "no write outside the transaction");
   assert.equal(batch.at(-1)!.table, "leads");
