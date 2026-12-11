@@ -17,7 +17,7 @@ const { firmReferrals, sendReferral } = require("../src/lib/repo/referrals") as 
 const { termsRepo } = require("../src/lib/repo/terms") as typeof import("../src/lib/repo/terms");
 const { store } = require("../src/lib/store") as typeof import("../src/lib/store");
 const { DbStore } = require("../src/lib/store-db") as typeof import("../src/lib/store-db");
-const { parseIntake } = require("../src/lib/validate") as typeof import("../src/lib/validate");
+const { parseIntake, parseAnswers } = require("../src/lib/validate") as typeof import("../src/lib/validate");
 
 type Db = import("../src/lib/repo/firm").Db;
 let env: Awaited<ReturnType<typeof testDb>>, db: Db;
@@ -95,4 +95,36 @@ test("a lead nobody opened is withdrawn and closed", async () => {
   assert.ok(typeof out === "object" && out.firms.length === 0);
   assert.ok((await row(r.id)).revokedAt);
   assert.equal((await store.get(lead))!.status, "closed_lost");
+});
+
+test("an erasure locks the case first: a step-2 proof or a firm sent in the moment before it is not lost or left unerased", async () => {
+  assert.ok(store instanceof DbStore);
+  const make = async (phone: string) => {
+    const p = parseIntake({ name: `FAKE Locked ${phone}`, phone, consent: true, consentVersion: "2026-12-v1", lang: "en", accidentType: "Car Accidents", description: "FAKE story", source: { state: "FL", lang: "en", url: "/x?a=1" } });
+    assert.ok(p.ok);
+    const key = crypto.randomUUID();
+    const l = await store.create(p.value, "website", { ip: "203.0.113.5", userAgent: "ua", key });
+    await env.db.update(schema.leads).set({ status: "qualified" }).where(eq(schema.leads.id, l.id));
+    return { key, id: l.id };
+  };
+  const ask = { ...ASK, neverContact: false }; // so the erasure asks "is this number stopped?" after it has read the lead: the moment the race needs
+  const real = store.isDoNotContact.bind(store);
+  try {
+    // (1) step 2 commits after the erasure read the lead, before its transaction: its consent proof must survive.
+    const a = await make("5550188101");
+    store.isDoNotContact = async (...args) => { await store.completeIntake(a.key, parseAnswers({ injured: "yes" })); return real(...args); };
+    assert.equal(await store.eraseLead(a.id, "admin-1", ask), true);
+    const after = (await store.get(a.id))!;
+    assert.equal(after.consentProofs?.length, 2);
+    assert.equal((await store.audit(a.id)).filter((e) => e.action === "consent.recorded").length, 2);
+    assert.equal(after.source.url, "/x"); // the query string is gone from what the locked row held
+    assert.equal(after.phone, "");
+
+    // (2) a firm is sent the lead in that moment: its copy of the details is erased too.
+    const b = await make("5550188102"), firm = await ready("FAKE Late Firm");
+    let ref = "";
+    store.isDoNotContact = async (...args) => { ref = (await send(b.id, firm)).id; return real(...args); };
+    assert.equal(await store.eraseLead(b.id, "admin-1", ask), true);
+    assert.doesNotMatch(JSON.stringify(await row(ref)), /5550188102|FAKE Locked|FAKE story/);
+  } finally { store.isDoNotContact = real; }
 });
