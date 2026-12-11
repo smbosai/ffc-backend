@@ -7,7 +7,7 @@ import { SPAM_CLEAR_REASONS, SPAM_LABEL, STATUS_LABEL, type AuditAction, type Au
 export const ACTIVITY_ACTIONS = [
   "attorney.created", "attorney.updated", "firm.paused", "firm.resumed", "billing.terms_published", "billing.terms_accepted",
   "billing.charged", "billing.credited", "billing.voided", "referral.created", "referral.confirmed_by_staff", "practice.revoked",
-  "lead.status_changed", "lead.move_reason", "lead.spam_cleared",
+  "lead.status_changed", "lead.move_reason", "lead.spam_cleared", "alert.settings",
 ] as const satisfies readonly AuditAction[];
 export const ACTIVITY_LIMIT = 100;
 
@@ -56,6 +56,7 @@ export function describe(events: AuditEvent[], who: (actor: string) => string, f
       case "lead.status_changed": title = `Status: ${label(STATUS_LABEL, d.from)} → ${label(STATUS_LABEL, d.to)}`; break;
       case "lead.move_reason": title = "Reason for the move"; change = label(MOVE_REASONS, d.reason); break;
       case "lead.spam_cleared": title = "Possible spam → cleared"; change = [label(SPAM_LABEL, d.was), label(SPAM_CLEAR_REASONS, d.reason)].filter(Boolean).join("; "); break;
+      case "alert.settings": title = "Firm alert timings changed"; change = [["remind", "reminder"], ["staff", "staff alert"], ["reassign", "reassign"]].map(([k, l]) => `${l} ${code(d[k])} min`).join(", "); break;
     }
     return { id: e.id, at: e.at, who: who(e.actor), title, change, leadId: e.leadId, firm: id ? firm(id) : "" };
   }).reverse();

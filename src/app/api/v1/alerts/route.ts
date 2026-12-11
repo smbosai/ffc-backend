@@ -3,11 +3,12 @@ import { firmSmsOn, outbox } from "@/lib/alerts/notifier";
 import { ladderSettings, saveLadderSettings } from "@/lib/practice/referral-state";
 import { practicesOn } from "@/lib/practice/store";
 import { startSweeper } from "@/lib/routing/router";
-import { forbidden, json, requireStaff, unauthorized } from "@/lib/session";
+import { forbidden, json, requireStaff, unauthorized, unavailable } from "@/lib/session";
 import { store } from "@/lib/store";
 
 // FFC staff: who has not answered. Admins also get the outbox of the mock sender and the ladder timings.
 export async function GET(req: Request) {
+  const down = unavailable(); if (down) return down;
   const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   if (!practicesOn()) return json({ ok: false, error: "not_available" }, 404);
@@ -17,6 +18,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const down = unavailable(); if (down) return down;
   const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   if (actor.role !== "admin") return forbidden();

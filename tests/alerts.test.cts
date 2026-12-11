@@ -11,7 +11,7 @@ import { spendLink, makeLink } from "../src/lib/alerts/links";
 import { alertAssigned, sweepAlerts, waitingOnFirms } from "../src/lib/alerts/ladder";
 import { createFirstOwner } from "../src/lib/practice/store";
 import { referralState } from "../src/lib/practice/referral-state";
-import { sweep } from "../src/lib/routing/router";
+import { autoAssignOn, sweep } from "../src/lib/routing/router";
 import { POST as login } from "../src/app/api/v1/practice/login/route";
 import { POST as join } from "../src/app/api/v1/practice/invites/accept/route";
 import { POST as open } from "../src/app/api/v1/practice/open/route";
@@ -69,8 +69,8 @@ test("reminder at 5, staff alert at 10; a hand-sent referral is never taken away
   const count = () => [toFirm(f.id).length, outbox().filter((m) => m.attorneyId === f.id && m.audience === "staff").length];
   await sweepAlerts(start + 4 * MIN); assert.deepEqual(count(), [1, 0]);
   await sweepAlerts(start + 5 * MIN); await sweepAlerts(start + 6 * MIN); assert.deepEqual(count(), [2, 0]);
-  await sweep(start + 11 * MIN); await sweep(start + 12 * MIN); assert.deepEqual(count(), [2, 1]);
-  await sweep(start + 60 * MIN);
+  await sweep(start + 11 * MIN, true); await sweep(start + 12 * MIN, true); assert.deepEqual(count(), [2, 1]);
+  await sweep(start + 60 * MIN, true);
   assert.equal((await store.referral(r.id))!.outcome, "pending");
   assert.ok((await waitingOnFirms()).some((w) => w.referralId === r.id && !w.autoReassign));
 });
@@ -86,9 +86,9 @@ test("a router assignment moves on at 15 minutes; an answered one leaves the lad
   const id = await lead();
   const routed = (await store.refer(id, f.id, "system:router", { fields: null, method: "portal", note: "" })) as Referral;
   await alertAssigned(routed);
-  await sweep(Date.parse(routed.sentAt) + 14 * MIN);
+  await sweep(Date.parse(routed.sentAt) + 14 * MIN, true);
   assert.equal((await store.referral(routed.id))!.outcome, "pending");
-  await sweep(Date.parse(routed.sentAt) + 16 * MIN);
+  await sweep(Date.parse(routed.sentAt) + 16 * MIN, true);
   assert.equal((await store.referral(routed.id))!.outcome, "expired");
 });
 
@@ -117,4 +117,16 @@ test("only admins see the outbox or change the timings, which must be in order",
   await sweepAlerts(Date.parse(r.sentAt) + 2 * MIN);
   assert.equal(toFirm(f.id).length, 2);
   await setTimes(req("dev-token", { remindMin: 5, staffMin: 10, reassignMin: 15 }));
+});
+
+test("with auto-assign off the sweeper still reminds and alerts staff, but never moves a lead", async () => {
+  const f = await firm();
+  const id = await lead();
+  const routed = (await store.refer(id, f.id, "system:router", { fields: null, method: "portal", note: "" })) as Referral;
+  await alertAssigned(routed);
+  assert.equal(autoAssignOn(), false); // the test runner is not a dev server
+  assert.equal(await sweep(Date.parse(routed.sentAt) + 60 * MIN), 0);
+  assert.equal((await store.referral(routed.id))!.outcome, "pending");
+  assert.equal(outbox().filter((m) => m.attorneyId === f.id && m.kind === "staff_alert").length, 1);
+  assert.equal(toFirm(f.id).length, 2);
 });
