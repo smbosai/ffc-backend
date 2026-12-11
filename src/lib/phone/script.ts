@@ -39,7 +39,7 @@ export const T = {
 
 // The closing line, said ONLY once a firm has been assigned. "Assigned" is not yet accepted (the firm can decline or
 // time out), so it promises neither contact nor representation. Reviewer wording, 2026-12-10; counsel to confirm.
-const CASE: Record<string, Record<Lang, string>> = {
+export const CASE: Record<string, Record<Lang, string>> = {
   "car-accidents": { en: "car accident", es: "accidentes de auto" },
   "truck-accidents": { en: "truck accident", es: "accidentes de camión" },
   "motorcycle-accidents": { en: "motorcycle accident", es: "accidentes de motocicleta" },
@@ -51,7 +51,7 @@ const CASE: Record<string, Record<Lang, string>> = {
   "dog-bites": { en: "dog bite", es: "mordeduras de perro" },
   "wrongful-death": { en: "wrongful death", es: "muerte por negligencia" },
 };
-const STATE: Record<string, Record<Lang, string>> = {
+export const STATE: Record<string, Record<Lang, string>> = {
   FL: { en: "Florida", es: "Florida" }, GA: { en: "Georgia", es: "Georgia" }, NC: { en: "North Carolina", es: "Carolina del Norte" }, TN: { en: "Tennessee", es: "Tennessee" },
   SC: { en: "South Carolina", es: "Carolina del Sur" }, AL: { en: "Alabama", es: "Alabama" }, MS: { en: "Mississippi", es: "Misisipi" }, LA: { en: "Louisiana", es: "Luisiana" },
 };

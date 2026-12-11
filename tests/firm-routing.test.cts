@@ -13,6 +13,7 @@ import { GET as gaps } from "../src/app/api/v1/gaps/route";
 import { GET as adminCard, POST as adminSave } from "../src/app/api/v1/attorneys/[id]/schedule/route";
 import { warmCalls, warmScript } from "../src/lib/routing/warm-calls";
 import { POST as warmDone } from "../src/app/api/v1/leads/[id]/warm-call/route";
+import { POST as cancelRoute } from "../src/app/api/v1/leads/[id]/cancel-auto-assign/route";
 import { POST as referRoute } from "../src/app/api/v1/leads/[id]/referrals/route";
 import { POST as ownerSave } from "../src/app/api/v1/practice/schedule/route";
 import type { Referral } from "../src/lib/types";
@@ -234,19 +235,15 @@ test("closed firms: the lead waits, then the sweeper assigns it at opening", asy
   assert.equal((await store.referrals(r.leadId)).length, 1);
 });
 
-test("staff who act on a waiting lead keep it; looking at it is not acting", async () => {
+test("looking at a waiting lead is not acting on it", async (t) => {
   const f = await newFirm("LA", { alone: true });
   setSchedule(f.id, shutToday());
-  const seen = await route("LA"), noted = await route("LA"), moved = await route("LA");
-  await store.record({ leadId: seen.leadId, actor: "dev", action: "lead.viewed", detail: {} });
-  await store.addNote(noted.leadId, "dev", "calling them");
-  await store.setStatus(moved.leadId, "contacted", "dev");
-  await sweep(Date.parse(seen.retryAt!));
-  assert.equal((await store.referrals(seen.leadId)).length, 1);
-  for (const r of [noted, moved]) {
-    assert.equal(r.queue, "staff_got_there_first");
-    assert.equal((await store.referrals(r.leadId)).length, 0);
-  }
+  const r = await route("LA");
+  await store.record({ leadId: r.leadId, actor: "dev", action: "lead.viewed", detail: {} });
+  const opens = Date.parse(r.retryAt!);
+  t.mock.timers.enable({ apis: ["Date"], now: opens });
+  await sweep(opens);
+  assert.equal((await store.referrals(r.leadId)).length, 1);
 });
 
 test("no firm covers it, or the only one is shut AND paused: the staff queue at once, no waiting", async () => {
@@ -278,9 +275,9 @@ test("a held lead gets a warm call with a script; done is audited and changes no
   const r = await route("LA");
   assert.equal(r.queue, WAITING);
   const item = (await warmCalls()).find((x) => x.leadId === r.leadId)!;
-  assert.match(item.script, /^We've received your request\. An independent attorney's office that handles car accident cases in Louisiana opens at 12:00 AM EST on \w+day and will be in touch then\. If anything changes, call us at 866-331-6985\.$/);
+  assert.match(item.script, /^We've received your request\. FaultFreeClaims is not a law firm\. We'll pass it to an independent attorney's office that handles car accident cases in Louisiana\. They open at 12:00 AM EST on \w+day and should contact you after that\. If you don't hear from them, call us at 866-331-6985\.$/);
   assert.doesNotMatch(item.script, new RegExp(f.firm));
-  assert.match(warmScript({ ...(await store.get(r.leadId))!, language: "es" }, r.retryAt!, "America/Chicago"), /accidentes de auto en Luisiana abre el .+ a las .+ 866-331-6985/);
+  assert.match(warmScript({ ...(await store.get(r.leadId))!, language: "es" }, r.retryAt!, "America/Chicago"), /no es un bufete de abogados.+accidentes de auto en Luisiana\. Abren el .+ a las .+ 866-331-6985\.$/);
 
   const done = (token: string) => warmDone(new Request("http://x/", { method: "POST", headers: token ? { authorization: `Bearer ${token}` } : {} }), { params: Promise.resolve({ id: r.leadId }) });
   assert.equal((await done("")).status, 401);
@@ -288,12 +285,47 @@ test("a held lead gets a warm call with a script; done is audited and changes no
   const before = r.retryAt;
   assert.equal((await done("dev-agent-token")).status, 200);
   assert.equal((await done("dev-token")).status, 404);
-  assert.ok(!(await warmCalls()).some((x) => x.leadId === r.leadId));
+  assert.ok((await warmCalls()).find((x) => x.leadId === r.leadId)!.calledAt); // called, still listed as waiting
   assert.deepEqual([r.queue, r.retryAt], [WAITING, before]);
   assert.equal((await store.audit(r.leadId)).filter((e) => e.action === "lead.warm_call_done").length, 1);
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse(before!) });
   await sweep(Date.parse(before!));
   assert.deepEqual((await store.referrals(r.leadId)).map((x) => x.attorneyId), [f.id]); // still assigned at opening
+});
+
+test("a note or Contacted keeps the hold, and the lead is still assigned at opening", async (t) => {
+  const f = await newFirm("SC", { alone: true });
+  setSchedule(f.id, shutToday());
+  const r = await route("SC");
+  await store.addNote(r.leadId, "dev", "called them");
+  await store.setStatus(r.leadId, "contacted", "dev");
+  await sweep();
+  assert.equal(r.queue, WAITING);
+  const opens = Date.parse(r.retryAt!);
+  t.mock.timers.enable({ apis: ["Date"], now: opens });
+  await sweep(opens);
+  assert.deepEqual((await store.referrals(r.leadId)).map((x) => x.attorneyId), [f.id]);
+  assert.equal((await store.get(r.leadId))!.status, "sent_to_attorney");
+  assert.equal(r.heldSince, undefined);
+});
+
+test("closing, moving back to New or Cancel auto-assign ends the hold", async () => {
+  const f = await newFirm("MS", { alone: true });
+  setSchedule(f.id, shutToday());
+  for (const to of ["closed_lost", "new"] as const) {
+    const r = await route("MS");
+    await store.setStatus(r.leadId, to, "dev");
+    await sweep();
+    assert.equal(r.queue, "staff_got_there_first", to);
+  }
+  const r = await route("MS");
+  const cancel = (body: unknown, token = "dev-agent-token") => cancelRoute(new Request("http://x/", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body) }), { params: Promise.resolve({ id: r.leadId }) });
+  assert.equal((await cancel({ reason: "handle_myself" }, "prc_x")).status, 401);
+  assert.equal((await cancel({ reason: "call 555" })).status, 422);
+  assert.equal((await cancel({ reason: "handle_myself" })).status, 200);
+  assert.equal((await cancel({ reason: "handle_myself" })).status, 404);
+  assert.deepEqual([r.queue, r.retryAt], ["auto_assign_cancelled", undefined]);
+  assert.equal((await store.audit(r.leadId)).filter((e) => e.action === "lead.auto_assign_cancelled").length, 1);
 });
 
 test("sending by hand to a closed or capped firm warns first, then is recorded", async () => {

@@ -1,45 +1,40 @@
 // A lead held until a firm opens still deserves a call now. Staff only. Marking one done changes nothing about the
 // hold or the routing: it is a record that we called.
-import { PRACTICES } from "../practices";
+import { CASE, STATE } from "../phone/script";
+import { CALL_US } from "../qualifier/templates";
 import { store } from "../store";
 import type { Lead } from "../types";
 import { callbackOrder } from "../value/lead-value";
 import { routingRecords, WAITING } from "./router";
 
-const TYPE: Record<string, string> = {
-  "car-accidents": "car accident", "truck-accidents": "truck accident", "motorcycle-accidents": "motorcycle accident", "rideshare-accidents": "rideshare accident",
-  "pedestrian-accidents": "pedestrian accident", "slip-and-fall": "slip and fall", "workplace-injuries": "workplace injury", "construction-accidents": "construction accident",
-  "dog-bites": "dog bite", "wrongful-death": "wrongful death",
-};
-const STATE: Record<string, [string, string]> = {
-  FL: ["Florida", "Florida"], GA: ["Georgia", "Georgia"], NC: ["North Carolina", "Carolina del Norte"], TN: ["Tennessee", "Tennessee"],
-  SC: ["South Carolina", "Carolina del Sur"], AL: ["Alabama", "Alabama"], MS: ["Mississippi", "Misisipi"], LA: ["Louisiana", "Luisiana"],
-};
-
-/** What to say, in the person's language. No firm is named. The Spanish is a draft: [REVIEW] before real calls. */
+/**
+ * What staff say, in the person's language. No firm is named, and no contact is promised: the firm can still decline.
+ * [COUNSEL] to confirm, as for the phone closing line. The Spanish is a draft for review.
+ */
 export function warmScript(l: Lead, opensAt: string, tz: string): string {
-  const es = l.language === "es";
-  const at = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(es ? "es-US" : "en-US", { timeZone: tz, ...o }).format(Date.parse(opensAt));
+  const lang = l.language === "es" ? "es" : "en";
+  const at = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(`${lang}-US`, { timeZone: tz, ...o }).format(Date.parse(opensAt));
   const day = at({ weekday: "long" }), time = at({ hour: "numeric", minute: "2-digit", timeZoneName: "short" });
-  const practice = PRACTICES.find((p) => p.slug === l.source.practice);
-  const state = STATE[l.state]?.[es ? 1 : 0] ?? l.state;
-  if (es) {
-    const type = practice ? ` de ${practice.es.toLowerCase().replace("uber y lyft", "Uber y Lyft")}` : "";
-    return `Hemos recibido su solicitud. Una oficina de abogados independiente que atiende casos${type} en ${state} abre el ${day} a las ${time} y se pondrá en contacto entonces. Si algo cambia, llámenos al 866-331-6985.`;
-  }
-  return `We've received your request. An independent attorney's office that handles ${TYPE[l.source.practice] ?? "accident"} cases in ${state} opens at ${time} on ${day} and will be in touch then. If anything changes, call us at 866-331-6985.`;
+  const type = CASE[l.source.practice]?.[lang], place = STATE[l.state]?.[lang];
+  return lang === "es"
+    ? `Hemos recibido su solicitud. FaultFreeClaims no es un bufete de abogados. La enviaremos a una oficina de abogados independiente que atiende casos${type ? ` de ${type}` : ""}${place ? ` en ${place}` : ""}. Abren el ${day} a las ${time} y deberían comunicarse con usted después. Si no tiene noticias de ellos, llámenos al ${CALL_US}.`
+    : `We've received your request. FaultFreeClaims is not a law firm. We'll pass it to an independent attorney's office that handles ${type ? `${type} ` : ""}cases${place ? ` in ${place}` : ""}. They open at ${time} on ${day} and should contact you after that. If you don't hear from them, call us at ${CALL_US}.`;
 }
 
-export interface WarmCall { leadId: string; name: string; phone: string; language: Lead["language"]; opensAt: string; script: string }
+export interface WarmCall { leadId: string; name: string; phone: string; language: Lead["language"]; opensAt: string; script: string; calledAt: string | null }
 
 export async function warmCalls(now: number = Date.now()): Promise<WarmCall[]> {
-  const waiting = new Map(routingRecords().filter((r) => r.queue === WAITING && !r.warmCallAt).map((r) => [r.leadId, r]));
-  const leads = (await Promise.all([...waiting.keys()].map((id) => store.get(id)))).filter((l): l is Lead => Boolean(l));
+  const waiting = new Map(routingRecords().filter((r) => r.queue === WAITING).map((r) => [r.leadId, r]));
+  const found = (await Promise.all([...waiting.keys()].map((id) => store.get(id)))).filter((l): l is Lead => Boolean(l));
+  // Asked, not read off the lead: the database store does not put do-not-contact on the lead it returns.
+  const dnc = await Promise.all(found.map((l) => store.isDoNotContact(l.phone)));
+  const leads = found.filter((_, i) => !dnc[i]);
   // The same order as every other call list (it also leaves out do-not-contact). It ranks "new" leads, so say so here.
-  return callbackOrder(leads.map((l) => ({ ...l, status: "new" as const })), new Date(now)).map((l) => {
+  const items = callbackOrder(leads.map((l) => ({ ...l, status: "new" as const })), new Date(now)).map((l) => {
     const r = waiting.get(l.id)!;
-    return { leadId: l.id, name: l.name, phone: l.phone, language: l.language, opensAt: r.retryAt!, script: warmScript(l, r.retryAt!, r.retryTz!) };
+    return { leadId: l.id, name: l.name, phone: l.phone, language: l.language, opensAt: r.retryAt!, script: warmScript(l, r.retryAt!, r.retryTz!), calledAt: r.warmCallAt ?? null };
   });
+  return items.sort((a, b) => Number(Boolean(a.calledAt)) - Number(Boolean(b.calledAt))); // still to call first
 }
 
 export async function warmCallDone(leadId: string, actor: string): Promise<boolean> {

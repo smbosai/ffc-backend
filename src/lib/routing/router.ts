@@ -12,7 +12,7 @@ import type { Attorney, Lead, Referral } from "../types";
 import { isLive } from "../types";
 import { ACK_WINDOW_MS, referralState } from "../practice/referral-state";
 import { qualify, RULES_VERSION, type Outcome } from "./qualify";
-import { BLOCKER_LABEL, type Blocker } from "./router-labels";
+import { BLOCKER_LABEL, type Blocker, type CancelReason } from "./router-labels";
 import { closedNow, localTime, MAX_HOLD_MS, opensAt, scheduleOf } from "./schedule";
 import { scoreOf, type Score } from "./score";
 
@@ -126,9 +126,21 @@ async function nextOpening(lead: Lead, tried: Set<string>, now: number): Promise
   return times.sort((a, b) => a.at - b.at)[0] ?? null;
 }
 
-// Looking at a lead is not acting on it. Anything staff did to it since it was queued means it is theirs now.
-const STAFF_ACTIONS = ["lead.status_changed", "lead.updated", "lead.move_reason", "note.added", "referral.created"];
-const staffActed = async (r: Routing) => (await store.audit(r.leadId)).some((e) => STAFF_ACTIONS.includes(e.action) && e.at >= r.queuedAt! && !/^(system:|practice:|intake$|ai$|ai:)/.test(e.actor));
+// The person was told a firm will be in touch, so a note, a call or marking them Contacted keeps the hold.
+// Only an explicit act ends it: sending it by hand, closing it or another move out of Qualified, or Cancel auto-assign.
+const HELD_STATUSES = ["qualified", "contacted"];
+const staffActed = async (r: Routing) => (await store.audit(r.leadId)).some((e) => e.at >= r.queuedAt! && !/^(system:|practice:|intake$|ai$|ai:)/.test(e.actor)
+  && (e.action === "referral.created" || (e.action === "lead.status_changed" && !HELD_STATUSES.includes(String(e.detail.to)))));
+
+/** Staff stop the automatic assignment of a held lead, with a reason. */
+export async function cancelHold(leadId: string, actor: string, why: CancelReason): Promise<boolean> {
+  const r = state().records.get(leadId);
+  if (!r || r.queue !== WAITING) return false;
+  r.queue = ""; // claimed before any await
+  await store.record({ leadId, actor, action: "lead.auto_assign_cancelled", detail: { why } });
+  await toQueue(r, "auto_assign_cancelled");
+  return true;
+}
 
 /** A lead waiting for firms to open: drop it if staff took it over; assign it once the time has come. */
 async function retryWaiting(r: Routing, now: number): Promise<void> {
@@ -136,12 +148,14 @@ async function retryWaiting(r: Routing, now: number): Promise<void> {
   if (due) r.queue = ""; // claimed before any await, so a second sweep leaves it alone
   const lead = await store.get(r.leadId);
   const live = (await store.referrals(r.leadId)).find((x) => isLive(x.outcome));
-  if (live) { Object.assign(r, { queue: "", retryAt: undefined, assignedAt: live.sentAt, attorneyId: live.attorneyId, firm: (await store.attorney(live.attorneyId))?.firm ?? "" }); return; }
-  if (!lead || lead.status !== "qualified" || (await staffActed(r))) { await toQueue(r, "staff_got_there_first"); return; }
+  if (live) { Object.assign(r, { queue: "", retryAt: undefined, heldSince: undefined, warmCallAt: undefined, assignedAt: live.sentAt, attorneyId: live.attorneyId, firm: (await store.attorney(live.attorneyId))?.firm ?? "" }); return; }
+  if (!lead || !HELD_STATUSES.includes(lead.status) || (await staffActed(r))) { await toQueue(r, "staff_got_there_first"); return; }
   if (!due) return;
   const q = qualify(lead, new Date(now));
   r.outcome = q.outcome; r.reasons = q.reasons;
   if (q.outcome !== "qualified") { await toQueue(r, q.outcome); return; }
+  // A firm can only be sent a Qualified lead, so one we marked Contacted goes back first.
+  if (lead.status === "contacted" && (moveError(lead, "qualified", "system") || (await store.setStatus(r.leadId, "qualified", "system:router", "contacted")) === "conflict")) { await toQueue(r, "staff_got_there_first"); return; }
   await assign(r, now);
 }
 
@@ -200,7 +214,7 @@ async function assign(r: Routing, now: number = Date.now()): Promise<Routing> {
       continue;
     }
     s.lastAt.set(a.id, ref.sentAt);
-    r.assignedAt ??= ref.sentAt; r.attorneyId = a.id; r.firm = a.firm; r.queue = ""; r.retryAt = undefined; s.times.push(Date.now());
+    r.assignedAt ??= ref.sentAt; r.attorneyId = a.id; r.firm = a.firm; r.queue = ""; r.retryAt = r.heldSince = r.warmCallAt = undefined; s.times.push(Date.now());
     await store.record({ leadId: r.leadId, actor: "system:router", action: "lead.assigned", detail: { attorneyId: a.id, version: RULES_VERSION } });
     return r;
   }
