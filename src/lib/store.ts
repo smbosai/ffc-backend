@@ -1,4 +1,5 @@
 import { DUPLICATE_DAYS, sameName, sharedContact } from "./duplicates";
+import { isTestLead } from "./test-lead";
 import { forgetCaller } from "./calls";
 import { licenceOk, seedSampleLicences } from "./licences";
 import { canComplete, emptyOnly } from "./intake-complete";
@@ -59,6 +60,8 @@ export interface LeadStore {
   caseOf(leadId: string): Promise<Lead[]>;
   /** Same phone or email, not yet in this case: what staff may merge. */
   duplicateCandidates(leadId: string): Promise<Lead[]>;
+  /** The smoke-test lead saved under that submission id, if it is one. Never a real lead. */
+  testLead(key: string): Promise<Lead | null>;
   mergeLeads(leadId: string, otherId: string, actor: string, reason: string, nameDiffers?: boolean): Promise<MergeResult>;
   unmergeLead(leadId: string, actor: string, reason: string): Promise<boolean>;
   /** Leads that share contact details under another name (either direction). */
@@ -174,12 +177,16 @@ class MemoryStore implements LeadStore {
 
   async list(f: LeadFilters) {
     return Promise.all([...this.leads.values()]
-      .filter((l) => (!f.status || l.status === f.status) && (!f.state || l.state === f.state) &&
+      .filter((l) => (f.includeTest || !isTestLead(l)) && (!f.status || l.status === f.status) && (!f.state || l.state === f.state) &&
         (!f.practice || l.source.practice === f.practice) && (!f.language || l.language === f.language))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map((l) => this.mark(l)));
   }
   async get(id: string) { const l = this.leads.get(id); return l ? this.mark(l) : null; }
+  async testLead(key: string) {
+    const l = this.leads.get(this.keys.get(key) ?? "");
+    return l && isTestLead(l) ? l : null;
+  }
   async completeIntake(key: string, answers: Answers, formId = "get-started-step2") {
     const l = this.leads.get(this.keys.get(key) ?? "");
     if (!l) return "not_found" as const;
@@ -224,7 +231,7 @@ class MemoryStore implements LeadStore {
     if (meta.key) this.keys.set(meta.key, lead.id);
     await this.record({ leadId: lead.id, actor: meta.actor ?? "intake", action: "lead.created", detail: { channel } });
     await this.record({ leadId: lead.id, actor: "system", action: "consent.recorded", detail: { hash: proof.hash } });
-    await this.linkDuplicate(lead);
+    if (!isTestLead(lead)) await this.linkDuplicate(lead);
     return lead;
   }
   async setStatus(id: string, status: LeadStatus, actor: string, expected?: LeadStatus) {
@@ -284,7 +291,7 @@ class MemoryStore implements LeadStore {
   // name = a related lead with its own case.
   private async linkDuplicate(lead: Lead) {
     const since = Date.now() - DUPLICATE_DAYS * 86_400_000;
-    const matches = [...this.leads.values()].reverse().filter((x) => x.id !== lead.id && Date.parse(x.createdAt) >= since && sharedContact(x, lead));
+    const matches = [...this.leads.values()].reverse().filter((x) => x.id !== lead.id && !isTestLead(x) && Date.parse(x.createdAt) >= since && sharedContact(x, lead));
     const match = matches.find((x) => sameName(x.name, lead.name));
     if (!match) {
       const other = matches.find((x) => !x.spamSuspect);
@@ -305,7 +312,7 @@ class MemoryStore implements LeadStore {
     const l = this.leads.get(leadId);
     if (!l) return [];
     const mine = new Set(this.members(l).map((x) => x.id));
-    return [...this.leads.values()].filter((x) => !mine.has(x.id) && sharedContact(x, l) && sameName(x.name, l.name));
+    return [...this.leads.values()].filter((x) => !mine.has(x.id) && !isTestLead(x) && !isTestLead(l) && sharedContact(x, l) && sameName(x.name, l.name));
   }
   async relatedLeads(leadId: string) {
     const l = this.leads.get(leadId);
@@ -408,6 +415,7 @@ class MemoryStore implements LeadStore {
   async refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string; alsoReason?: string }) {
     const l = this.leads.get(leadId); if (!l) return "no_lead" as const;
     const a = this._attorneys.get(attorneyId); if (!a) return "no_attorney" as const;
+    if (isTestLead(l)) return "test_lead" as const;
     if (!l.consent.given) return "no_consent" as const;
     if (l.erasure) return "erased" as const;
     if (await this.isDoNotContact(l.phone)) return "do_not_contact" as const;

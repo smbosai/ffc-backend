@@ -1,4 +1,5 @@
 "use client";
+import { isTestLead } from "@/lib/test-lead";
 import Link from "next/link";
 import { ListPlus, Phone, Send, Scale } from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -17,6 +18,7 @@ const tel = (l: Lead) => `tel:${l.phone.replace(/[^\d+]/g, "")}`;
 const Flags = ({ l }: { l: Lead }) => (
   <>
     {l.represented === "yes" && <Badge className="h-auto bg-amber-100 py-0.5 text-amber-900"><Scale />Has a lawyer</Badge>}
+    {isTestLead(l) && <Badge className="h-auto bg-violet-100 py-0.5 text-violet-900">TEST</Badge>}
     {l.spamSuspect && <Badge className="h-auto bg-amber-100 py-0.5 text-amber-900">Possible spam</Badge>}
     {l.doNotContact && <Badge className="h-auto bg-red-100 py-0.5 text-red-900">{l.newAfterStop ? "Asked to stop before: new request" : "Do not contact"}</Badge>}
     {l.duplicateOf && <Badge className="h-auto bg-slate-200 py-0.5 text-slate-800">Duplicate</Badge>}
@@ -37,7 +39,7 @@ export function Age({ l, now }: { l: Lead; now: number }) {
 function Actions({ l, compact = false }: { l: Lead; compact?: boolean }) {
   const text = compact ? "sr-only" : "";
   const size = compact ? "size-9 p-0" : "h-9";
-  const noRefer = l.doNotContact ? "Do not contact" : l.spamSuspect ? "Possible spam: clear the flag first" : l.represented === "yes" ? "Already has a lawyer" : "";
+  const noRefer = isTestLead(l) ? "Test lead: never sent to a firm" : l.doNotContact ? "Do not contact" : l.spamSuspect ? "Possible spam: clear the flag first" : l.represented === "yes" ? "Already has a lawyer" : "";
   return (
     <div className={`flex gap-2 ${compact ? "" : "flex-wrap"}`}>
       {l.doNotContact

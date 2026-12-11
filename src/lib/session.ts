@@ -73,6 +73,12 @@ export function isIntake(req: Request): boolean {
   return Boolean(secret) && same(got, secret as string);
 }
 
+/** The go-live smoke test. Off unless FFC_SMOKE_TOKEN is set and long enough to be a real secret. */
+export function isSmoke(value: unknown): boolean {
+  const token = process.env.FFC_SMOKE_TOKEN ?? "";
+  return token.length >= 32 && typeof value === "string" && same(value, token);
+}
+
 export const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "cache-control": "no-store" } });
 export const unauthorized = (req?: Request) =>
