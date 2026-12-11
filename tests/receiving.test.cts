@@ -25,7 +25,9 @@ const firm = async (n: string) => {
   const token = (await (await login(new Request("http://x/", { method: "POST", body: JSON.stringify({ email, password: "sample-password-1" }) }))).json()).token as string;
   return { a, token };
 };
-const lead = async (name: string) => store.create({ name, phone: "5550100180", email: "", bestTime: "", accidentType: "Car Accidents", date: new Date().toISOString().slice(0, 10), where: "", description: "", policeReport: "", injured: "yes", treatment: "", fault: "no", represented: "no", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state: "MS", city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
+// Each fake person gets their own number and email: the same ones would link them into one case.
+let people = 0;
+const lead = async (name: string) => store.create({ name, phone: `555018${1000 + ++people}`, email: "", bestTime: "", accidentType: "Car Accidents", date: new Date().toISOString().slice(0, 10), where: "", description: "", policeReport: "", injured: "yes", treatment: "", fault: "no", represented: "no", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state: "MS", city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
 
 test("pausing releases what is not acknowledged, keeps what is, and the firm is never picked or offered", async () => {
   const one = await firm("PauseOne");

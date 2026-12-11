@@ -17,3 +17,10 @@ export async function tellFirmsOfStop(leadId: string, actor: string): Promise<vo
     await store.record({ leadId, actor, action: "firm.notified_stop", detail: { referralId: r.id, attorneyId: r.attorneyId } });
   }
 }
+
+/** The same person's other requests are not changed by this (a shared phone is possible): staff are told to check. */
+export async function tellStaffAboutLinked(leadId: string, how: "lawyer" | "stop", actor: string): Promise<void> {
+  for (const other of await store.caseOf(leadId))
+    if (other.id !== leadId && (await store.referrals(other.id)).length)
+      await store.addNote(other.id, actor, `URGENT: a linked request from this person ${how === "lawyer" ? "says they have a lawyer" : "asked not to be contacted"}. Check the referral on this lead.`);
+}

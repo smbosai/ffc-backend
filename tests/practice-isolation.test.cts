@@ -28,8 +28,10 @@ const PASSWORD = "sample-password-1";
 const signIn = async (email: string, password = PASSWORD) => json(await login(new Request("http://x/", { method: "POST", body: JSON.stringify({ email, password }) })));
 const today = new Date().toISOString().slice(0, 10);
 
+// Each fake person gets their own number and email: the same ones would link them into one case.
+let people = 0;
 const newLead = async (state: string, name: string) => store.create({
-  name, phone: "5550100190", email: "secret-person@example.com", bestTime: "", accidentType: "Car Accidents", date: today, where: "123 Private Street", description: "private story",
+  name, phone: `555019${1000 + ++people}`, email: `secret-person${people}@example.com`, bestTime: "", accidentType: "Car Accidents", date: today, where: "123 Private Street", description: "private story",
   policeReport: "", injured: "yes", treatment: "yes", fault: "no", represented: "no", otherPartyType: "company", otherPartyCompany: "FAKE Secret Trucking", consentVersion: "2026-12-v1", consentText: "FAKE",
   source: { url: "", state, city: "", practice: "car-accidents", lang: "en", utm: {} },
 }, "website", { ip: "", userAgent: "" });
@@ -60,7 +62,7 @@ test("each firm lists only its own referral, and nothing identifying before ackn
   assert.deepEqual(out.body.referrals.map((r: { id: string }) => r.id), [w.ra]);
   const detail = await json(await one(req(w.a), ctx(w.ra)));
   for (const text of [JSON.stringify(out.body), JSON.stringify(detail.body)])
-    for (const secret of ["Secret Trucking", "Alpha", "5550100190", "secret-person", "Private Street", "private story", w.la.id]) assert.equal(text.includes(secret), false, secret);
+    for (const secret of ["Secret Trucking", "Alpha", "5550191", "secret-person", "Private Street", "private story", w.la.id]) assert.equal(text.includes(secret), false, secret);
   assert.equal(detail.body.referral.summary.state, "FL");
 });
 
@@ -239,7 +241,8 @@ test("every API handler checks who is calling", () => {
   const walk = (d: string): string[] => readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : [join(d, n)]));
   const root = join(__dirname, "..", "src", "app", "api", "v1");
   // Public by nature: they ARE the sign-in or invite step.
-  const open = new Set(["auth/login/route.ts", "practice/login/route.ts", "practice/invites/accept/route.ts"]);
+  // billing/webhook is called by the payment provider: its signature is the check.
+  const open = new Set(["auth/login/route.ts", "practice/login/route.ts", "practice/invites/accept/route.ts", "billing/webhook/route.ts"]);
   for (const f of walk(root).filter((p) => p.endsWith("route.ts"))) {
     const name = f.slice(root.length + 1);
     if (open.has(name)) continue;

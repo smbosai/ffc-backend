@@ -60,6 +60,10 @@ export interface Lead {
   id: string;
   createdAt: string;
   updatedAt: string;
+  duplicateOf?: string; // id of the first lead of the same person: together they are one case
+  relatedTo?: string; // shares a phone or email with that lead but a different name: likely the same crash, own case
+  filledFrom?: Record<string, { ref: string; at: string }>; // answers taken from a second request, per field. Staff only
+  chatEngaged?: boolean; // they wrote or tapped something in the chat
   doNotContact?: boolean; // read from store.isDoNotContact(phone)
   status: LeadStatus;
   // contact
@@ -98,7 +102,7 @@ export interface Note {
   createdAt: string;
 }
 
-export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added" | "staff.created" | "staff.role_changed" | "staff.password_changed" | "staff.password_reset" | "staff.deactivated" | "staff.reactivated" | "attorney.created" | "attorney.updated" | "referral.created" | "referral.outcome" | "ai.suggestion_created" | "ai.review_approved" | "ai.review_rejected" | "auth.dev_bypass" | "lead.rules_checked" | "lead.assigned" | "lead.queued" | "practice.login" | "practice.invited" | "practice.joined" | "practice.member_deactivated" | "practice.member_reactivated" | "practice.listed" | "practice.viewed" | "practice.acknowledged" | "practice.declined" | "practice.outcome" | "practice.note" | "practice.revoked" | "lead.move_reason" | "firm.paused" | "firm.resumed" | "billing.terms_published" | "billing.terms_accepted" | "billing.charged" | "billing.credited" | "billing.voided" | "billing.signer_unclear" | "referral.confirmed_by_staff" | "message.sent" | "followup.prompted" | "followup.nudged" | "billing.disputed" | "billing.dispute_resolved" | "phone.presence" | "phone.answered" | "phone.declined" | "phone.ended" | "phone.disposition" | "sms.opt_out" | "lead.spam_cleared" | "firm.schedule_changed" | "referral.override" | "lead.warm_call_done" | "lead.auto_assign_cancelled" | "lead.outcome_recorded" | "firm.notified_stop";
+export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added" | "staff.created" | "staff.role_changed" | "staff.password_changed" | "staff.password_reset" | "staff.deactivated" | "staff.reactivated" | "attorney.created" | "attorney.updated" | "referral.created" | "referral.outcome" | "ai.suggestion_created" | "ai.review_approved" | "ai.review_rejected" | "auth.dev_bypass" | "lead.rules_checked" | "lead.assigned" | "lead.queued" | "practice.login" | "practice.invited" | "practice.joined" | "practice.member_deactivated" | "practice.member_reactivated" | "practice.listed" | "practice.viewed" | "practice.acknowledged" | "practice.declined" | "practice.outcome" | "practice.note" | "practice.revoked" | "lead.move_reason" | "firm.paused" | "firm.resumed" | "billing.terms_published" | "billing.terms_accepted" | "billing.charged" | "billing.credited" | "billing.voided" | "billing.signer_unclear" | "referral.confirmed_by_staff" | "message.sent" | "followup.prompted" | "followup.nudged" | "billing.disputed" | "billing.dispute_resolved" | "phone.presence" | "phone.answered" | "phone.declined" | "phone.ended" | "phone.disposition" | "sms.opt_out" | "lead.spam_cleared" | "firm.schedule_changed" | "referral.override" | "lead.warm_call_done" | "lead.auto_assign_cancelled" | "invoice.drafted" | "invoice.changed" | "invoice.issued" | "invoice.paid" | "invoice.voided" | "invoice.credited" | "invoice.payment_unmatched" | "chat.engaged" | "lead.duplicate_linked" | "lead.merged" | "lead.unmerged" | "lead.related_linked" | "lead.outcome_recorded" | "firm.notified_stop";
 
 export interface AuditEvent {
   id: string;
@@ -187,3 +191,9 @@ export interface AiSuggestion {
   transcript: { role: "ai" | "lead"; template?: string; text: string }[]; // REDACTED, sensitive: staff only
   status: SuggestionStatus; reviewedBy: string; reviewedAt: string | null;
 }
+
+// Fixed codes, so a reason can never carry contact details into the audit.
+export const MERGE_REASONS = { confirmed_by_phone: "Confirmed on a call", same_accident: "Same details, same accident" } as const;
+// "Same person (name differs)": an admin overrides the name rule for a related pair.
+export const NAME_DIFFERS_REASONS = { nickname_or_typo: "Nickname or spelling", confirmed_by_phone: "Confirmed on a call" } as const;
+export const UNMERGE_REASONS = { different_person: "A different person", wrong_match: "Linked by mistake" } as const;

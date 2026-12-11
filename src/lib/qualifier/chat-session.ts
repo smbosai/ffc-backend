@@ -1,7 +1,7 @@
 // Server side of the web chat: one conversation per website submission, answers written through the same
 // fill-empty-only path as form step 2, then rules + router. SAMPLE MODE ONLY: conversations live in memory, so no
 // database migration happens before the design is reviewed. With a database or in production the chat is off.
-import { tellFirmsOfStop } from "../messaging/stop-notice";
+import { tellFirmsOfStop, tellStaffAboutLinked } from "../messaging/stop-notice";
 import type { CreditReason } from "../billing/reasons";
 import { canComplete } from "../intake-complete";
 import { usingDatabase } from "../mode";
@@ -82,6 +82,7 @@ async function honour(leadId: string, how: "lawyer" | "stop"): Promise<string> {
   if (how === "lawyer" && (await store.get(leadId))?.represented !== "yes") await store.updateQualifier(leadId, { represented: "yes" }, "ai");
   // Same event the text-message flow records; refer() refuses a lead (or phone number) that has it.
   if (how === "stop") await store.record({ leadId, actor: CHAT_ACTOR, action: "sms.opt_out", detail: { channel: "chat" } });
+  await tellStaffAboutLinked(leadId, how, CHAT_ACTOR);
   if (held) { if (how === "stop") await tellFirmsOfStop(leadId, CHAT_ACTOR); return HELD_TASK[how]; }
   await takeBack(leadId, how);
   return TASK[how]!;
@@ -153,6 +154,7 @@ export async function chatTurn(key: string, lang: Lang, input: { text?: string; 
   if (!input.text && !input.choice) return view(s.state, s.state.transcript.filter((m) => m.role === "ai").slice(-1).map((m) => ({ template: m.template!, text: m.text })));
   s.busy = true;
   try {
+    if (!s.state.transcript.some((m) => m.role !== "ai")) await store.record({ leadId: s.leadId, actor: CHAT_ACTOR, action: "chat.engaged", detail: {} });
     const step = await chatStep(s.state, input, mockModel);
     await apply(s.leadId, key, step); // write first: if it fails, the question is still pending
     s.state = step.state;

@@ -1,7 +1,7 @@
 // Two things staff can hear on a call that must act at once: "I have a lawyer" and "stop contacting me". One tap each.
 // A note would not do it (a note keeps a held lead's automatic assignment).
 import type { CreditReason } from "./billing/reasons";
-import { tellFirmsOfStop } from "./messaging/stop-notice";
+import { tellFirmsOfStop, tellStaffAboutLinked } from "./messaging/stop-notice";
 import { referralState } from "./practice/referral-state";
 import { isLive } from "./types";
 import { releasesFirm } from "./moves";
@@ -24,9 +24,9 @@ export async function recordOutcome(leadId: string, outcome: Outcome, actor: str
   // What they said is recorded first, so nothing after it can lose it. Do-not-contact goes by phone number.
   const log = () => store.record({ leadId, actor, action: "lead.outcome_recorded", detail: { outcome } });
   if (outcome === "asked_to_stop") {
-    if (!lead.doNotContact) { await store.record({ leadId, actor, action: "sms.opt_out", detail: { channel: "staff" } }); await log(); } // logged even if the firm keeps the lead
+    if (!lead.doNotContact) { await store.record({ leadId, actor, action: "sms.opt_out", detail: { channel: "staff" } }); await log(); await tellStaffAboutLinked(leadId, "stop", actor); } // logged even if the firm keeps the lead
     await tellFirmsOfStop(leadId, actor); // now, so it is not lost if staff leave the screen before deciding
-  } else if (lead.represented !== "yes") await store.updateQualifier(leadId, { represented: "yes" }, actor);
+  } else if (lead.represented !== "yes") { await store.updateQualifier(leadId, { represented: "yes" }, actor); await tellStaffAboutLinked(leadId, "lawyer", actor); }
   if (live.length && !takeBack) return { firms: live.map((r) => r.firm) };
   await cancelHold(leadId, actor, reason);
   // A signed case stays with its firm: we stop contacting the person, we do not take their case away.
