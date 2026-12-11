@@ -8,6 +8,8 @@ import { pinTerms, termsOk } from "./billing/terms";
 // Repository interface + in-memory implementation with FAKE sample data.
 // Nothing outside this file knows where leads live.
 import { isLive, liveBlock, auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralOutcome, type ReferralMethod, type ShareableField } from "./types";
+import { clickIdCutoff, type ClickIds } from "./click-ids";
+import { answersProof, consentProof } from "./consent-proof";
 import { type AttorneyInput, type IntakeInput, type QualifierPatch } from "./validate";
 import { usingDatabase } from "./mode";
 import { referBlock } from "./moves";
@@ -54,7 +56,12 @@ export interface LeadStore {
   setReferralOutcome(id: string, outcome: ReferralOutcome, actor: string, note?: string): Promise<Referral | null>;
   referral(id: string): Promise<Referral | null>;
   /** Website step 2: fill answers that are still empty on the lead saved under this intake key. Never overwrites. */
-  completeIntake(key: string, answers: Answers): Promise<Lead | "not_found" | "closed">;
+  completeIntake(key: string, answers: Answers, formId?: string): Promise<Lead | "not_found" | "closed">;
+  /** For a server job only (offline conversions). Empty once expired. */
+  clickIds(leadId: string): Promise<ClickIds>;
+  purgeClickIds(now?: number): Promise<number>;
+  /** For a deletion request: removes the personal values and click ids from the consent record. The seals stay. */
+  eraseConsentPii(leadId: string, actor: string): Promise<boolean>;
   /** Staff say a flagged lead is real. Null if there is no such flagged lead. */
   clearSpam(id: string, actor: string, reason: string): Promise<Lead | null>;
   /** AI proposals. The AI never edits the lead: staff accept (optionally with edits) or reject. */
@@ -129,6 +136,24 @@ export const SAMPLE_ATTORNEYS: Attorney[] = [
 class MemoryStore implements LeadStore {
   private leads = new Map<string, Lead>(seed.map((l) => [l.id, l]));
   private keys = new Map<string, string>(); // Idempotency-Key -> lead id
+  private _clicks = new Map<string, { ids: ClickIds; at: number }>();
+  async clickIds(leadId: string) {
+    const c = this._clicks.get(leadId);
+    return c && c.at >= clickIdCutoff().getTime() ? c.ids : {};
+  }
+  async eraseConsentPii(leadId: string, actor: string) {
+    const l = this.leads.get(leadId);
+    if (!l) return false;
+    l.consentProofs = (l.consentProofs ?? []).map(({ record, hash }) => ({ record, hash }));
+    this._clicks.delete(leadId);
+    await this.record({ leadId, actor, action: "consent.pii_erased", detail: {} });
+    return true;
+  }
+  async purgeClickIds(now: number = Date.now()) {
+    const old = [...this._clicks].filter(([, c]) => c.at < clickIdCutoff(now).getTime());
+    for (const [id] of old) this._clicks.delete(id);
+    return old.length;
+  }
   private _notes: Note[] = [];
   private _audit: AuditEvent[] = [];
 
@@ -140,12 +165,17 @@ class MemoryStore implements LeadStore {
       .map((l) => this.mark(l)));
   }
   async get(id: string) { const l = this.leads.get(id); return l ? this.mark(l) : null; }
-  async completeIntake(key: string, answers: Answers) {
+  async completeIntake(key: string, answers: Answers, formId = "get-started-step2") {
     const l = this.leads.get(this.keys.get(key) ?? "");
     if (!l) return "not_found" as const;
     if (!canComplete(l, (await this.referrals(l.id)).length)) return "closed" as const;
     const patch = emptyOnly(l, answers);
     Object.assign(l, patch, { updatedAt: now() });
+    const proof = answersProof(l, answers, formId, now());
+    if (proof) {
+      l.consentProofs = [...(l.consentProofs ?? []), proof];
+      await this.record({ leadId: l.id, actor: "system", action: "consent.recorded", detail: { hash: proof.hash } });
+    }
     await this.record({ leadId: l.id, actor: "intake", action: "lead.updated", detail: { fields: Object.keys(patch).join(",") } });
     return l;
   }
@@ -162,18 +192,23 @@ class MemoryStore implements LeadStore {
     if (dupId) return { ...(this.leads.get(dupId) as Lead), duplicate: true };
     const t = now();
     const place = input.source.state || "";
+    const id = uid();
+    const proof = consentProof(id, input, channel, meta, t);
     const lead: Lead = {
-      id: uid(), createdAt: t, updatedAt: t, status: "new",
+      consentProofs: [proof],
+      id, createdAt: t, updatedAt: t, status: "new",
       name: input.name, phone: input.phone, email: input.email, bestTime: input.bestTime, language: input.source.lang,
       accidentType: input.accidentType, state: place, city: input.source.city, accidentDate: input.date, where: input.where,
       description: input.description, injured: input.injured, treatment: input.treatment, fault: input.fault, represented: input.represented,
       policeReport: input.policeReport, accidentWhen: input.accidentWhen ?? "", otherPartyType: input.otherPartyType ?? "", otherPartyCompany: input.otherPartyCompany ?? "", spamSuspect: input.spamSuspect ?? "", qualifiedAt: null, qualifiedBy: "",
-      consent: { given: true, version: input.consentVersion, text: input.consentText, ip: meta.ip, userAgent: meta.userAgent, at: t, sourceUrl: input.source.url },
+      consent: { given: true, version: input.consentVersion, text: input.consentText, ip: "", userAgent: meta.userAgent, at: t, sourceUrl: input.source.url },
       source: { url: input.source.url, state: input.source.state, city: input.source.city, practice: input.source.practice, lang: input.source.lang, utm: input.source.utm, channel },
     };
     this.leads.set(lead.id, lead);
+    if (channel === "website" && input.clickIds && Object.keys(input.clickIds).length) this._clicks.set(id, { ids: input.clickIds, at: Date.parse(t) });
     if (meta.key) this.keys.set(meta.key, lead.id);
     await this.record({ leadId: lead.id, actor: meta.actor ?? "intake", action: "lead.created", detail: { channel } });
+    await this.record({ leadId: lead.id, actor: "system", action: "consent.recorded", detail: { hash: proof.hash } });
     await this.linkDuplicate(lead);
     return lead;
   }
@@ -279,7 +314,7 @@ class MemoryStore implements LeadStore {
     const patch = Object.fromEntries(FILLABLE.filter((k) => !to[k] && from[k] && (k !== "accidentType" || PRACTICE_SLUGS.includes(practiceSlug("", from[k])))).map((k) => [k, from[k]]));
     const fields = Object.keys(patch);
     if (!fields.length) return [];
-    const mark = { ref: `R-${fromId.slice(0, 8).toUpperCase()}`, at: now() };
+    const mark = { ref: `D-${fromId.slice(0, 8).toUpperCase()}`, at: now() };
     Object.assign(to, patch, { updatedAt: mark.at, filledFrom: { ...to.filledFrom, ...Object.fromEntries(fields.map((k) => [k, mark])) } });
     if (patch.accidentType) to.source.practice = practiceSlug("", String(patch.accidentType));
     await this.record({ leadId, actor: "system", action: "lead.updated", detail: { fields: fields.join(","), from: fromId, ref: mark.ref } });
@@ -323,14 +358,14 @@ class MemoryStore implements LeadStore {
     if (!l.consent.given) return "no_consent" as const;
     if (await this.isDoNotContact(l.phone)) return "do_not_contact" as const;
     if (this._suggestions.some((x) => x.leadId === leadId && x.status === "pending")) return "needs_review" as const; // AI answers not yet reviewed by staff
+    // One case, one referral: while any other lead of the same person is with a firm, this one goes to nobody.
+    const others = new Set(this.members(l).filter((x) => x !== l).map((x) => x.id));
+    if (this._referrals.some((r) => others.has(r.leadId) && isLiveReferral(r))) return "duplicate" as const;
     const block = referBlock(l); if (block) return block; // has a lawyer, or not qualified yet
     if (!a.active) return "inactive" as const;
     if (!isReceiving(a.id)) return "paused" as const;
     if (!termsOk(a.id)) return "no_terms" as const;
     if (!matchAttorneys([a], l).length) return "not_a_match" as const; // must cover the lead's state, language, type, city
-    // One case, one referral: while any other lead of the same person is with a firm, this one goes to nobody.
-    const others = new Set(this.members(l).filter((x) => x !== l).map((x) => x.id));
-    if (this._referrals.some((r) => others.has(r.leadId) && isLiveReferral(r))) return "duplicate" as const;
     const live = liveBlock(this._referrals.filter((x) => x.leadId === leadId), a.id, o.alsoReason); if (live) return live; // no await from here to the push
     const fields = o.fields ?? DEFAULT_SHARED;
     const r: Referral = { id: uid(), leadId, attorneyId, firm: a.firm, sentAt: now(), sentBy: actor, method: o.method, sharedFields: fields, snapshot: snapshotOf(l, fields), outcome: "pending", outcomeAt: null, note: o.note };

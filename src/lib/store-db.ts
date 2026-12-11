@@ -4,11 +4,13 @@ import { ACTIVITY_ACTIONS } from "./activity";
 import { firmAudit } from "./firm-audit";
 import { isReceiving } from "./receiving";
 import { termsOk } from "./billing/terms";
-import { and, asc, desc, eq, ne, sql, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, ne, sql, inArray, gte, isNotNull, lt } from "drizzle-orm";
 import { db } from "@/db";
 import { aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
 import { referBlock } from "./moves";
 import { liveBlock, auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
+import { clickIdCutoff } from "./click-ids";
+import { answersProof, consentProof } from "./consent-proof";
 import type { AttorneyInput, IntakeInput, QualifierPatch } from "./validate";
 import { practiceSlug } from "./practices";
 import { matchAttorneys, snapshotOf } from "./referrals";
@@ -26,6 +28,7 @@ function toLead(r: Row): Lead {
     fault: r.fault as Lead["fault"], represented: r.represented as Lead["represented"],
     policeReport: r.policeReport as Lead["policeReport"], accidentWhen: r.accidentWhen as Lead["accidentWhen"], otherPartyType: r.otherPartyType as Lead["otherPartyType"], otherPartyCompany: r.otherPartyCompany, spamSuspect: r.spamSuspect as Lead["spamSuspect"], qualifiedAt: r.qualifiedAt ? iso(r.qualifiedAt) : null, qualifiedBy: r.qualifiedBy as Lead["qualifiedBy"],
     consent: { given: r.consentGiven, version: r.consentVersion, text: r.consentText, ip: r.consentIp, userAgent: r.consentUserAgent, at: iso(r.consentAt), sourceUrl: r.consentSourceUrl },
+    consentProofs: r.consentProofs,
     source: {
       url: r.sourceUrl, state: r.state, city: r.city, practice: r.sourcePractice, lang: r.language as Lead["language"],
       utm: r.utm as Lead["source"]["utm"], channel: r.sourceChannel as Lead["source"]["channel"],
@@ -61,7 +64,7 @@ export class DbStore implements LeadStore {
     const [r] = await db().select().from(leads).where(eq(leads.id, id));
     return r ? toLead(r) : null;
   }
-  async completeIntake(key: string, answers: Answers) {
+  async completeIntake(key: string, answers: Answers, formId = "get-started-step2") {
     const [row] = await db().select().from(leads).where(eq(leads.intakeKey, key));
     if (!row) return "not_found" as const;
     const l = toLead(row);
@@ -72,7 +75,10 @@ export class DbStore implements LeadStore {
       const col = leads[k as keyof Answers];
       return [k, k === "accidentDate" ? sql`coalesce(${col}, ${v}::date)` : sql`case when ${col} = '' then ${v} else ${col} end`];
     }));
-    const [r] = await db().update(leads).set({ ...set, updatedAt: new Date() }).where(eq(leads.id, l.id)).returning();
+    const proof = answersProof(l, answers, formId, new Date().toISOString());
+    const added = proof ? { consentProofs: sql`${leads.consentProofs} || ${JSON.stringify([proof])}::jsonb` } : {};
+    const [r] = await db().update(leads).set({ ...set, ...added, updatedAt: new Date() }).where(eq(leads.id, l.id)).returning();
+    if (proof) await this.record({ leadId: l.id, actor: "system", action: "consent.recorded", detail: { hash: proof.hash } });
     await this.record({ leadId: l.id, actor: "intake", action: "lead.updated", detail: { fields: Object.keys(patch).join(",") } });
     return toLead(r);
   }
@@ -84,6 +90,22 @@ export class DbStore implements LeadStore {
     await this.record({ leadId: id, actor, action: "lead.spam_cleared", detail: { was: before.spamSuspect, reason } });
     return toLead(r);
   }
+  async clickIds(leadId: string) {
+    if (!uuidRe.test(leadId)) return {};
+    const [r] = await db().select({ ids: leads.clickIds }).from(leads).where(and(eq(leads.id, leadId), gte(leads.createdAt, clickIdCutoff())));
+    return r?.ids ?? {};
+  }
+  async eraseConsentPii(leadId: string, actor: string) {
+    const l = await this.get(leadId);
+    if (!l) return false;
+    await db().update(leads).set({ consentProofs: (l.consentProofs ?? []).map(({ record, hash }) => ({ record, hash })), clickIds: null }).where(eq(leads.id, leadId));
+    await this.record({ leadId, actor, action: "consent.pii_erased", detail: {} });
+    return true;
+  }
+  async purgeClickIds(now: number = Date.now()) {
+    const gone = await db().update(leads).set({ clickIds: null }).where(and(isNotNull(leads.clickIds), lt(leads.createdAt, clickIdCutoff(now)))).returning({ id: leads.id });
+    return gone.length;
+  }
   async create(input: IntakeInput, channel: Lead["source"]["channel"], meta: IntakeMeta) {
     const t = new Date();
     const key = meta.key || null;
@@ -91,14 +113,18 @@ export class DbStore implements LeadStore {
       const [dup] = await db().select().from(leads).where(eq(leads.intakeKey, key));
       if (dup) return { ...toLead(dup), duplicate: true };
     }
+    const id = crypto.randomUUID();
+    const proof = consentProof(id, input, channel, meta, t.toISOString());
     const [r] = await db().insert(leads).values({
+      id, consentProofs: [proof],
+      clickIds: channel === "website" && input.clickIds && Object.keys(input.clickIds).length ? input.clickIds : null,
       intakeKey: key,
       name: input.name, phone: input.phone, email: input.email, bestTime: input.bestTime, language: input.source.lang,
       accidentType: input.accidentType, state: input.source.state, city: input.source.city,
       accidentDate: input.date || null, where: input.where, description: input.description,
       injured: input.injured, treatment: input.treatment, fault: input.fault, represented: input.represented, policeReport: input.policeReport,
       accidentWhen: input.accidentWhen ?? "", otherPartyType: input.otherPartyType ?? "", otherPartyCompany: input.otherPartyCompany ?? "", spamSuspect: input.spamSuspect ?? "",
-      consentGiven: true, consentVersion: input.consentVersion, consentText: input.consentText, consentIp: meta.ip, consentUserAgent: meta.userAgent, consentAt: t, consentSourceUrl: input.source.url,
+      consentGiven: true, consentVersion: input.consentVersion, consentText: input.consentText, consentIp: "", consentUserAgent: meta.userAgent, consentAt: t, consentSourceUrl: input.source.url,
       sourceUrl: input.source.url, sourceChannel: channel, sourcePractice: input.source.practice, utm: input.source.utm,
     }).onConflictDoNothing({ target: leads.intakeKey }).returning();
     if (!r) { // lost a race with a concurrent retry of the same submission: return the lead that won
@@ -106,6 +132,7 @@ export class DbStore implements LeadStore {
       return { ...toLead(won), duplicate: true };
     }
     await this.record({ leadId: r.id, actor: meta.actor ?? "intake", action: "lead.created", detail: { channel } });
+    await this.record({ leadId: r.id, actor: "system", action: "consent.recorded", detail: { hash: proof.hash } });
     return toLead(r);
   }
   async setStatus(id: string, status: LeadStatus, actor: string, expected?: LeadStatus) {

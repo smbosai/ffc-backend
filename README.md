@@ -75,3 +75,9 @@ Milestone 1 scaffold. Not yet done: UI for attorneys/referrals, actually sending
 
 ## Dev only: login off
 Put `FFC_DEV_NO_AUTH=1` in `.env.development.local` (gitignored) and start with `FFC_SAMPLE_DATA=1 node scripts/dev.mjs`. Every screen and API then acts as an admin, each request is audited as `dev-no-auth`, and a red "DEV MODE: login off" badge shows. It works only on sample data (never with a database); anyone who can reach the port is an admin. `next build` and `next start` refuse to run if the variable is set in production or on Vercel. Remove the line and restart to turn login back on.
+
+## Settings for consent records and retention
+
+- `FFC_IP_HASH_SALT`: REQUIRED in production: a deploy (Vercel production, or with a database) fails to build without it. If it is ever missing while running, leads are still saved, without the IP hash. Set once and never rotate it, or old consent records stop matching.
+- `CRON_SECRET`, and schedule `/api/v1/cron/retention` daily: removes ad click ids older than 90 days.
+- The database role the app uses should only INSERT into the audit table, so the consent seals stay tamper-evident.
