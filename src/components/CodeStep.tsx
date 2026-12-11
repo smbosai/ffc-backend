@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { encode } from "uqr";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -27,12 +28,29 @@ export function CodeStep({ onSubmit, backup = true, trustDays = 0 }: { onSubmit:
   );
 }
 
+// Drawn here in the browser from the set-up address: the secret is never sent to any image or QR service.
+function Qr({ text }: { text: string }) {
+  const { data, size } = encode(text, { border: 4 }); // the white border is part of the code: scanners need it
+  const path = data.flatMap((row, y) => row.map((dark, x) => (dark ? `M${x} ${y}h1v1h-1z` : ""))).join("");
+  return (
+    <svg role="img" aria-label="QR code for your authenticator app" viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" className="size-52 self-center bg-white">
+      <path d={path} fill="#000" />
+    </svg>
+  );
+}
+
 /** Shown while setting up: the key for the app, then (after the first code) the backup codes, once. */
 export function SetupKey({ setupKey, uri }: { setupKey: string; uri: string }) {
+  const [copied, setCopied] = useState("");
   return (
     <div className="flex flex-col gap-2 text-sm">
-      <p>In an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…), add an account with this key, then enter the code it shows.</p>
+      <p>In an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…), add an account: scan this code or type the key under it. Then enter the 6 digits the app shows.</p>
+      <Qr text={uri} />
       <code className="block rounded-lg bg-muted p-2 break-all select-all">{setupKey.match(/.{1,4}/g)?.join(" ")}</code>
+      <div className="flex items-center gap-2">
+        <Button type="button" variant="outline" className="min-h-11" onClick={() => void navigator.clipboard.writeText(setupKey).then(() => setCopied("Copied"), () => setCopied("Could not copy. Type it instead."))}>Copy key</Button>
+        <span role="status">{copied}</span>
+      </div>
       <a href={uri} className="flex min-h-11 items-center underline">On this phone? Open it in your authenticator app</a>
     </div>
   );
