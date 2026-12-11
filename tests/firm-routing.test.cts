@@ -361,7 +361,7 @@ test("one tap on a lead a firm has: taken back for that reason; a signed case st
   // First answer names the firm and asks. A lawyer claim writes nothing yet; a stop is already on do-not-contact.
   for (const [id, outcome] of [[lawyer.leadId, "has_lawyer"], [r.leadId, "asked_to_stop"]]) {
     const res = await tap(id, outcome);
-    assert.deepEqual([res.status, await res.json()], [409, { ok: false, error: "firm_has_it", firms: [f.firm] }]);
+    assert.deepEqual([res.status, await res.json()], [409, { ok: false, error: "firm_has_it", firms: [f.firm], notified: outcome === "asked_to_stop" }]);
     assert.equal((await store.referrals(id))[0].outcome, "pending");
     assert.equal((await store.get(id))!.status, "sent_to_attorney");
   }
