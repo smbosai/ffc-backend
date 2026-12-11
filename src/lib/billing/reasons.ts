@@ -10,3 +10,5 @@ export const CREDIT_REASONS = {
   do_not_contact: "The person asked not to be contacted",
 } as const;
 export type CreditReason = keyof typeof CREDIT_REASONS;
+/** The firm got a lead it could not work: credited under every terms version. Fixed here, not editable per version. */
+export const ALWAYS_CREDITED: readonly string[] = ["client_has_lawyer", "do_not_contact"];

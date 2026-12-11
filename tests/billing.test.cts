@@ -169,10 +169,11 @@ test("an admin records a phone or email confirmation: same fee, once, and the fi
   const call = (token: string, body: unknown) => confirm(req(token, "POST", body), { params: Promise.resolve({ id: s.lead.id, referralId: s.ref }) } as never);
   assert.equal((await call("dev-agent-token", { how: "phone" })).status, 403);
   assert.equal((await call(f.token, { how: "phone" })).status, 401);
-  assert.equal((await call("dev-token", { how: "fax" })).status, 422);
+  assert.equal((await call("dev-token", { how: "fax", note: "x" })).status, 422);
+  assert.deepEqual(await (await call("dev-token", { how: "phone", note: "  " })).json(), { ok: false, error: "note_required" });
   assert.deepEqual(owed(f.id), []);
   assert.equal((await call("dev-token", { how: "phone", note: "FAKE Pat said yes" })).status, 200);
-  assert.equal((await call("dev-token", { how: "email" })).status, 409);
+  assert.equal((await call("dev-token", { how: "email", note: "FAKE again" })).status, 409);
   await ack(f.token, s.ref);
   assert.deepEqual(owed(f.id), [["lead_fee", 10000, "accrued"]]);
   const row = (await store.audit(s.lead.id)).find((e) => e.action === "referral.confirmed_by_staff")!;
@@ -187,4 +188,15 @@ test("the owner is told the deadline for terms that start later", async () => {
   addTerms(f.id, { ...termsVersion(f.id, 1)!, effectiveOn: later }, "t");
   assert.deepEqual(upcomingTerms(f.id), { version: 2, effectiveOn: later });
   assert.equal(termsOk(f.id), true); // still receiving until then
+});
+
+test("a person with a lawyer, or who asked not to be contacted, is always credited, whatever the terms say", async () => {
+  const f = await firm("FAKE Money Fixed");
+  assert.equal((await publish(req("dev-token", "POST", { effectiveOn: today(), leadFeeCents: 100, noticeReason: "FAKE", creditReasons: ["made_up", "test"] }), ctx(f.id))).status, 201);
+  assert.deepEqual(termsVersion(f.id, 2)!.creditReasons, ["test", "client_has_lawyer", "do_not_contact"]);
+  acceptTerms({ id: f.id }, { creditReasons: [] }); // even a version stored with an empty list
+  const s = await send(f.id);
+  await ack(f.token, s.ref);
+  await withdraw(s.lead.id, "t", { reason: "do_not_contact" });
+  assert.deepEqual(owed(f.id, s.ref).sort(), [["credit", -10000, "accrued"], ["lead_fee", 10000, "accrued"]]);
 });

@@ -58,6 +58,9 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/leads/[id]"
       await store.record({ leadId: id, actor: actor.id, action: "lead.move_reason", detail });
       if (typeof b.reasonNote === "string" && b.reasonNote.trim()) await store.addNote(id, actor.id, `${STATUS_LABEL[move.to]}: ${b.reasonNote.trim().slice(0, 1000)}`);
     }
+    // Signed was undone but the firm keeps the lead: its "signed" mark goes too.
+    if (move.from === "signed" && move.to === "sent_to_attorney")
+      for (const r of await store.referrals(id)) if (r.outcome === "signed") await store.setReferralOutcome(r.id, "accepted", actor.id);
     if (move.to === "signed" || move.from === "signed") await syncSigned(id, actor.id);
   }
   return json({ ok: true, lead: await store.get(id), notes: await store.notes(id) });

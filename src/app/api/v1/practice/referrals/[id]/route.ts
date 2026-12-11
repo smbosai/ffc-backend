@@ -1,5 +1,8 @@
 import { noPractice, practiceStore, requirePractice } from "@/lib/practice/store";
+import { UPDATE_LABEL, type UpdateKind } from "@/lib/messaging/outcomes";
+import { MESSAGE_MAX } from "@/lib/messaging/threads";
 import { json } from "@/lib/session";
+import { store } from "@/lib/store";
 
 const notFound = () => json({ ok: false, error: "not_found" }, 404); // another firm's id and a made-up id look the same
 
@@ -10,7 +13,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/practice/refe
   return referral ? json({ ok: true, referral }) : notFound();
 }
 
-// Body: { action: "acknowledge" | "decline" | "outcome" | "note", outcome?, note? }
+// Body: { action: "acknowledge" | "decline" | "outcome" | "note" | "message", outcome?, date?, reason?, note?, body? }
 export async function POST(req: Request, ctx: RouteContext<"/api/v1/practice/referrals/[id]">) {
   const actor = await requirePractice(req);
   if (!actor) return noPractice();
@@ -23,9 +26,13 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/practice/ref
   else if (b?.action === "decline") {
     if (actor.memberRole !== "owner") return json({ ok: false, error: "owner_only" }, 403);
     out = await mine.decline(id);
-  } else if (b?.action === "outcome" && ["accepted", "signed", "no_response"].includes(b.outcome)) out = await mine.outcome(id, b.outcome);
+  } else if (b?.action === "outcome" && typeof b.outcome === "string" && Object.hasOwn(UPDATE_LABEL, b.outcome)) out = await mine.outcome(id, b.outcome as UpdateKind, typeof b.date === "string" ? b.date : "", typeof b.reason === "string" ? b.reason : "");
+  else if (b?.action === "message" && typeof b.body === "string" && b.body.trim()) {
+    if (!(await store.allow(`msg:${actor.memberId}`, 20, 600))) return json({ ok: false, error: "rate_limited" }, 429);
+    out = await mine.message(id, b.body.trim().slice(0, MESSAGE_MAX));
+  }
   else if (b?.action === "note" && typeof b.note === "string" && b.note.trim()) out = await mine.note(id, b.note.trim().slice(0, 2000));
   else return json({ ok: false, error: "invalid_action" }, 422);
   if (out === "not_found") return notFound();
-  return out === "ok" ? json({ ok: true }) : json({ ok: false, error: out }, 409);
+  return out === "ok" ? json({ ok: true }) : json({ ok: false, error: out }, out === "has_contact" ? 422 : 409);
 }

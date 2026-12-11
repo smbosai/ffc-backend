@@ -12,11 +12,13 @@ import { OTHER_PARTY_LABEL, WHEN_LABEL, type AccidentWhen, type OtherPartyType }
 import { StateBadges } from "@/components/CoverageCard";
 import { PRACTICES } from "@/lib/practices";
 import { ReceivingBadge, ReceivingSwitch } from "@/components/ReceivingSwitch";
+import { SEND_ERRORS, Thread, type ThreadMessage } from "@/components/Thread";
 import { Billing } from "./Billing";
 import { PRACTICE_KEY, practiceApi } from "./client";
 
-type Row = { id: string; ref: string; assignedAt: string; acknowledgeBy: string | null; acknowledgedAt: string | null; outcome: string; summary: Record<string, string> };
-type Detail = Row & { contact: Record<string, string> | null; notes: { body: string; at: string; by: string }[] };
+type Row = { id: string; ref: string; final: boolean; unread: number; billing: string | null; assignedAt: string; acknowledgeBy: string | null; acknowledgedAt: string | null; outcome: string; summary: Record<string, string> };
+type Detail = Row & { contact: Record<string, string> | null; notes: { body: string; at: string; by: string }[]; messages: ThreadMessage[] };
+const BILLING: Record<string, string> = { accrued: "Fee charged", disputed: "Fee disputed", pending_outcome: "Pending outcome", not_billable: "Not billable" };
 type Member = { id: string; email: string; name: string; role: string; active: boolean };
 type Me = { role: "owner" | "staff"; firm: string; name: string; receiving: boolean; pausedBy: "" | "ffc" | "firm"; resumeOn: string; coverage: { states: string[]; accidentTypes: string[]; languages: string[] }; termsNeeded: boolean; termsDue: { version: number; effectiveOn: string } | null; referrals: Row[] };
 const control = "min-h-11 text-base";
@@ -41,6 +43,7 @@ export default function Portal({ samplePassword }: { samplePassword: string }) {
   if (signedOut) return <SignIn samplePassword={samplePassword} onDone={load} />;
   if (!me) return <main className="p-6 text-sm text-muted-foreground">Loading…</main>;
   const waiting = me.referrals.filter((r) => !r.acknowledgedAt).length;
+  const unread = me.referrals.reduce((n, r) => n + r.unread, 0);
 
   return (
     <div className="flex flex-1 flex-col">
@@ -52,7 +55,7 @@ export default function Portal({ samplePassword }: { samplePassword: string }) {
       </header>
       <main className="mx-auto w-full max-w-3xl p-3 pb-16">
         <div className="mb-3 flex flex-wrap items-center gap-x-3 text-sm">
-          <ReceivingBadge on={me.receiving && !me.termsNeeded} />
+          {me.termsNeeded && me.receiving ? <Badge className="bg-amber-100 text-amber-900">Waiting for terms</Badge> : <ReceivingBadge on={me.receiving} />}
           {me.role === "owner" && <ReceivingSwitch on={me.receiving} firm={me.firm} locked={me.pausedBy === "ffc"} onChange={async (b) => { await practiceApi("/receiving", { method: "POST", body: JSON.stringify(b) }); await load(); }} />}
           {!me.receiving && <span className="text-muted-foreground">{me.pausedBy === "ffc" ? "Paused by FaultFreeClaims. Contact us to change it." : "Paused by your firm."}{me.resumeOn ? ` Resumes ${me.resumeOn}.` : ""}</span>}
         </div>
@@ -60,7 +63,7 @@ export default function Portal({ samplePassword }: { samplePassword: string }) {
         {me.termsNeeded && <p role="alert" className="mb-3 rounded-lg bg-amber-100 p-2 text-sm text-amber-900">You will not receive new leads until {me.role === "owner" ? "you accept your current terms, under Billing." : "an owner accepts your firm's current terms."}</p>}
         {me.termsDue && <p role="alert" className="mb-3 rounded-lg bg-amber-100 p-2 text-sm text-amber-900">Accept terms version {me.termsDue.version} before {me.termsDue.effectiveOn}, under Billing, or your firm stops receiving new leads that day.</p>}
         <Tabs defaultValue="leads">
-          <TabsList><TabsTrigger value="leads">Leads{waiting ? ` (${waiting} waiting)` : ""}</TabsTrigger>{me.role === "owner" && <><TabsTrigger value="billing">Billing</TabsTrigger><TabsTrigger value="team">Team</TabsTrigger></>}</TabsList>
+          <TabsList><TabsTrigger value="leads">Leads{waiting ? ` (${waiting} waiting)` : ""}{unread ? <Badge className="bg-red-600 text-white" aria-label={`${unread} new messages`}>{unread}</Badge> : null}</TabsTrigger>{me.role === "owner" && <><TabsTrigger value="billing">Billing</TabsTrigger><TabsTrigger value="team">Team</TabsTrigger></>}</TabsList>
           <TabsContent value="leads">
             {me.referrals.length === 0 && <p className="p-2 text-sm text-muted-foreground">No leads have been referred to your firm yet.</p>}
             <ul className="flex flex-col gap-3">{me.referrals.map((r) => <li key={r.id}><LeadRow row={r} owner={me.role === "owner"} now={now} reload={load} /></li>)}</ul>
@@ -82,7 +85,7 @@ function LeadRow({ row, owner, now, reload }: { row: Row; owner: boolean; now: n
   const open = async () => { const r = await practiceApi<{ referral: Detail }>(`/referrals/${row.id}`); if (r.status === 200) setDetail(r.data.referral); };
   async function act(body: Record<string, string>) {
     const r = await practiceApi<{ error?: string }>(`/referrals/${row.id}`, { method: "POST", body: JSON.stringify(body) });
-    setMsg(r.status === 200 ? "" : r.data.error === "window_closed" ? "The time to accept this lead has passed." : "That did not work.");
+    setMsg(r.status === 200 ? "" : r.data.error === "window_closed" ? "The time to accept this lead has passed." : UPDATE_ERRORS[r.data.error ?? ""] ?? "That did not work.");
     if (r.status === 200 && body.action !== "decline") await open();
     await reload();
   }
@@ -91,9 +94,9 @@ function LeadRow({ row, owner, now, reload }: { row: Row; owner: boolean; now: n
     <Card size="sm"><CardContent className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-2">
         <span className="font-medium">{s.accidentType || "Accident"} · {[s.city, s.state].filter(Boolean).join(", ")}</span>
-        {row.acknowledgedAt ? <Badge variant="secondary">Acknowledged</Badge> : left !== null && <Badge className={`font-mono ${left <= 5 ? "bg-red-100 text-red-900" : "bg-amber-100 text-amber-900"}`}>{left > 0 ? `${left} min left` : "Time is up"}</Badge>}
+        {row.unread > 0 && <Badge className="bg-red-600 text-white">{row.unread} new</Badge>}{row.acknowledgedAt ? <Badge variant="secondary">Acknowledged</Badge> : left !== null && <Badge className={`font-mono ${left <= 5 ? "bg-red-100 text-red-900" : "bg-amber-100 text-amber-900"}`}>{left > 0 ? `${left} min left` : "Time is up"}</Badge>}
       </div>
-      <p className="text-muted-foreground">Accident: {s.accidentDate || WHEN_LABEL[s.accidentWhen as AccidentWhen] || "date unknown"} · {s.accidentType?.match(/wrongful|muerte/i) ? "Family member passed away" : "Injured"}: {yes(s.injured)} · Treated: {yes(s.treatment)} · {(s.language || "en").toUpperCase()} · <span className="font-mono">{row.ref}</span></p>
+      <p className="text-muted-foreground">Accident: {s.accidentDate || WHEN_LABEL[s.accidentWhen as AccidentWhen] || "date unknown"} · {s.accidentType?.match(/wrongful|muerte/i) ? "Family member passed away" : "Injured"}: {yes(s.injured)} · Treated: {yes(s.treatment)} · {(s.language || "en").toUpperCase()} · <span className="font-mono">{row.ref}</span>{row.billing ? ` · ${BILLING[row.billing]}` : ""}</p>
       {!row.acknowledgedAt ? (
         <>
           <p className="text-xs text-muted-foreground">Name and contact details appear after you acknowledge.</p>
@@ -103,17 +106,22 @@ function LeadRow({ row, owner, now, reload }: { row: Row; owner: boolean; now: n
           </div>
         </>
       ) : !detail?.contact ? (
-        <Button variant="outline" className="min-h-11 self-start" onClick={() => void open()}>Show contact</Button>
+        <Button variant="outline" className="min-h-11 self-start" onClick={() => void open().then(reload)}>Open: contact and messages{row.unread ? ` (${row.unread} new)` : ""}</Button>
       ) : (
         <div className="flex flex-col gap-2 border-t pt-2">
           <p className="text-base font-medium">{detail.contact.name}</p>
           <p className="font-mono">{detail.contact.phone}{detail.contact.email ? ` · ${detail.contact.email}` : ""}</p>
           {detail.contact.otherPartyType && <p className="text-muted-foreground">Other party: {OTHER_PARTY_LABEL[detail.contact.otherPartyType as OtherPartyType]}{detail.contact.otherPartyCompany ? ` (${detail.contact.otherPartyCompany})` : ""}</p>}
           <Button asChild variant="outline" className="min-h-11 self-start"><a href={`tel:${(detail.contact.phone ?? "").replace(/[^\d+]/g, "")}`}><Phone />Call</a></Button>
-          <Label className="flex flex-col items-start gap-1 font-normal">Outcome
-            <NativeSelect value={detail.outcome} onChange={(e) => void act({ action: "outcome", outcome: e.target.value })} className="[&>select]:min-h-11">
-              <NativeSelectOption value="accepted">In progress</NativeSelectOption><NativeSelectOption value="signed">Signed</NativeSelectOption><NativeSelectOption value="no_response">Could not reach</NativeSelectOption>
-            </NativeSelect></Label>
+          <UpdateForm final={row.final} outcome={detail.outcome} onSave={(body) => act({ action: "outcome", ...body })} />
+          <h3 className="font-semibold">Messages with FaultFreeClaims</h3>
+          <Thread messages={detail.messages} mine="firm" onSend={async (body) => {
+            const r = await practiceApi<{ error?: string }>(`/referrals/${row.id}`, { method: "POST", body: JSON.stringify({ action: "message", body }) });
+            if (r.status !== 200) return SEND_ERRORS[r.data.error ?? ""] ?? "Could not send.";
+            await open();
+            return "";
+          }} />
+          <h3 className="font-semibold">Your firm&apos;s private notes</h3>
           <ul className="flex flex-col gap-1">{detail.notes.map((n) => <li key={n.at} className="rounded-lg bg-muted p-2">{n.body}<div className="text-xs text-muted-foreground">{n.by} · {new Date(n.at).toLocaleString()}</div></li>)}</ul>
           <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (note.trim()) void act({ action: "note", note }).then(() => setNote("")); }}>
             <Input aria-label="Firm note" placeholder="Note for your firm" value={note} onChange={(e) => setNote(e.target.value)} className={control} />
@@ -123,6 +131,31 @@ function LeadRow({ row, owner, now, reload }: { row: Row; owner: boolean; now: n
       )}
       {msg && <p role="status" className="text-sm text-red-700">{msg}</p>}
     </CardContent></Card>
+  );
+}
+
+const UPDATE_ERRORS: Record<string, string> = { bad_date: "Enter a date between the referral and today.", bad_reason: "Choose a reason.", already_signed: "This lead is already marked signed. Message us.", final: "This lead already has a final answer." };
+
+function UpdateForm({ final, outcome, onSave }: { final: boolean; outcome: string; onSave: (body: Record<string, string>) => Promise<void> }) {
+  const [kind, setKind] = useState("");
+  const [date, setDate] = useState("");
+  const [reason, setReason] = useState("");
+  if (final) return <p className="text-sm">{outcome === "signed" ? "Marked signed." : "Marked not signed."} To change it, send us a message.</p>;
+  const needsDate = kind === "contacted" || kind === "signed";
+  return (
+    <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void onSave({ outcome: kind, date: needsDate ? date : "", reason }).then(() => setKind("")); }}>
+      <Label className="flex flex-col items-start gap-1 font-normal">Where does this stand?
+        <NativeSelect value={kind} onChange={(e) => setKind(e.target.value)} className="w-full [&>select]:min-h-11">
+          <NativeSelectOption value="">Choose an update…</NativeSelectOption>
+          {Object.entries({ contacted: "Contacted client", consultation: "Consultation set", signed: "Signed / retained", not_signed: "Not signed", unreachable: "Unable to reach" }).map(([v, t]) => <NativeSelectOption key={v} value={v}>{t}</NativeSelectOption>)}
+        </NativeSelect></Label>
+      {needsDate && <Label className="flex flex-col items-start gap-1 font-normal">Date<Input type="date" required value={date} onChange={(e) => setDate(e.target.value)} className={control} /></Label>}
+      {kind === "not_signed" && <NativeSelect aria-label="Reason" required value={reason} onChange={(e) => setReason(e.target.value)} className="w-full [&>select]:min-h-11">
+        <NativeSelectOption value="">Reason…</NativeSelectOption>
+        {Object.entries({ no_case: "No viable case", client_declined: "The person chose not to hire us", other_lawyer: "The person went to another lawyer", conflict: "Conflict of interest", other: "Other" }).map(([v, t]) => <NativeSelectOption key={v} value={v}>{t}</NativeSelectOption>)}
+      </NativeSelect>}
+      {kind && <Button type="submit" className="min-h-11 self-start px-4">Save update</Button>}
+    </form>
   );
 }
 

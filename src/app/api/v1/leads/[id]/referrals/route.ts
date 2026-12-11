@@ -1,3 +1,6 @@
+import { billingStatus } from "@/lib/billing/ledger";
+import { isFinal } from "@/lib/messaging/followups";
+import { unread } from "@/lib/messaging/threads";
 import { referralState } from "@/lib/practice/referral-state";
 import { practicesOn } from "@/lib/practice/store";
 import { store } from "@/lib/store";
@@ -14,7 +17,10 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/re
   const open = practicesOn() && actor.role === "admin" && (lead.status === "sent_to_attorney" || lead.status === "signed");
   const referrals = (await store.referrals(id)).map((r) => {
     const st = referralState(r.id);
-    return { ...r, acknowledgedAt: st.acknowledgedAt, confirmedBy: st.confirmedBy ?? "", canConfirm: open && !st.acknowledgedAt && !st.revokedAt };
+    return {
+      ...r, acknowledgedAt: st.acknowledgedAt, confirmedBy: st.confirmedBy ?? "", canConfirm: open && !st.acknowledgedAt && !st.revokedAt,
+      thread: practicesOn(), revoked: Boolean(st.revokedAt), unread: unread(actor.id, r.id, "staff"), billing: practicesOn() ? billingStatus(r.id, isFinal(r)) : null,
+    };
   });
   return json({ ok: true, referrals });
 }
