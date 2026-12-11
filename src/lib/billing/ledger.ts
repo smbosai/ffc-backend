@@ -39,7 +39,9 @@ async function add(r: Referral, type: ChargeType, amountCents: number, termsVers
 export async function chargeLeadFee(r: Referral, actor: string) {
   if (!billingOn()) return;
   const t = pinnedTerms(r.id, r.attorneyId), lead = await store.get(r.leadId);
-  if (t && lead) await add(r, "lead_fee", feeFor(t, "leadFeeCents", lead.state, lead.source.practice), t.version, actor);
+  // One lead, one firm, one fee: an earlier referral of this lead to this firm that was billed and not credited stands.
+  const billed = [...rows().values()].some((c) => c.leadId === r.leadId && c.attorneyId === r.attorneyId && c.referralId !== r.id && c.type === "lead_fee" && c.status !== "void" && !chargeOf(c.referralId, "credit"));
+  if (t && lead && !billed) await add(r, "lead_fee", feeFor(t, "leadFeeCents", lead.state, lead.source.practice), t.version, actor);
 }
 
 /** The lead was taken back. An acknowledged lead stays billable unless the reason code is on the accepted terms' credit list (./reasons). */

@@ -7,8 +7,10 @@ import { moveError, needsReason } from "@/lib/moves";
 import { MoveReasonDialog, type PendingMove } from "@/components/MoveReasonDialog";
 import { FAULT_LABEL, OTHER_PARTY_LABEL, STATUSES, STATUS_LABEL, WHEN_LABEL, type AuditEvent, type Lead, type LeadStatus, type Note } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
+import { ValueCard } from "@/components/LeadValue";
 import { AiReviewCard } from "@/components/AiReviewCard";
 import { ChatCard } from "@/components/ChatCard";
+import { ActivityCard } from "@/components/ActivityCard";
 import { SpamHold } from "@/components/SpamHold";
 import { QualifierCard } from "@/components/QualifierCard";
 import { ReferralCard } from "@/components/ReferralCard";
@@ -76,6 +78,7 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
             <a href={`sms:${tel}`} className="flex min-h-12 items-center justify-center rounded-lg bg-slate-800 font-semibold text-white">Text</a>
           </div>
         )}
+        <ValueCard l={l} />
         <section className="rounded-xl bg-white p-3 shadow-sm">
           <h2 className="mb-1 font-semibold">Move to</h2>
           <div className="flex flex-wrap gap-2">
@@ -105,8 +108,10 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
             <div className="text-xs text-slate-500">{new Date(n.createdAt).toLocaleString()}</div></li>)}</ul>
           <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} aria-label="New note" className="w-full rounded-lg border border-slate-300 p-2 text-base" />
           <button disabled={!note.trim()} onClick={() => patch({ note })} className="mt-2 min-h-11 rounded-lg bg-primary px-4 font-semibold text-white disabled:opacity-50">Add note</button></section>
-        <section className="rounded-xl bg-white p-3 shadow-sm"><h2 className="font-semibold">Activity</h2>
-          <ul className="mt-1 text-xs text-slate-600">{d.audit.filter((a) => a.action !== "lead.viewed").map((a) => <li key={a.id}>{new Date(a.at).toLocaleString()} · {a.action}{a.detail.to ? ` → ${a.detail.to}` : ""}</li>)}</ul></section>
+        <ActivityCard key={`act-${l.updatedAt}`} of="lead" id={l.id} fallback={
+          <section className="rounded-xl bg-white p-3 shadow-sm"><h2 className="font-semibold">Activity</h2>
+            <ul className="mt-1 text-xs text-slate-600">{d.audit.filter((a) => a.action !== "lead.viewed").map((a) => <li key={a.id}>{new Date(a.at).toLocaleString()} · {a.action}{a.detail.to ? ` → ${a.detail.to}` : ""}</li>)}</ul></section>
+        } />
       </main>
     </div>
   );

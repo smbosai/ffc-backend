@@ -22,6 +22,6 @@ export async function POST(req: Request) {
   let body: unknown;
   try { body = await req.json(); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
   const r = parseAttorney(body);
-  if (!r.ok) return json({ ok: false, error: r.error }, 422);
+  if (!r.ok) return r.error === "types_required" ? json({ ok: false, error: r.error, message: "Pick at least one type or All types." }, 400) : json({ ok: false, error: r.error }, 422);
   return json({ ok: true, attorney: await store.createAttorney(r.value as AttorneyInput, actor.id) }, 201);
 }

@@ -8,6 +8,7 @@ import { matchAttorneys } from "../referrals";
 import { pauses, resumeDue, type Pause } from "../receiving";
 import { store } from "../store";
 import type { Attorney, Lead } from "../types";
+import { isLive } from "../types";
 import { ACK_WINDOW_MS, referralState } from "../practice/referral-state";
 import { qualify, RULES_VERSION, type Outcome } from "./qualify";
 
@@ -92,7 +93,9 @@ async function assign(r: Routing): Promise<Routing> {
   const s = state();
   s.times = s.times.filter((t) => Date.now() - t < 3600_000);
   if (s.times.length >= MAX_ASSIGNMENTS_PER_HOUR) return toQueue(r, "assignment_limit");
-  const tried = new Set((await store.referrals(r.leadId)).map((x) => x.attorneyId));
+  const had = await store.referrals(r.leadId);
+  if (had.some((x) => isLive(x.outcome))) return toQueue(r, "already_referred"); // a firm holds it: staff decide
+  const tried = new Set(had.map((x) => x.attorneyId));
   for (const a of (await candidates((await store.get(r.leadId))!)).filter((x) => !tried.has(x.id))) {
     s.last.set(a.id, ++s.seq); // take the turn before awaiting
     const ref = await store.refer(r.leadId, a.id, "system:router", { fields: null, method: "portal", note: `auto-assigned (${RULES_VERSION})` });
@@ -112,8 +115,8 @@ export async function release(referralId: string, leadId: string, why: "expired"
   const st = referralState(referralId);
   if (st.revokedAt) return false;
   st.revokedAt = new Date(Date.now()).toISOString(); // claimed before any await
-  await store.setReferralOutcome(referralId, why, "system:router");
-  await store.record({ leadId, actor: "system:router", action: "practice.revoked", detail: { referralId, why: cause } });
+  const taken = await store.setReferralOutcome(referralId, why, "system:router");
+  await store.record({ leadId, actor: "system:router", action: "practice.revoked", detail: { referralId, attorneyId: taken?.attorneyId ?? "", why: cause } });
   const others = (await store.referrals(leadId)).some((x) => x.id !== referralId && !referralState(x.id).revokedAt);
   if (others) return true; // staff also sent it elsewhere
   const r = state().records.get(leadId);

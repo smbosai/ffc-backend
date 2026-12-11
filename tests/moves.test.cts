@@ -47,7 +47,7 @@ test("the API enforces the same rules, writes one audit row per move and none fo
   const l = await store.create({ name: "FAKE Move", phone: "5550100095", email: "", bestTime: "", accidentType: "Car Accidents", date: "", where: "", description: "", policeReport: "", injured: "", treatment: "", fault: "", represented: "", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state: "FL", city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
   const move = async (status: string) => { const r = await PATCH(new Request("http://x/", { method: "PATCH", headers: H, body: JSON.stringify({ status }) }), ctx(l.id)); return [r.status, (await r.json()).error]; };
   const rows = async () => (await store.audit(l.id)).filter((e) => e.action === "lead.status_changed").length;
-  const firm = await (await addAttorney(new Request("http://x/", { method: "POST", headers: H, body: JSON.stringify({ firm: "FAKE Move Firm", states: ["FL"], languages: ["en"] }) }))).json();
+  const firm = await (await addAttorney(new Request("http://x/", { method: "POST", headers: H, body: JSON.stringify({ firm: "FAKE Move Firm", states: ["FL"], languages: ["en"], allAccidentTypes: true }) }))).json();
   acceptTerms(firm.attorney);
   const send = async () => { const r = await refer(new Request("http://x/", { method: "POST", headers: H, body: JSON.stringify({ attorneyId: firm.attorney.id }) }), ctx(l.id)); return [r.status, (await r.json()).error]; };
 

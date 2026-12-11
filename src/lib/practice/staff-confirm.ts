@@ -20,7 +20,7 @@ export async function confirmByStaff(leadId: string, referralId: string, staffId
   st.confirmedBy = how;
   if (r.outcome === "pending") await store.setReferralOutcome(r.id, "accepted", staffId);
   acknowledged(leadId, st.acknowledgedAt);
-  await store.record({ leadId, actor: staffId, action: "referral.confirmed_by_staff", detail: { referralId, how } });
+  await store.record({ leadId, actor: staffId, action: "referral.confirmed_by_staff", detail: { referralId, attorneyId: r.attorneyId, how } });
   await store.addNote(leadId, staffId, `Firm confirmed by ${how}: ${note}`); // free text stays out of the audit
   await chargeLeadFee(r, staffId);
   return "ok";
