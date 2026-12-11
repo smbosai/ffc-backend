@@ -120,7 +120,8 @@ A new database applies everything from 0000, in order, in that one command. Sinc
 Run migrations **before** deploying the code that needs them; the new code does not work without them. These files were
 generated for this merge: a database that applied an earlier build of them cannot be upgraded, so start from an empty one.
 - [ ] After applying them to a database that is kept (production), tag the commit: `git tag db-applied-production`. The
-      rebuild script then refuses to rewrite them.
+      rebuild script then refuses to rewrite them. A tag exists only on the machine that made it, so whoever publishes
+      also runs `git push origin db-applied-production`.
 
 ## 4. Database roles (the audit log is insert-only)
 The consent seals are only tamper-evident if the app cannot change the audit table. **`ffc_app` must not own any table or trigger function:**
