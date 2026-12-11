@@ -4,12 +4,15 @@ import { creditOnWithdraw } from "../billing/ledger";
 import { sweepFollowUps } from "../messaging/followups";
 import { usingDatabase } from "../mode";
 import { moveError } from "../moves";
-import { matchAttorneys } from "../referrals";
-import { pauses, resumeDue, type Pause } from "../receiving";
+import { termsOk } from "../billing/terms";
+import { covers } from "../referrals";
+import { isReceiving, pauses, resumeDue, type Pause } from "../receiving";
 import { store } from "../store";
-import type { Attorney, Lead } from "../types";
+import type { Attorney, Lead, Referral } from "../types";
 import { ACK_WINDOW_MS, referralState } from "../practice/referral-state";
 import { qualify, RULES_VERSION, type Outcome } from "./qualify";
+import { closedNow, localTime, scheduleOf } from "./schedule";
+import { scoreOf, type Score } from "./score";
 
 export const MAX_ASSIGNMENTS_PER_HOUR = 60; // a flood goes to the staff queue, not to firms
 export const MAX_REASSIGNMENTS = 2;
@@ -23,8 +26,8 @@ export interface Routing {
 const DEFAULT_PROFILE: Profile = { capacity: 20, licenseVerified: false }; // an unverified firm never gets auto-assigned
 const SAMPLE_PROFILES: Record<string, Profile> = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`sample-attorney-${n}`, { capacity: n === 3 ? 1 : 20, licenseVerified: true }]));
 
-const g = globalThis as unknown as { __ffcRouting?: { records: Map<string, Routing>; profiles: Map<string, Profile>; last: Map<string, number>; times: number[]; seq: number; pending: Set<string> } };
-const state = () => (g.__ffcRouting ??= { records: new Map(), profiles: new Map(Object.entries(SAMPLE_PROFILES)), last: new Map(), times: [], seq: 0, pending: new Set() });
+const g = globalThis as unknown as { __ffcRouting?: { records: Map<string, Routing>; profiles: Map<string, Profile>; last: Map<string, number>; credit: Map<string, number>; lastAt: Map<string, string>; times: number[]; seq: number; pending: Set<string> } };
+const state = () => (g.__ffcRouting ??= { records: new Map(), profiles: new Map(Object.entries(SAMPLE_PROFILES)), last: new Map(), credit: new Map(), lastAt: new Map(), times: [], seq: 0, pending: new Set() });
 
 /** Auto-assign switch: on only for a local sample-data dev server. Production stays OFF until Carlos and counsel approve. */
 export const autoAssignOn = () => !usingDatabase() && process.env.NODE_ENV === "development";
@@ -32,21 +35,65 @@ export const profileOf = (id: string) => state().profiles.get(id) ?? DEFAULT_PRO
 export const setProfile = (id: string, p: Profile) => { state().profiles.set(id, p); };
 export const routingRecords = () => [...state().records.values()];
 
-async function openReferrals(attorneyId: string, leads: Lead[]): Promise<number> {
-  let n = 0;
-  for (const l of leads) if (l.status === "sent_to_attorney" && (await store.referrals(l.id)).some((r) => r.attorneyId === attorneyId && (r.outcome === "pending" || r.outcome === "accepted") && !referralState(r.id).revokedAt)) n++;
-  return n;
+export type Blocker = "paused" | "no_terms" | "license" | "at_capacity" | "daily_cap" | "monthly_cap" | "vacation" | "outside_hours";
+export const BLOCKER_LABEL: Record<Blocker, string> = {
+  paused: "Paused", no_terms: "Terms not accepted", license: "License not checked", at_capacity: "Open leads at capacity",
+  daily_cap: "Daily cap reached", monthly_cap: "Monthly cap reached", vacation: "On vacation", outside_hours: "Outside business hours",
+};
+export interface Held { r: Referral; leadStatus: Lead["status"] }
+
+/** Every referral, by firm. Sample mode only, so reading them all is cheap enough. */
+export async function referralsByFirm(): Promise<Map<string, Held[]>> {
+  const out = new Map<string, Held[]>();
+  for (const l of await store.list({}))
+    for (const r of await store.referrals(l.id)) out.set(r.attorneyId, [...(out.get(r.attorneyId) ?? []), { r, leadStatus: l.status }]);
+  return out;
 }
 
-/** Eligible firms, least recently assigned first (round-robin). */
-export async function candidates(lead: Lead): Promise<Attorney[]> {
-  const leads = await store.list({});
-  const ok: Attorney[] = [];
-  for (const a of matchAttorneys(await store.attorneys(), lead)) { // active + receiving + state + language + practice + city
-    const p = profileOf(a.id);
-    if (p.licenseVerified && (await openReferrals(a.id, leads)) < p.capacity) ok.push(a);
-  }
-  return ok.sort((x, y) => (state().last.get(x.id) ?? 0) - (state().last.get(y.id) ?? 0) || x.id.localeCompare(y.id));
+/** Leads this firm was given today and this month on its own clock. One taken back unanswered does not count. */
+export function received(attorneyId: string, held: Held[], now: number): { today: number; month: number } {
+  const tz = scheduleOf(attorneyId).tz, today = localTime(now, tz).date;
+  const days = held.filter(({ r }) => !referralState(r.id).revokedAt || referralState(r.id).acknowledgedAt).map(({ r }) => localTime(Date.parse(r.sentAt), tz).date);
+  return { today: days.filter((d) => d === today).length, month: days.filter((d) => d.slice(0, 7) === today.slice(0, 7)).length };
+}
+
+/**
+ * Why a firm whose coverage fits would still not be given a lead. Empty = it can take one. `hoursAt` lets the gap
+ * report ask whether the firm was open when the lead came in.
+ */
+export function blockersOf(attorneyId: string, held: Held[], now: number, hoursAt: number = now): Blocker[] {
+  const out: Blocker[] = [];
+  const p = profileOf(attorneyId), s = scheduleOf(attorneyId), got = received(attorneyId, held, now);
+  if (!isReceiving(attorneyId)) out.push("paused");
+  if (!termsOk(attorneyId, now)) out.push("no_terms");
+  if (!p.licenseVerified) out.push("license");
+  if (held.filter(({ r, leadStatus }) => leadStatus === "sent_to_attorney" && (r.outcome === "pending" || r.outcome === "accepted") && !referralState(r.id).revokedAt).length >= p.capacity) out.push("at_capacity");
+  if (s.dailyCap && got.today >= s.dailyCap) out.push("daily_cap");
+  if (s.monthlyCap && got.month >= s.monthlyCap) out.push("monthly_cap");
+  const closed = closedNow(s, hoursAt);
+  if (closed) out.push(closed);
+  return out;
+}
+
+export const firmScore = (held: Held[], now: number): Score => scoreOf(held.map(({ r }) => ({ r, st: referralState(r.id) })), now);
+export const lastAssignedAt = (attorneyId: string) => state().lastAt.get(attorneyId) ?? null;
+
+/**
+ * Eligible firms, best turn first. Smooth weighted round-robin: every turn each firm earns its weight and the one
+ * chosen pays the total back, so firms get leads in proportion to their weight, none is starved, and equal weights
+ * are plain round-robin.
+ */
+export async function candidates(lead: Lead, now: number = Date.now()): Promise<Attorney[]> {
+  return (await ranked(lead, now)).map((x) => x.a);
+}
+
+async function ranked(lead: Lead, now: number): Promise<{ a: Attorney; weight: number }[]> {
+  const byFirm = await referralsByFirm();
+  const s = state();
+  const owed = (x: { a: Attorney; weight: number }) => (s.credit.get(x.a.id) ?? 0) + x.weight;
+  return (await store.attorneys()).filter((a) => covers(a, lead) && !blockersOf(a.id, byFirm.get(a.id) ?? [], now).length)
+    .map((a) => ({ a, weight: firmScore(byFirm.get(a.id) ?? [], now).weight }))
+    .sort((x, y) => owed(y) - owed(x) || (s.last.get(x.a.id) ?? 0) - (s.last.get(y.a.id) ?? 0) || x.a.id.localeCompare(y.a.id));
 }
 
 const toQueue = async (r: Routing, why: string) => {
@@ -93,10 +140,16 @@ async function assign(r: Routing): Promise<Routing> {
   s.times = s.times.filter((t) => Date.now() - t < 3600_000);
   if (s.times.length >= MAX_ASSIGNMENTS_PER_HOUR) return toQueue(r, "assignment_limit");
   const tried = new Set((await store.referrals(r.leadId)).map((x) => x.attorneyId));
-  for (const a of (await candidates((await store.get(r.leadId))!)).filter((x) => !tried.has(x.id))) {
-    s.last.set(a.id, ++s.seq); // take the turn before awaiting
+  const field = (await ranked((await store.get(r.leadId))!, Date.now())).filter((x) => !tried.has(x.a.id));
+  const total = field.reduce((n, x) => n + x.weight, 0);
+  for (const { a } of field) {
+    // take the turn before awaiting
+    s.last.set(a.id, ++s.seq);
+    for (const x of field) s.credit.set(x.a.id, (s.credit.get(x.a.id) ?? 0) + x.weight);
+    s.credit.set(a.id, s.credit.get(a.id)! - total);
     const ref = await store.refer(r.leadId, a.id, "system:router", { fields: null, method: "portal", note: `auto-assigned (${RULES_VERSION})` });
     if (typeof ref === "string") continue;
+    s.lastAt.set(a.id, ref.sentAt);
     r.assignedAt ??= ref.sentAt; r.attorneyId = a.id; r.firm = a.firm; r.queue = ""; s.times.push(Date.now());
     await store.record({ leadId: r.leadId, actor: "system:router", action: "lead.assigned", detail: { attorneyId: a.id, version: RULES_VERSION } });
     return r;
@@ -112,6 +165,7 @@ export async function release(referralId: string, leadId: string, why: "expired"
   const st = referralState(referralId);
   if (st.revokedAt) return false;
   st.revokedAt = new Date(Date.now()).toISOString(); // claimed before any await
+  if (cause === "firm_paused") st.excused = true;
   const taken = await store.setReferralOutcome(referralId, why, "system:router");
   await store.record({ leadId, actor: "system:router", action: "practice.revoked", detail: { referralId, attorneyId: taken?.attorneyId ?? "", why: cause } });
   const others = (await store.referrals(leadId)).some((x) => x.id !== referralId && !referralState(x.id).revokedAt);

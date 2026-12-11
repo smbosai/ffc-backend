@@ -5,7 +5,7 @@ import { PAUSE_REASONS } from "./receiving";
 import { SPAM_CLEAR_REASONS, SPAM_LABEL, STATUS_LABEL, type AuditAction, type AuditEvent } from "./types";
 
 export const ACTIVITY_ACTIONS = [
-  "attorney.created", "attorney.updated", "firm.paused", "firm.resumed", "billing.terms_published", "billing.terms_accepted",
+  "attorney.created", "attorney.updated", "firm.schedule_changed", "firm.paused", "firm.resumed", "billing.terms_published", "billing.terms_accepted",
   "billing.charged", "billing.credited", "billing.voided", "referral.created", "referral.confirmed_by_staff", "practice.revoked",
   "lead.status_changed", "lead.move_reason", "lead.spam_cleared",
 ] as const satisfies readonly AuditAction[];
@@ -30,6 +30,8 @@ export function describe(events: AuditEvent[], who: (actor: string) => string, f
         title = "Firm details changed";
         change = d.changes ? d.changes.replace(/ -> /g, " → ") : `Edited: ${(d.fields ?? "").split(",").map(code).filter(Boolean).join(", ")}`;
         break;
+      // Written by scheduleChanges from validated values only.
+      case "firm.schedule_changed": title = "Hours and caps changed"; change = (d.changes ?? "").replace(/ -> /g, " → "); break;
       case "firm.paused":
         title = "Receiving leads: ON → OFF";
         change = [`${d.by === "firm" ? "Paused by the firm" : "Paused by FFC"}: ${label(PAUSE_REASONS, d.reason)}`, /^\d{4}-\d{2}-\d{2}$/.test(d.resumeOn ?? "") ? `resumes ${d.resumeOn}` : ""].filter(Boolean).join(", ");
