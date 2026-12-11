@@ -30,4 +30,4 @@ contact". Values are empty unless set on the page; the lead fee is NOT used.
 ## Not built yet
 - Automatic upload through Google's API, once Carlos gives Google Ads access. It should reuse `conversions()` and the
   `conversion.exported` audit mark in `src/lib/reports/conversions.ts`.
-- Database mode: settings need a table and acknowledgements a column; until then the page is sample data only.
+- With a database, money shown in the reports waits for the ledger slice; conversion values come only from the settings.

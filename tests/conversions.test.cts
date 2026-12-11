@@ -93,7 +93,7 @@ test("not before the click, not after deletion on request, not once a signing is
 
 test("settings cannot break the file; admins only", async () => {
   for (const bad of [{ name: "a,b", value: "" }, { name: "=cmd", value: "" }, { name: "ok", value: "-1" }, { name: "ok", value: "1,000" }, { name: "FFC Firm Accepted", value: "" }])
-    assert.equal(saveConversionSettings({ ...DEFAULT_SETTINGS, qualified: bad }), null, JSON.stringify(bad));
+    assert.equal(await saveConversionSettings({ ...DEFAULT_SETTINGS, qualified: bad }, "t"), null, JSON.stringify(bad));
   assert.equal((await GET(req("dev-agent-token"))).status, 403);
   assert.equal((await POST(req("dev-agent-token", "POST", { file: "gclid" }))).status, 403);
   assert.equal((await PUT(req("dev-agent-token", "PUT", DEFAULT_SETTINGS))).status, 403);

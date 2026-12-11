@@ -11,7 +11,7 @@ const LABEL: Record<AdChannel, string> = { google_ads: "Google Ads", meta: "Meta
 const usd = (cents: number) => `${cents < 0 ? "−" : ""}$${(Math.abs(cents) / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 const month = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 
-export function AdCosts({ costs, spend, onChange }: { costs: CostRow[]; spend: Spend[]; onChange: () => void }) {
+export function AdCosts({ costs, spend, billing, onChange }: { costs: CostRow[]; spend: Spend[]; billing: boolean; onChange: () => void }) {
   const [form, setForm] = useState({ month: new Date().toISOString().slice(0, 7), channel: "google_ads" as AdChannel, campaign: "", amount: "" });
   const [msg, setMsg] = useState("");
 
@@ -47,7 +47,7 @@ export function AdCosts({ costs, spend, onChange }: { costs: CostRow[]; spend: S
             {line("Firm accepted", r.acknowledged, r.perAcknowledgedCents, r.spendCents)}
             {line("Signed", r.signed, r.perSignedCents, r.spendCents)}
           </dl>
-          <p>Billed {usd(r.revenueCents)}{r.netCents !== null && <> · billed minus spend <strong className="tabular-nums">{usd(r.netCents)}</strong></>}</p>
+          {billing && <p>Billed {usd(r.revenueCents)}{r.netCents !== null && <> · billed minus spend <strong className="tabular-nums">{usd(r.netCents)}</strong></>}</p>}
         </CardContent></Card>
       ))}
       <form onSubmit={save} className="flex flex-col gap-2">

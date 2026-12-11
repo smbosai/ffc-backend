@@ -4,7 +4,7 @@ import { ACTIVITY_ACTIONS } from "./activity";
 import { firmAudit } from "./firm-audit";
 import { and, asc, desc, eq, ne, or, sql, inArray, gte, isNotNull, lt } from "drizzle-orm";
 import { db, withTxDb } from "@/db";
-import { chatSessions, aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
+import { chatSessions, aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals, calls } from "@/db/schema";
 import { auditChanges, type AiSuggestion, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type ReferralMethod, type ReferralOutcome, type ReferralTrail, type Revoke, type ShareableField } from "./types";
 import { activeStops, liftStop, numberStopped, stopNumber } from "./repo/do-not-contact";
 import { isNewAfterStop, STOP_ACTIONS, type StopEvent } from "./dnc";
@@ -17,6 +17,7 @@ import { practiceSlug } from "./practices";
 import { matchAttorneys } from "./referrals";
 import type { IntakeMeta, LeadStore } from "./store";
 import { iso, toAttorney, toLead, toReferral } from "./repo/rows";
+import { callerHash, forgetCaller } from "./calls";
 import { lockCase, releaseAll, revokeReferral, sendReferral } from "./repo/referrals";
 import { contactMatches, leadsCase, linkNewLead, mergeCases, unmergeFromCase } from "./repo/duplicates";
 import { sameName } from "./duplicates";
@@ -89,6 +90,7 @@ export class DbStore implements LeadStore {
   async eraseConsentPii(leadId: string, actor: string) {
     const l = await this.get(leadId);
     if (!l) return false;
+    await forgetCaller(l.phone);
     await db().update(leads).set({ consentProofs: (l.consentProofs ?? []).map(({ record, hash }) => ({ record, hash })), clickIds: null }).where(eq(leads.id, leadId));
     await this.record({ leadId, actor, action: "consent.pii_erased", detail: {} });
     return true;
@@ -229,6 +231,8 @@ export class DbStore implements LeadStore {
         }).where(eq(leads.id, leadId)),
       ]) await step; // in order, one at a time: one connection
       await tx.delete(chatSessions).where(eq(chatSessions.leadId, leadId));
+      const caller = callerHash(l.phone);
+      if (caller) await tx.update(calls).set({ callerHash: "", last4: "" }).where(eq(calls.callerHash, caller));
       if (hash) await stopNumber(tx, hash, actor);
     }));
     return true;

@@ -2,9 +2,12 @@
 // click id, a conversion name, a time and an optional value: never a name, phone or any other personal detail.
 // One case per person, only with a recorded consent, a click id still inside its 90 days, and not spam or opted out.
 // "Exported" is written to each lead's audit trail, so a conversion goes out once unless an admin asks again.
-import { referralState } from "../practice/referral-state";
+import { db, withTxDb } from "../../db";
+import { auditEvents, conversionSettings as table } from "../../db/schema";
+import { usingDatabase } from "../mode";
 import { store } from "../store";
 import type { AuditEvent, Lead } from "../types";
+import { reportCases, type ReportCase } from "./read";
 
 export const EVENTS = ["qualified", "accepted", "signed"] as const;
 export type EventKey = (typeof EVENTS)[number];
@@ -18,12 +21,17 @@ export const DEFAULT_SETTINGS: Settings = {
   signed: { name: "FFC Signed Case", value: "" },
 };
 
-// SAMPLE MODE ONLY for now: the database step gives these a table.
+// A database table in database mode, memory with sample data.
 const g = globalThis as unknown as { __ffcConversions?: Settings };
-export const conversionSettings = (): Settings => g.__ffcConversions ?? DEFAULT_SETTINGS;
+export async function conversionSettings(): Promise<Settings> {
+  if (!usingDatabase()) return g.__ffcConversions ?? DEFAULT_SETTINGS;
+  const out = structuredClone(DEFAULT_SETTINGS);
+  for (const r of await db().select().from(table)) if (r.event in out) out[r.event as EventKey] = { name: r.name, value: r.value };
+  return out;
+}
 
-/** Names must not break the file or run as a spreadsheet formula; values are plain amounts. */
-export function saveConversionSettings(b: unknown): Settings | null {
+/** Names must not break the file or run as a spreadsheet formula; values are plain amounts. Audited with the change. */
+export async function saveConversionSettings(b: unknown, actor: string): Promise<Settings | null> {
   const d = b as Partial<Record<EventKey, { name?: unknown; value?: unknown }>> | null;
   const out = {} as Settings;
   for (const k of EVENTS) {
@@ -33,7 +41,18 @@ export function saveConversionSettings(b: unknown): Settings | null {
     out[k] = { name, value };
   }
   if (new Set(EVENTS.map((k) => out[k].name)).size !== EVENTS.length) return null;
-  return (g.__ffcConversions = out);
+  const event = { leadId: null, actor, action: "conversion.settings" as const, detail: Object.fromEntries(EVENTS.map((k) => [k, `${out[k].name} / ${out[k].value || "no value"}`])) };
+  if (!usingDatabase()) {
+    g.__ffcConversions = out;
+    await store.record(event);
+  } else {
+    await withTxDb((d2) => d2.transaction(async (tx) => {
+      await tx.delete(table); // all three at once, so swapping two names cannot trip the unique rule
+      await tx.insert(table).values(EVENTS.map((k) => ({ event: k, ...out[k] })));
+      await tx.insert(auditEvents).values(event);
+    }));
+  }
+  return out;
 }
 
 /** "2026-12-10 13:00:00-0500": one of Google's formats, with the offset on every row. */
@@ -46,18 +65,20 @@ export function adsTime(iso: string): string {
 export interface Conversion { leadId: string; event: EventKey; at: string; file: FileKind; id: { kind: "gclid" | "gbraid" | "wbraid"; value: string }; exportedAt: string | null; beforeClick: boolean }
 
 const first = (list: (string | null | undefined)[]) => list.filter((x): x is string => Boolean(x)).sort()[0] ?? null;
-// Deleted on request. `erasure` arrives with the deletion work; reading it this way is right before and after.
-const erased = async (l: Lead) => Boolean((l as Lead & { erasure?: unknown }).erasure) || (await store.audit(l.id)).some((e) => e.action === "consent.pii_erased");
+// Deleted on request.
+const erased = (c: ReportCase) => Boolean(c.lead.erasure) || c.audit.some((e) => e.action === "consent.pii_erased");
 const consented = (l: Lead) => l.consent.given && Boolean(l.consentProofs?.some((p) => p.record.kind === "consent"));
 
 export async function conversions(): Promise<Conversion[]> {
-  const leads = await store.list({});
+  const cases = await reportCases(), byId = new Map(cases.map((c) => [c.lead.id, c]));
+  const leads = cases.map((c) => c.lead);
   const out: Conversion[] = [];
   for (const head of leads.filter((l) => !l.duplicateOf)) {
     const members = [head, ...leads.filter((l) => l.duplicateOf === head.id)];
     // Any one of their requests can rule the person out: the click id sent may come from any of them.
     if (head.spamSuspect || !members.every(consented)) continue;
-    if ((await Promise.all(members.map(async (m) => (await erased(m)) || (await store.isDoNotContact(m.phone))))).some(Boolean)) continue;
+    if (members.some((m) => erased(byId.get(m.id)!))) continue;
+    if ((await Promise.all(members.map((m) => store.isDoNotContact(m.phone)))).some(Boolean)) continue;
     // The first request's click, else a later request's.
     let id: Conversion["id"] | null = null;
     let clickedBy = ""; // when the request carrying that click arrived: the click itself was no later
@@ -67,15 +88,14 @@ export async function conversions(): Promise<Conversion[]> {
       if (kind) { id = { kind, value: c[kind]! }; clickedBy = m.createdAt; break; }
     }
     if (!id) continue;
-    const audit: AuditEvent[] = [], refs = [];
-    for (const m of members) { audit.push(...(await store.audit(m.id))); refs.push(...(await store.referrals(m.id))); }
+    const audit = members.flatMap((m) => byId.get(m.id)!.audit), refs = members.flatMap((m) => byId.get(m.id)!.referrals);
     const when = (match: (e: AuditEvent) => boolean) => first(audit.filter(match).map((e) => e.at));
     const times: Record<EventKey, string | null> = {
       qualified: first([when((e) => e.action === "lead.status_changed" && e.detail.to === "qualified"), ...refs.map((r) => r.sentAt)]),
       // The firm acknowledging (in its portal, or confirmed by phone or email) is its acceptance; not one taken back.
-      accepted: first(refs.filter((r) => !referralState(r.id).revokedAt).map((r) => referralState(r.id).acknowledgedAt)),
+      accepted: first(refs.filter((r) => !r.revokedAt).map((r) => r.acknowledgedAt)),
       // Only while it is still signed: a signing that was undone before export is not sent.
-      signed: refs.some((r) => !referralState(r.id).revokedAt && r.outcome === "signed") || members.some((m) => m.status === "signed")
+      signed: refs.some((r) => !r.revokedAt && r.outcome === "signed") || members.some((m) => m.status === "signed")
         ? first([when((e) => e.action === "practice.outcome" && e.detail.update === "signed"), when((e) => e.action === "lead.status_changed" && e.detail.to === "signed")])
         : null,
     };
@@ -105,5 +125,5 @@ export function csv(rows: Conversion[], file: FileKind, settings: Settings): str
 export async function exportConversions(file: FileKind, again: boolean, actor: string): Promise<{ csv: string; count: number }> {
   const rows = (await conversions()).filter((r) => r.file === file && !r.beforeClick && (again || !r.exportedAt));
   for (const r of rows) await store.record({ leadId: r.leadId, actor, action: "conversion.exported", detail: { event: r.event, file, ...(r.exportedAt ? { again: "yes" } : {}) } });
-  return { csv: csv(rows, file, conversionSettings()), count: rows.length };
+  return { csv: csv(rows, file, await conversionSettings()), count: rows.length };
 }

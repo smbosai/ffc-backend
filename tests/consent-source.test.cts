@@ -109,7 +109,7 @@ test("click ids are removed after 90 days, only by a caller with the cron secret
   process.env.CRON_SECRET = "fake-cron-secret";
   const res = await retention(new Request("http://x/", { headers: { authorization: "Bearer fake-cron-secret" } }));
   delete process.env.CRON_SECRET;
-  assert.deepEqual(await res.json(), { ok: true, purgedClickIds: 0 });
+  assert.deepEqual(await res.json(), { ok: true, purgedClickIds: 0, calls: { forgotten: 0, deleted: 0 } });
 });
 
 test("personal details can be erased and the record still verifies and matches them", async () => {
