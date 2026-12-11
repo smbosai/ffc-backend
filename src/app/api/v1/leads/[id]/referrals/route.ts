@@ -50,6 +50,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/r
   if (unavailableNow.length && (body as { confirm?: unknown }).confirm !== true)
     return json({ ok: false, error: "firm_unavailable", warnings: unavailableNow.map((b) => BLOCKER_LABEL[b]) }, 409);
   const out = await store.refer(id, r.value.attorneyId, actor.id, r.value);
+  if (out === "referrals_off") return json({ ok: false, error: "referrals_off" }, 409);
   if (out === "no_lead" || out === "no_attorney") return json({ ok: false, error: "not_found" }, 404);
   if (out === "no_consent") return json({ ok: false, error: "consent_required" }, 409);
   if (out === "do_not_contact") return json({ ok: false, error: "do_not_contact" }, 409);
