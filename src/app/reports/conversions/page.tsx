@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { api } from "@/lib/client";
 import type { EventKey, FileKind, Settings } from "@/lib/reports/conversions";
 
-type Count = { event: EventKey; file: FileKind; ready: number; exported: number };
+type Count = { event: EventKey; file: FileKind; ready: number; exported: number; beforeClick: number };
 const LABEL: Record<EventKey, string> = { qualified: "Lead qualified", accepted: "Firm accepted", signed: "Case signed" };
 const KEYS = Object.keys(LABEL) as EventKey[];
 
@@ -51,7 +51,7 @@ export default function Page() {
     <main className="pb-safe pt-safe mx-auto flex w-full max-w-2xl flex-col gap-4 p-3">
       <Link href="/" className="flex min-h-11 items-center text-sm underline">← Leads</Link>
       <h1 className="text-lg font-bold">Ad conversions</h1>
-      <p className="text-sm text-muted-foreground">A file to upload to Google Ads, so it learns which ad clicks became good leads. It holds the ad click id, what happened, when, and a value. No names or contact details. Click ids are kept for 90 days.</p>
+      <p className="text-sm text-muted-foreground">A file to upload to Google Ads, so it learns which ad clicks became good leads. It holds the ad click id, what happened, when, and a value. No names or contact details. Click ids are kept for 90 days. Delete the file once you have uploaded it.</p>
       {failed && <p role="alert" className="text-sm">Could not load this. Admins only, and not yet available with a database.</p>}
       {settings && <>
         <section>
@@ -60,6 +60,7 @@ export default function Page() {
             const of = counts.filter((c) => c.event === k);
             return <li key={k} className="flex justify-between border-b py-2"><span>{LABEL[k]}</span><span className="tabular-nums">{of.reduce((n, c) => n + c.ready, 0)} new · {of.reduce((n, c) => n + c.exported, 0)} exported</span></li>;
           })}</ul>
+          {counts.some((c) => c.beforeClick) && <p className="text-sm text-muted-foreground">Skipped: before click ({counts.reduce((n, c) => n + c.beforeClick, 0)}). These happened before the ad click on file, so the ad did not cause them.</p>}
         </section>
         <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={again} onChange={(e) => setAgain(e.target.checked)} />Also include ones already exported</label>
         <Button className="min-h-11" onClick={() => void download("gclid")}>Download CSV ({again ? total("gclid", "ready") + total("gclid", "exported") : total("gclid", "ready")})</Button>

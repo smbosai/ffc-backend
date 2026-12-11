@@ -9,8 +9,8 @@ const off = () => json({ ok: false, error: "not_available" }, 404);
 async function summary() {
   const all = await conversions();
   return EVENTS.flatMap((event) => (["gclid", "braid"] as const).map((file) => {
-    const of = all.filter((c) => c.event === event && c.file === file);
-    return { event, file, ready: of.filter((c) => !c.exportedAt).length, exported: of.filter((c) => c.exportedAt).length };
+    const found = all.filter((c) => c.event === event && c.file === file), of = found.filter((c) => !c.beforeClick);
+    return { event, file, ready: of.filter((c) => !c.exportedAt).length, exported: of.filter((c) => c.exportedAt).length, beforeClick: found.length - of.length };
   }));
 }
 

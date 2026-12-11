@@ -35,6 +35,7 @@ test("only consented, clicked, genuine cases; the documented columns; once only 
   const sent = await store.refer(signed.id, firm.id, "t", { fields: null, method: "portal", note: "" });
   assert.ok(typeof sent === "object", String(sent));
   referralState(sent.id).acknowledgedAt = new Date().toISOString();
+  await store.setReferralOutcome(sent.id, "signed", "practice:x");
   await store.record({ leadId: signed.id, actor: "practice:x", action: "practice.outcome", detail: { referralId: sent.id, update: "signed" } });
 
   const all = await conversions();
@@ -55,6 +56,38 @@ test("only consented, clicked, genuine cases; the documented columns; once only 
 
   assert.equal((await PUT(req("dev-token", "PUT", { ...DEFAULT_SETTINGS, signed: { name: "FFC Signed Case", value: "1500" } }))).status, 200);
   assert.match((await exportFile("gclid", true)).csv, /,FFC Signed Case,[^,]+,1500,USD\r\n/);
+});
+
+test("not before the click, not after deletion on request, not once a signing is undone", async () => {
+  const early = await lead({}), erasedA = await lead({ gclid: "Cj0KCQ-erased01" }), erasedB = await lead({ gclid: "Cj0KCQ-erased02" }), undone = await lead({ gclid: "Cj0KCQ-undone01" });
+  await store.setStatus(early.id, "qualified", "t");
+  await new Promise((r) => setTimeout(r, 5));
+  const later = await lead({ gclid: "Cj0KCQ-later001" }); // the same person comes back through an ad afterwards
+  (await store.get(later.id))!.duplicateOf = early.id;
+  for (const l of [erasedA, erasedB, undone]) await store.setStatus(l.id, "qualified", "t");
+  await store.eraseConsentPii(erasedA.id, "t");
+  Object.assign((await store.get(erasedB.id))!, { erasure: { at: new Date().toISOString() } });
+  await store.setStatus(undone.id, "signed", "t");
+  await store.setStatus(undone.id, "qualified", "t");
+
+  // Each of these has a good first request, ruled out by a later one from the same person.
+  const heads = [];
+  for (const [i, spoil] of ["erased", "stopped", "unproven"].entries()) {
+    const head = await lead({ gclid: `Cj0KCQ-group00${i}` }), dup = await lead({});
+    (await store.get(dup.id))!.duplicateOf = head.id;
+    await store.setStatus(head.id, "qualified", "t");
+    if (spoil === "erased") await store.eraseConsentPii(dup.id, "t");
+    if (spoil === "stopped") await store.record({ leadId: dup.id, actor: "t", action: "sms.opt_out", detail: {} });
+    if (spoil === "unproven") (await store.get(dup.id))!.consentProofs = [];
+    heads.push(head.id);
+  }
+  assert.deepEqual((await conversions()).filter((c) => heads.includes(c.leadId)), []);
+
+  const mine = (await conversions()).filter((c) => [early.id, erasedA.id, erasedB.id, undone.id].includes(c.leadId));
+  assert.deepEqual(mine.map((c) => [c.leadId === early.id ? "early" : c.leadId === undone.id ? "undone" : "ERASED", c.event, c.beforeClick]).sort(), [["early", "qualified", true], ["undone", "qualified", false]]);
+  assert.doesNotMatch((await exportFile("gclid", true)).csv, /later001|erased0/);
+  const counts = (await (await GET(req("dev-token"))).json()).counts as { beforeClick: number }[];
+  assert.equal(counts.reduce((n, c) => n + c.beforeClick, 0), 1);
 });
 
 test("settings cannot break the file; admins only", async () => {
