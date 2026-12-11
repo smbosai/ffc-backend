@@ -279,7 +279,7 @@ class MemoryStore implements LeadStore {
     const patch = Object.fromEntries(FILLABLE.filter((k) => !to[k] && from[k] && (k !== "accidentType" || PRACTICE_SLUGS.includes(practiceSlug("", from[k])))).map((k) => [k, from[k]]));
     const fields = Object.keys(patch);
     if (!fields.length) return [];
-    const mark = { ref: `R-${fromId.slice(0, 8).toUpperCase()}`, at: now() };
+    const mark = { ref: `D-${fromId.slice(0, 8).toUpperCase()}`, at: now() };
     Object.assign(to, patch, { updatedAt: mark.at, filledFrom: { ...to.filledFrom, ...Object.fromEntries(fields.map((k) => [k, mark])) } });
     if (patch.accidentType) to.source.practice = practiceSlug("", String(patch.accidentType));
     await this.record({ leadId, actor: "system", action: "lead.updated", detail: { fields: fields.join(","), from: fromId, ref: mark.ref } });
@@ -323,14 +323,14 @@ class MemoryStore implements LeadStore {
     if (!l.consent.given) return "no_consent" as const;
     if (await this.isDoNotContact(l.phone)) return "do_not_contact" as const;
     if (this._suggestions.some((x) => x.leadId === leadId && x.status === "pending")) return "needs_review" as const; // AI answers not yet reviewed by staff
+    // One case, one referral: while any other lead of the same person is with a firm, this one goes to nobody.
+    const others = new Set(this.members(l).filter((x) => x !== l).map((x) => x.id));
+    if (this._referrals.some((r) => others.has(r.leadId) && isLiveReferral(r))) return "duplicate" as const;
     const block = referBlock(l); if (block) return block; // has a lawyer, or not qualified yet
     if (!a.active) return "inactive" as const;
     if (!isReceiving(a.id)) return "paused" as const;
     if (!termsOk(a.id)) return "no_terms" as const;
     if (!matchAttorneys([a], l).length) return "not_a_match" as const; // must cover the lead's state, language, type, city
-    // One case, one referral: while any other lead of the same person is with a firm, this one goes to nobody.
-    const others = new Set(this.members(l).filter((x) => x !== l).map((x) => x.id));
-    if (this._referrals.some((r) => others.has(r.leadId) && isLiveReferral(r))) return "duplicate" as const;
     const live = liveBlock(this._referrals.filter((x) => x.leadId === leadId), a.id, o.alsoReason); if (live) return live; // no await from here to the push
     const fields = o.fields ?? DEFAULT_SHARED;
     const r: Referral = { id: uid(), leadId, attorneyId, firm: a.firm, sentAt: now(), sentBy: actor, method: o.method, sharedFields: fields, snapshot: snapshotOf(l, fields), outcome: "pending", outcomeAt: null, note: o.note };
