@@ -5,6 +5,9 @@ import { creditOnWithdraw } from "../billing/ledger";
 import { sweepFollowUps } from "../messaging/followups";
 import { licenceOk } from "../licences";
 import { usingDatabase } from "../mode";
+import { db as database, withTxDb } from "../../db";
+import { firmRepo, type Db } from "../repo/firm";
+import { unansweredOf } from "../repo/pause";
 import { moveError } from "../moves";
 import { termsOk } from "../billing/terms";
 import { covers } from "../referrals";
@@ -343,6 +346,7 @@ export async function reassignUnlicensed(ref: Referral, actor: string): Promise<
 
 /** Switch a firm's lead assignment OFF. Referrals it has not acknowledged go back to routing at once. */
 export async function pauseFirm(attorneyId: string, pause: Omit<Pause, "at">, actor: string): Promise<number> {
+  if (usingDatabase()) return pauseFirmDb(attorneyId, pause, actor);
   pauses().set(attorneyId, { ...pause, at: new Date(Date.now()).toISOString() }); // first, so nothing new is assigned meanwhile
   await store.record({ leadId: null, actor, action: "firm.paused", detail: { attorneyId, by: pause.by, reason: pause.reason, resumeOn: pause.resumeOn } });
   let released = 0;
@@ -352,7 +356,22 @@ export async function pauseFirm(attorneyId: string, pause: Omit<Pause, "at">, ac
   return released;
 }
 
+/** The switch first (a send locks the same firm row, so nothing new slips in), then its unanswered leads go back. */
+async function pauseFirmDb(attorneyId: string, pause: Omit<Pause, "at">, actor: string): Promise<number> {
+  await withTxDb((d) => firmRepo(d as unknown as Db, attorneyId).setPause({ ...pause, at: new Date().toISOString() }, actor));
+  const page = (after?: string) => unansweredOf(database() as unknown as Db, attorneyId, after);
+  let released = 0;
+  for (let rows = await page(); rows.length; rows = await page(rows[rows.length - 1].id))
+    for (const r of rows) {
+      if (!(await release(r.id, r.leadId, "expired", "firm_paused", pause.by))) continue; // answered meanwhile
+      released++;
+      await store.addNote(r.leadId, "system", "URGENT: the firm paused before answering and the lead was taken back. Send it to another firm.");
+    }
+  return released;
+}
+
 export async function resumeFirm(attorneyId: string, actor: string, why = "switched_on"): Promise<void> {
+  if (usingDatabase()) return void (await withTxDb((d) => firmRepo(d as unknown as Db, attorneyId).resume(actor, why)));
   if (!pauses().delete(attorneyId)) return;
   await store.record({ leadId: null, actor, action: "firm.resumed", detail: { attorneyId, why } });
 }

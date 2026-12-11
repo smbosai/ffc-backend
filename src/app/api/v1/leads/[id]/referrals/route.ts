@@ -1,3 +1,7 @@
+import { db } from "@/db";
+import type { Db } from "@/lib/repo/firm";
+import { unreadCounts } from "@/lib/repo/threads";
+import { usingDatabase } from "@/lib/mode";
 import { alertAssigned } from "@/lib/alerts/ladder";
 import { ALSO_REASONS } from "@/lib/types";
 import { billingStatus } from "@/lib/billing/ledger";
@@ -19,11 +23,13 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/re
   if (!lead) return json({ ok: false, error: "not_found" }, 404);
   const open = practicesOn() && actor.role === "admin" && (lead.status === "sent_to_attorney" || lead.status === "signed");
   const trail = await store.referralTrail(id);
-  const referrals = (await store.referrals(id)).map((r) => {
+  const list = await store.referrals(id);
+  const seen = usingDatabase() ? await unreadCounts(db() as unknown as Db, actor.id, list.map((r) => r.id), "staff") : null;
+  const referrals = list.map((r) => {
     const st = trail.get(r.id) ?? { acknowledgedAt: null, revokedAt: null, confirmedBy: "" };
     return {
       ...r, acknowledgedAt: st.acknowledgedAt, confirmedBy: st.confirmedBy, canConfirm: open && !st.acknowledgedAt && !st.revokedAt,
-      thread: practicesOn(), revoked: Boolean(st.revokedAt), unread: unread(actor.id, r.id, "staff"), billing: practicesOn() ? billingStatus(r.id, isFinal(r)) : null,
+      thread: practicesOn() || usingDatabase(), revoked: Boolean(st.revokedAt), unread: seen ? (st.revokedAt ? 0 : seen.get(r.id) ?? 0) : unread(actor.id, r.id, "staff"), billing: practicesOn() ? billingStatus(r.id, isFinal(r)) : null,
     };
   });
   return json({ ok: true, referrals });

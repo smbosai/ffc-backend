@@ -84,7 +84,7 @@ test("owner reads and accepts the terms, a lead arrives, contact appears only af
   assert.equal((await (await R.one.GET(as(intake), ctx(ref))).json()).referral.contact, null);
   assert.equal((await R.one.GET(as(stranger), ctx(ref))).status, 404);
   assert.equal((await R.one.POST(as(stranger, { action: "acknowledge" }), ctx(ref))).status, 404);
-  assert.equal((await R.one.POST(as(intake, { action: "note", note: "x" }), ctx(ref))).status, 404); // not built here yet
+  assert.equal((await R.one.POST(as(intake, { action: "note", note: "x" }), ctx(ref))).status, 409); // not before acknowledging
 
   assert.equal((await R.one.POST(as(intake, { action: "acknowledge" }), ctx(ref))).status, 200);
   assert.equal((await R.one.POST(as(intake, { action: "acknowledge" }), ctx(ref))).status, 200); // twice is harmless

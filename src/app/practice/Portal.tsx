@@ -93,7 +93,7 @@ export default function Portal({ samplePassword, devKey, database = false }: { s
         <div className="mb-3 flex flex-wrap items-center gap-x-3 text-sm">
           {me.coverage.states.length === 0 ? <Badge className="bg-amber-100 text-amber-900">Setting up</Badge> : <>
           {me.termsNeeded && me.receiving ? <Badge className="bg-amber-100 text-amber-900">Waiting for terms</Badge> : <ReceivingBadge on={me.receiving} />}
-          {me.role === "owner" && !database && <ReceivingSwitch on={me.receiving} firm={me.firm} locked={me.pausedBy === "ffc"} onChange={async (b) => { await practiceApi("/receiving", { method: "POST", body: JSON.stringify(b) }); await load(); }} />}
+          {me.role === "owner" && <ReceivingSwitch on={me.receiving} firm={me.firm} locked={me.pausedBy === "ffc"} onChange={async (b) => { await practiceApi("/receiving", { method: "POST", body: JSON.stringify(b) }); await load(); }} />}
           {!me.receiving && <span className="text-muted-foreground">{me.pausedBy === "ffc" ? "Paused by FaultFreeClaims. Contact us to change it." : "Paused by your firm."}{me.resumeOn ? ` Resumes ${me.resumeOn}.` : ""}</span>}
           </>}
         </div>

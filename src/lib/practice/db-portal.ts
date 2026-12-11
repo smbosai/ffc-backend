@@ -1,17 +1,20 @@
-// The firm portal with a database: ONLY what has been moved (the lead list, acknowledge/decline, terms). Every other
-// firm route stays closed there, because requirePractice() still refuses with a database. The firm id always comes from
+// The firm portal with a database. Only routes that call databaseFirmUser() open there; requirePractice() still refuses
+// with a database, so anything not moved stays closed. The firm id always comes from
 // the signed-in user's own row.
-import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { db, withTxDb } from "@/db";
 import { auditEvents, leads, referrals, user } from "@/db/schema";
 import { requireFirmUser } from "../firm-users";
 import { usingDatabase } from "../mode";
 import { leadRef } from "../billing/ledger";
+import { isFinal } from "../messaging/followups";
+import type { UpdateKind } from "../messaging/outcomes";
+import { firmThreads, unreadCounts, visibleToFirm } from "../repo/threads";
 import { firmRepo, type Db } from "../repo/firm";
 import { firmReferrals } from "../repo/referrals";
 import { termsRepo } from "../repo/terms";
 import { store } from "../store";
-import type { AuditAction } from "../types";
+import type { AuditAction, ReferralOutcome } from "../types";
 import type { PracticeActor } from "./store";
 
 /** Bearer token only: a session cookie alone would let another site act as the signed-in person. */
@@ -31,15 +34,17 @@ export function databasePortal(actor: PracticeActor) {
   // SQL, never through the capped staff list.
   const rows = async (referralId?: string) =>
     (await db().select({ r: referrals }).from(referrals).innerJoin(leads, eq(leads.id, referrals.leadId))
-      .where(and(eq(referrals.attorneyId, firm), referralId ? eq(referrals.id, referralId) : undefined, isNull(referrals.revokedAt), ne(referrals.outcome, "declined"), inArray(leads.status, ["sent_to_attorney", "signed"])))
+      .where(and(visibleToFirm(firm), referralId ? eq(referrals.id, referralId) : undefined))
       .orderBy(desc(referrals.sentAt))).map((x) => x.r);
+  const plain = () => db() as unknown as Db;
+  const myName = async () => (await db().select({ name: user.name }).from(user).where(and(eq(user.id, actor.memberId), eq(user.firmId, firm))))[0]?.name ?? "";
   const find = async (id: string) => (/^[0-9a-f-]{36}$/i.test(id) ? (await rows(id))[0] ?? null : null);
   const view = (r: typeof referrals.$inferSelect) => ({
     id: r.id, ref: leadRef(r.id), assignedAt: r.sentAt.toISOString(),
     acknowledgeBy: r.autoReassign && r.windowMs && !r.acknowledgedAt ? new Date(r.sentAt.getTime() + r.windowMs).toISOString() : null,
     acknowledgedAt: r.acknowledgedAt?.toISOString() ?? "", outcome: r.outcome,
     summary: Object.fromEntries(SUMMARY.map((k) => [k, r.snapshot[k] ?? ""])),
-    final: r.outcome === "signed" || r.outcome === "not_signed", unread: 0, billing: null,
+    final: isFinal({ outcome: r.outcome as ReferralOutcome }), unread: 0, billing: null,
   });
 
   return {
@@ -55,7 +60,9 @@ export function databasePortal(actor: PracticeActor) {
           pause: await firmRepo(d as unknown as Db, firm).pause(),
         };
       });
-      const list = (await rows()).map(view); // summaries only: contact details are read one at a time, so each read is audited
+      const held = await rows();
+      const unread = await unreadCounts(plain(), actor.memberId, held.filter((r) => r.acknowledgedAt).map((r) => r.id), "firm"); // the thread opens on acknowledge
+      const list = held.map((r) => ({ ...view(r), unread: unread.get(r.id) ?? 0 })); // summaries only: contact details are read one at a time, so each read is audited
       await audit("practice.listed", null, { count: String(list.length) });
       return {
         role: actor.memberRole, firm: record?.firm ?? "", name: member?.name ?? "",
@@ -70,7 +77,17 @@ export function databasePortal(actor: PracticeActor) {
       if (!r) return null;
       if (!r.acknowledgedAt) return { ...view(r), contact: null, notes: [], messages: [] };
       await audit("practice.viewed", r.leadId, { referralId });
-      return { ...view(r), contact: r.snapshot, notes: [], messages: [] };
+      const open = await firmThreads(plain(), firm).open(referralId, actor.memberId);
+      return { ...view(r), contact: r.snapshot, notes: open?.notes ?? [], messages: open?.messages ?? [] };
+    },
+    message: async (referralId: string, body: string) => {
+      const name = await myName();
+      return withTxDb((d) => firmThreads(d as unknown as Db, firm).message(referralId, actor.memberId, name, body));
+    },
+    note: (referralId: string, body: string) => withTxDb((d) => firmThreads(d as unknown as Db, firm).note(referralId, actor.memberId, body)),
+    outcome: async (referralId: string, kind: UpdateKind, date: string, reason: string) => {
+      const name = await myName();
+      return withTxDb((d) => firmThreads(d as unknown as Db, firm).outcome(referralId, actor.memberId, name, kind, date, reason));
     },
     async acknowledge(referralId: string) {
       const out = await withTxDb((d) => firmReferrals(d as unknown as Db, firm).acknowledge(referralId, me));
