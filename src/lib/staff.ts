@@ -134,7 +134,7 @@ export async function resetPassword(userId: string, actor: string): Promise<stri
  */
 export async function resetTwoFactor(userId: string, actor: string, actorUserId: string): Promise<"ok" | "not_found" | "self"> {
   if (userId === actorUserId) return "self";
-  const [u] = await db().select({ id: user.id }).from(user).where(eq(user.id, userId));
+  const [u] = await db().select({ id: user.id }).from(user).where(staffUser(userId));
   if (!u) return "not_found";
   await db().update(user).set({ twoFactorEnabled: false, updatedAt: new Date() }).where(eq(user.id, userId));
   await db().delete(twoFactor).where(eq(twoFactor.userId, userId));

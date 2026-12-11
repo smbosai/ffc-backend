@@ -33,7 +33,7 @@ before(async () => {
   const { testDb } = require("./pg-helper") as typeof import("./pg-helper");
   const { db } = await testDb();
   const dbModule = require("../src/db") as Lib["db"];
-  dbModule.useTestDb(db);
+  dbModule.useDbForTests(db);
   L = { db: dbModule, schema: require("../src/db/schema"), auth: require("../src/lib/auth"), firm: require("../src/lib/firm-users"), staff: require("../src/lib/staff"), store: require("../src/lib/store") };
   const [a] = await db.insert(L.schema.attorneys).values({ firm: "FAKE Firm", states: ["FL"], languages: ["en"] }).returning();
   firmId = a.id;
@@ -141,4 +141,42 @@ test("an account with no role is refused everywhere: staff routes and the firm p
       assert.ok(res.status >= 400, `${method} ${name} answered ${res.status}`);
     }
   }
+});
+
+test("a firm password alone opens nothing: set up two-step sign-in first", async () => {
+  const { unauthorized } = require("../src/lib/session") as typeof import("../src/lib/session");
+  const { eq } = require("drizzle-orm") as typeof import("drizzle-orm");
+  const [a] = await L.db.db().insert(L.schema.attorneys).values({ firm: "FAKE Setup Firm", states: ["FL"], languages: ["en"] }).returning();
+  const made = (await L.firm.createFirmUser({ firmId: a.id, email: "setup@example.com", name: "FAKE", role: "staff", password: PASSWORD })) as { id: string };
+  const token = await signIn("setup@example.com");
+  const set = (v: { twoFactorEnabled?: boolean; mustChangePassword?: boolean }) => L.db.db().update(L.schema.user).set(v).where(eq(L.schema.user.id, made.id));
+  const refused = async (error: string) => {
+    const req = as(token);
+    assert.equal(await L.firm.requireFirmUser(req), null);
+    const res = unauthorized(req);
+    assert.deepEqual([res.status, (await res.json()).error], [403, error]);
+  };
+  await refused("two_factor_required");
+  assert.equal((await L.firm.requireFirmUser(as(token), { allowSetup: true }))?.practiceId, a.id);
+  await set({ twoFactorEnabled: true, mustChangePassword: true });
+  await refused("password_change_required");
+  await set({ mustChangePassword: false });
+  assert.equal((await L.firm.requireFirmUser(as(token)))?.memberRole, "staff");
+  assert.equal(await L.staff.resetTwoFactor(made.id, "t", "someone-else"), "not_found"); // staff tools leave firm accounts alone
+});
+
+test("a half-made firm account never blocks the email", async () => {
+  const { eq } = require("drizzle-orm") as typeof import("drizzle-orm");
+  const byEmail = async (email: string) => L.db.db().select().from(L.schema.user).where(eq(L.schema.user.email, email));
+  const i = { email: "retry@example.com", name: "FAKE", role: "owner" as const, password: PASSWORD };
+  // The second step fails (no such firm): the account is removed again.
+  await assert.rejects(L.firm.createFirmUser({ ...i, firmId: "00000000-0000-4000-8000-000000000009" }));
+  assert.deepEqual(await byEmail(i.email), []);
+  // A crash between the two steps left a "none" account: the retry replaces it.
+  await L.auth.makeAuth({ allowSignUp: true }).api.signUpEmail({ body: { email: i.email, name: "left over", password: "another-password-123" } });
+  const [a] = await L.db.db().insert(L.schema.attorneys).values({ firm: "FAKE Retry Firm", states: ["FL"], languages: ["en"] }).returning();
+  assert.notEqual(await L.firm.createFirmUser({ ...i, firmId: a.id }), "exists");
+  assert.deepEqual((await byEmail(i.email)).map((u) => [u.role, u.firmId]), [["firm", a.id]]);
+  assert.ok(await signIn(i.email));
+  assert.equal(await L.firm.createFirmUser({ ...i, firmId: a.id }), "exists");
 });
