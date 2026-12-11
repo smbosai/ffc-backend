@@ -2,7 +2,9 @@
 //   node scripts/db-golive-migrations.mjs [base=main]     then: npm test, and commit drizzle/
 // It replays src/db as it stood after each commit on this branch (one migration per merge that changed the schema) and
 // puts each hand-written lock right after the migration that creates its table. Needs a clean src/db and drizzle/.
-// A database that applied an earlier build of these files cannot be upgraded to a new one: start from a fresh branch.
+// A database that applied an earlier build of these files cannot be upgraded to a new one. So once they are applied to a
+// database that is kept, tag that commit (`git tag db-applied-<where>`): with any such tag this script refuses to run.
+// From then on a schema change is one more migration (`npm run db:generate`), never a rebuild.
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
@@ -13,6 +15,8 @@ const sqlFiles = () => readdirSync("drizzle").filter((n) => /^\d{4}_.*\.sql$/.te
 const tables = () => Object.keys(JSON.parse(readFileSync(`drizzle/meta/${readdirSync("drizzle/meta").filter((n) => n.endsWith("_snapshot.json")).sort().at(-1)}`, "utf8")).tables);
 const has = (commit, path) => { try { execFileSync("git", ["cat-file", "-e", `${commit}:${path}`], { stdio: "ignore" }); return true; } catch { return false; } };
 
+const applied = git("tag", "--list", "db-applied*").split("\n").filter(Boolean);
+if (applied.length) throw new Error(`these migrations have been applied (tag ${applied.join(", ")}): add a new one with "npm run db:generate" instead`);
 if (git("status", "--porcelain", "--", "src/db", "drizzle")) throw new Error("src/db or drizzle/ has uncommitted changes");
 
 // The newest version of a hand-written file brought in by a merge (it is removed once folded into a migration).
