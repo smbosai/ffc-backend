@@ -119,3 +119,15 @@ test("a production build has no phone console and no chat", async () => {
     if (was === undefined) delete env.NODE_ENV; else env.NODE_ENV = was;
   }
 });
+
+test("a retention setting out of range falls back to 90 days and 25 months: 0 must not delete everything", () => {
+  const { callCutoffs } = require("../src/lib/calls") as typeof import("../src/lib/calls");
+  const now = Date.UTC(2027, 0, 15), usual = callCutoffs(now);
+  assert.deepEqual([(now - usual.unnamed.getTime()) / 86_400_000, usual.gone.toISOString().slice(0, 10)], [90, "2024-12-15"]);
+  for (const bad of ["0", "-1", "999", "1.5", "soon", ""]) {
+    Object.assign(process.env, { FFC_CALL_NUMBER_DAYS: bad, FFC_CALL_RECORD_MONTHS: bad });
+    assert.deepEqual(callCutoffs(now), usual, `"${bad}"`);
+  }
+  delete process.env.FFC_CALL_NUMBER_DAYS;
+  delete process.env.FFC_CALL_RECORD_MONTHS;
+});
