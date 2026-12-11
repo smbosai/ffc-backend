@@ -7,7 +7,7 @@ import type { ChatState } from "../src/lib/qualifier/chat";
 import { dbChats } from "../src/lib/qualifier/chat-store";
 import { chatDays, purgeExpired } from "../src/lib/retention";
 import { dncHash, verifyProofs } from "../src/lib/consent-proof";
-import { numberStopped } from "../src/lib/repo/do-not-contact";
+import { backfillDnc, numberStopped } from "../src/lib/repo/do-not-contact";
 import { DB_REFERRAL_GUARDS_MISSING, DbStore } from "../src/lib/store-db";
 import type { Db } from "../src/lib/repo/firm";
 import { parseIntake } from "../src/lib/validate";
@@ -161,4 +161,30 @@ test("one source for do-not-contact: the list marks leads, and without the key e
   assert.equal(dncHash("5550166012"), "");
   assert.equal(await store.isDoNotContact("5550166012"), true);
   assert.equal((await store.get(other.id))!.doNotContact, true);
+});
+
+test("the one-off backfill puts earlier stops on the list, skips lifted ones and is safe to rerun", async () => {
+  await db.delete(schema.doNotContact);
+  await db.delete(schema.auditEvents);
+  const a = await make("5550166020"), b = await make("5550166021");
+  const old = (leadId: string | null, action: string, detail: Record<string, string>, minutes: number) =>
+    db.insert(schema.auditEvents).values({ leadId, actor: "t", action: action as never, detail, at: new Date(Date.now() + minutes * 60_000) });
+  await old(a.id, "sms.opt_out", { channel: "chat" }, 1);
+  await old(b.id, "sms.opt_out", { channel: "staff" }, 2);
+  await old(b.id, "dnc.cleared", { verification: "inbound_call", phone: dncHash("5550166021") }, 3);
+  await old(null, "dnc.hashed", { phone: dncHash("5550166022") }, 4); // erased since: only the hash is left
+  assert.deepEqual(await backfillDnc(db), { stopped: 2, added: 2, unreadable: 0 });
+  assert.deepEqual(await Promise.all(["5550166020", "5550166021", "5550166022"].map((n) => numberStopped(db, n))), [true, false, true]);
+  assert.deepEqual(await backfillDnc(db), { stopped: 2, added: 0, unreadable: 0 });
+});
+
+test("the backfill does nothing on an empty database, and refuses without the key", async (t) => {
+  await db.delete(schema.doNotContact);
+  await db.delete(schema.auditEvents);
+  assert.deepEqual(await backfillDnc(db), { stopped: 0, added: 0, unreadable: 0 });
+  const url = process.env.FFC_LEADS_DATABASE_URL, salt = process.env.FFC_IP_HASH_SALT;
+  t.after(() => { if (url === undefined) delete process.env.FFC_LEADS_DATABASE_URL; else process.env.FFC_LEADS_DATABASE_URL = url; if (salt !== undefined) process.env.FFC_IP_HASH_SALT = salt; });
+  process.env.FFC_LEADS_DATABASE_URL = "postgres://fake";
+  delete process.env.FFC_IP_HASH_SALT;
+  await assert.rejects(backfillDnc(db), /nothing was written/);
 });
