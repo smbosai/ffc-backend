@@ -64,7 +64,7 @@ export async function creditDuplicatesIn(tx: Db, leadIds: string[], actor: strin
 export const firmCharges = async (db: Db, attorneyId: string) =>
   (await db.select().from(charges).where(eq(charges.attorneyId, attorneyId)).orderBy(desc(charges.at))).map((c) => ({
     id: c.id, attorneyId, referralId: c.referralId, leadId: c.leadId, ref: leadRef(c.referralId), type: c.type, amountCents: c.amountCents,
-    termsVersion: c.termsVersion, status: c.status, at: c.at.toISOString(), policy: c.policy ?? undefined, dispute: c.dispute ?? undefined, invoiced: false,
+    termsVersion: c.termsVersion, status: c.status, at: c.at.toISOString(), policy: c.policy ?? undefined, dispute: c.dispute ?? undefined, invoiced: Boolean(c.invoiceId),
   }));
 
 /** The rows behind these referrals, by referral. */

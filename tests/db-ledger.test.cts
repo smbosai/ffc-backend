@@ -108,3 +108,56 @@ test("a charge cannot be rewritten or deleted, only its status", async () => {
   await L.db.update(L.schema.charges).set({ status: "disputed" }).where(mine);
   assert.deepEqual(await rows(a.ref), ["lead_fee:10000"]);
 });
+
+test("a month's invoice bills each charge once; issued is frozen; void frees the charges; credit carries over", async () => {
+  const inv = require("../src/lib/repo/invoices") as typeof import("../src/lib/repo/invoices");
+  const { eq } = require("drizzle-orm") as typeof import("drizzle-orm");
+  const period = day().slice(0, 7), d = L.db as never;
+  const first = await inv.draftInvoice(d, firm, period, "admin-1");
+  assert.ok(typeof first === "object");
+  const billed = first.lines.filter((l) => l.kind === "charge");
+  assert.ok(billed.length > 1);
+  assert.equal(await inv.draftInvoice(d, firm, period, "admin-1"), "exists");
+  assert.doesNotMatch(JSON.stringify(first.lines), /FAKE Money Person|55501850/);
+
+  assert.equal(await inv.voidInvoice(d, first.id, "wrong month", "admin-1"), "ok");
+  const again = await inv.draftInvoice(d, firm, period, "admin-1");
+  assert.ok(typeof again === "object");
+  assert.equal(again.lines.length, first.lines.length); // freed by the void
+  assert.equal(await inv.addLine(d, again.id, -500, "FAKE goodwill", "admin-1"), "ok");
+  assert.equal(await inv.issueInvoice(d, again.id, "admin-1"), "ok");
+  const issued = (await inv.invoiceById(d, again.id))!;
+  assert.deepEqual([issued.status, issued.number], ["issued", "FFC-0001"]);
+  assert.equal(await inv.addLine(d, again.id, 100, "late", "admin-1"), "wrong_status");
+  await assert.rejects(async () => { await L.db.update(L.schema.invoices).set({ lines: [] }).where(eq(L.schema.invoices.id, again.id)); });
+  await assert.rejects(async () => { await L.db.delete(L.schema.invoices).where(eq(L.schema.invoices.id, again.id)); });
+  await assert.rejects(async () => { await L.db.update(L.schema.invoices).set({ id: crypto.randomUUID() }).where(eq(L.schema.invoices.id, again.id)); });
+
+  assert.equal(await inv.markPaid(d, again.id, "admin-1"), "ok");
+  assert.equal(await inv.creditNote(d, again.id, 99_999_999, "too much", "admin-1"), "bad_amount");
+  assert.equal(await inv.creditNote(d, again.id, 300, "FAKE refund", "admin-1"), "ok");
+  // The credit note and the paid status stay as they are, whatever the application tries.
+  const mine = eq(L.schema.invoices.id, again.id);
+  const [note] = (await inv.invoiceById(d, again.id))!.creditNotes;
+  for (const change of [{ creditNotes: [] }, { creditNotes: [{ ...note, amountCents: 1 }] }, { creditNotes: [{ ...note, number: "FFC-CN-9999" }] }, { creditNotes: [{ ...note, reason: "x" }] }, { status: "issued" }, { status: "void" }, { status: "draft" }])
+    await assert.rejects(async () => { await L.db.update(L.schema.invoices).set(change).where(mine); });
+  const later = await sent();
+  await ack(later.ref);
+  const next = `${Number(period.slice(0, 4)) + 1}-01`;
+  const carried = await inv.draftInvoice(d, firm, next, "admin-1");
+  assert.ok(typeof carried === "object");
+  assert.deepEqual(carried.lines.map((l) => [l.kind, l.amountCents]).sort(), [["charge", 10000], ["credit_note", -300]]);
+});
+
+test("an invoice only moves forward, and the paid date only with it", async () => {
+  const { eq } = require("drizzle-orm") as typeof import("drizzle-orm");
+  const ALLOWED: Record<string, string[]> = { draft: ["issued", "void"], issued: ["paid", "void"], paid: [], void: [] };
+  const make = async (status: string, n: number) => (await L.db.insert(L.schema.invoices).values({ attorneyId: firm, firm: "FAKE", period: `T${n}`, number: `T-${status}-${n}`, status, lines: [] }).returning())[0].id;
+  const set = (id: string, change: Record<string, unknown>) => async () => { await L.db.update(L.schema.invoices).set(change).where(eq(L.schema.invoices.id, id)); };
+  let n = 0;
+  for (const [from, to] of Object.entries(ALLOWED)) {
+    for (const next of Object.keys(ALLOWED).filter((s) => s !== from && !to.includes(s))) await assert.rejects(set(await make(from, ++n), { status: next }), `${from} -> ${next}`);
+    await assert.rejects(set(await make(from, 100 + ++n), { paidAt: new Date() }), `paid date on ${from}`);
+  }
+  await set(await make("issued", 200), { status: "paid", paidAt: new Date() })();
+});
