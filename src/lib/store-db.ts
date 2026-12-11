@@ -256,10 +256,15 @@ export class DbStore implements LeadStore {
     const l = await this.get(leadId);
     if (!l) return false;
     const hash = request.neverContact || (await this.isDoNotContact(l.phone)) ? dncHash(l.phone) : "";
-    const shared = await db().select().from(referrals).where(eq(referrals.leadId, leadId));
-    const { utm_term: _term, utm_content: _content, ...utm } = l.source.utm; // eslint-disable-line @typescript-eslint/no-unused-vars
     const { note: _note, ...codes } = request; // eslint-disable-line @typescript-eslint/no-unused-vars
     await withTxDb((d) => d.transaction(async (tx) => {
+      // Lock the case first, as sending a lead and step 2 do, and read everything the erasure rewrites from the locked row:
+      // a consent proof added, or a firm sent the lead, a moment before is kept in step with what is erased, not dropped.
+      const locked = await lockCase(tx as unknown as Db, leadId);
+      if (!locked) return;
+      const row = locked.row;
+      const shared = await tx.select().from(referrals).where(eq(referrals.leadId, leadId));
+      const { utm_term: _term, utm_content: _content, ...utm } = row.utm; // eslint-disable-line @typescript-eslint/no-unused-vars
       const log = (action: AuditAction, detail: Record<string, string>) => tx.insert(auditEvents).values({ leadId, actor, action, detail });
       await eraseAlertRows(tx as unknown as Parameters<typeof eraseAlertRows>[0], leadId);
       await eraseThreadRows(tx as unknown as Parameters<typeof eraseThreadRows>[0], leadId);
@@ -278,8 +283,8 @@ export class DbStore implements LeadStore {
         ...tasks.map((body) => tx.insert(notes).values({ leadId, author: actor, body })),
         tx.update(leads).set({
           name: ERASED_NAME, phone: "", email: "", where: "", description: "", otherPartyCompany: "", consentUserAgent: "", consentIp: "", utm,
-          sourceUrl: noQuery(l.source.url), consentSourceUrl: noQuery(l.consent.sourceUrl),
-          consentProofs: (l.consentProofs ?? []).map(({ record, hash: sealed }) => ({ record, hash: sealed })), clickIds: null,
+          sourceUrl: noQuery(row.sourceUrl), consentSourceUrl: noQuery(row.consentSourceUrl),
+          consentProofs: (row.consentProofs ?? []).map(({ record, hash: sealed }) => ({ record, hash: sealed })), clickIds: null,
           erasure: { ...codes, at: new Date().toISOString(), by: actor }, updatedAt: new Date(),
         }).where(eq(leads.id, leadId)),
       ]) await step; // in order, one at a time: one connection
