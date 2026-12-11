@@ -1,10 +1,11 @@
 import { spendLink } from "@/lib/alerts/links";
 import { noPractice, practiceStore, requirePractice } from "@/lib/practice/store";
-import { json } from "@/lib/session";
+import { json, unavailable } from "@/lib/session";
 import { store } from "@/lib/store";
 
 // A signed-in member opening the link from an alert. It only says which referral to show; it acknowledges nothing.
 export async function POST(req: Request) {
+  const down = unavailable(); if (down) return down;
   const actor = await requirePractice(req);
   if (!actor) return noPractice();
   const b = await req.json().catch(() => null);

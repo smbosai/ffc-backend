@@ -176,14 +176,17 @@ export function acknowledged(leadId: string, at: string) {
 /** Intake notes the lead here first, so the sweeper can retry it if processing never ran. */
 export const expect = (leadId: string) => { state().pending.add(leadId); };
 
-/** The once-a-minute job: retry unprocessed leads, take back unanswered automatic assignments. Safe to run twice. */
-export async function sweep(now: number = Date.now()): Promise<number> {
+/**
+ * The once-a-minute job: reminders and staff alerts, retry unprocessed leads, and take back unanswered automatic
+ * assignments, which only happens while auto-assign is on. Safe to run twice.
+ */
+export async function sweep(now: number = Date.now(), reassign: boolean = autoAssignOn()): Promise<number> {
   for (const [id, pause] of [...pauses()]) if (resumeDue(pause, now)) await resumeFirm(id, "system:router", "resume_date");
   await sweepFollowUps(now);
   await sweepAlerts(now);
   for (const id of [...state().pending]) { await processLead(id); state().pending.delete(id); }
   let released = 0;
-  for (const l of await store.list({ status: "sent_to_attorney" }))
+  for (const l of reassign ? await store.list({ status: "sent_to_attorney" }) : [])
     for (const ref of await store.referrals(l.id)) {
       const st = referralState(ref.id);
       const by = ackDeadline(ref);
