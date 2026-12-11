@@ -12,14 +12,14 @@ const endpoint = () => {
 /** A wrong MAILGUN_API_BASE or MAILGUN_DOMAIN counts as off, so the screens say email is not set up. */
 export const mailOn = (from: string | undefined) => Boolean(process.env.MAILGUN_API_KEY && from && endpoint());
 
-export async function sendMail(m: { from: string | undefined; to: string; subject: string; text: string }): Promise<"sent" | "off" | "failed"> {
+export async function sendMail(m: { from: string | undefined; to: string; subject: string; text: string; html?: string }): Promise<"sent" | "off" | "failed"> {
   if (!mailOn(m.from) || !m.to) return "off";
   try {
     const res = await fetch(endpoint(), {
       method: "POST", signal: AbortSignal.timeout(5000),
       headers: { authorization: `Basic ${btoa(`api:${process.env.MAILGUN_API_KEY}`)}` },
       // No open or click tracking: a rewritten link would hand the one-tap token to a redirect.
-      body: new URLSearchParams({ from: m.from!, to: m.to, subject: m.subject, text: m.text, "o:tracking": "no" }),
+      body: new URLSearchParams({ from: m.from!, to: m.to, subject: m.subject, text: m.text, ...(m.html ? { html: m.html } : {}), "o:tracking": "no" }),
     });
     if (res.ok) return "sent";
     console.error("!!! mail: the email service refused a message", res.status);

@@ -1,6 +1,7 @@
 // The once-a-minute job with a database. Two runs at the same moment (or a run that dies half way) must neither remind
 // twice nor take a lead back twice: every step claims its row with a conditional UPDATE in the same transaction as what
 // it writes. Messages are only queued here; flushOutbox sends them after the commit.
+import { firmAlertLine } from "../mail-templates";
 import { and, eq, gt, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { alertOutbox, attorneys, auditEvents, leads, referralAlerts, referrals } from "../../db/schema";
 import { LINK_MINUTES, makeLink } from "../alerts/links";
@@ -99,14 +100,17 @@ export async function flushOutbox(db: Db, s: Sender, now = Date.now()): Promise<
         } else {
           const active = (await s.members(x.r.attorneyId)).filter((m) => m.active);
           const prefs = alertPrefs(db, x.r.attorneyId);
-          const body = (id: string) => `FaultFreeClaims: ${o.kind === "reminder" ? "Reminder. " : ""}${text}. Open: ${makeLink(o.referralId, id, now)} (works once, for ${LINK_MINUTES} minutes)`;
+          const body = (id: string) => {
+            const alert = { head: `FaultFreeClaims: ${o.kind === "reminder" ? "Reminder. " : ""}${text}`, url: makeLink(o.referralId, id, now), note: `(works once, for ${LINK_MINUTES} minutes)` };
+            return { text: firmAlertLine(alert), alert };
+          };
           for (const m of active) {
             const p = await prefs.of(m.id);
             if (!onDuty(p, now)) continue;
-            if (p.email) await send(`${m.id}:email`, { channel: "email", to: m.email, text: body(m.id) }); // texts: off (counsel)
+            if (p.email) await send(`${m.id}:email`, { channel: "email", to: m.email, ...body(m.id) }); // texts: off (counsel)
           }
           // Nobody on duty or reachable: every active owner, so a lead is never silent.
-          if (!done.size) for (const m of active.filter((a) => a.role === "owner")) await send(`${m.id}:email`, { channel: "email", to: m.email, text: body(m.id) });
+          if (!done.size) for (const m of active.filter((a) => a.role === "owner")) await send(`${m.id}:email`, { channel: "email", to: m.email, ...body(m.id) });
           if (!done.size) { await wait(); continue; } // staff are alerted by the ladder
         }
       }

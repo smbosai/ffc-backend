@@ -1,8 +1,10 @@
 // The seam to whoever sends email and texts. Sample data: MOCK ONLY, messages land in an outbox staff can read. With a
 // database, firm alerts use firmNotifier() below. Alerts must never carry anything about the person who asked for help.
 import { mailOn, sendMail } from "../mail";
+import { firmAlertMail, staffLateMail, type FirmAlert } from "../mail-templates";
 
-export interface Message { channel: "email" | "sms"; to: string; text: string }
+/** `alert`: set on a firm's new-lead email, so it can carry a button. `text` says the same in one line. */
+export interface Message { channel: "email" | "sms"; to: string; text: string; alert?: FirmAlert }
 export interface Notifier { name: string; send(m: Message): Promise<void> }
 export interface Sent extends Message { at: string; audience: "firm" | "staff"; attorneyId: string; kind: "new" | "reminder" | "staff_alert"; referralId: string }
 
@@ -17,7 +19,7 @@ export const firmNotifier = (): Notifier => {
   if (!mailOn(from)) return mockNotifier;
   return { name: "mailgun", send: async (m) => {
     // Anything but "sent" throws, so the outbox tries again.
-    if (m.channel !== "email" || (await sendMail({ from, to: m.to, subject: "FaultFreeClaims: a lead is waiting", text: m.text })) !== "sent") throw new Error("not sent");
+    if (m.channel !== "email" || (await sendMail({ from, to: m.to, ...(m.alert ? firmAlertMail(m.alert) : staffLateMail(m.text)) })) !== "sent") throw new Error("not sent");
   } };
 };
 
