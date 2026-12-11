@@ -1,6 +1,6 @@
 // The thread between FFC staff and a firm about one referral, the firm's private notes, and what each person has read
 // (DB step). These hold lead data: a deletion request blanks them (store-db eraseLead). Migration generated at merge.
-import { bigint, bigserial, index, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigint, bigserial, index, integer, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { referrals } from "./app-schema";
 
 const referralId = () => uuid("referral_id").notNull().references(() => referrals.id);
@@ -30,3 +30,10 @@ export const messageReads = pgTable(
   { reader: text("reader").notNull(), referralId: referralId(), seq: bigint("seq", { mode: "number" }).notNull() },
   (t) => [primaryKey({ columns: [t.reader, t.referralId] })],
 );
+
+/** Reminders already posted for an acknowledged referral, and when staff last asked for an update. */
+export const referralFollowups = pgTable("referral_followups", {
+  referralId: uuid("referral_id").primaryKey().references(() => referrals.id),
+  step: integer("step").notNull().default(0),
+  nudgedAt: timestamp("nudged_at", { withTimezone: true }),
+});

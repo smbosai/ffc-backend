@@ -334,3 +334,46 @@ test("alert settings are one's own, and an alert link opens once, for its member
   assert.equal((await (await R.one.GET(as(owner), ctx(ref))).json()).referral.contact, null, "opening a link acknowledges nothing");
   delete process.env.FFC_ALERT_LINK_SECRET;
 });
+
+test("follow-ups: one reminder per step, quiet once the firm speaks, stopped by a final answer or a pause", async () => {
+  const firm = await newFirm("FAKE Followup Firm");
+  const owner = await person(firm, "f-owner@example.com", "owner");
+  await acceptTerms(owner);
+  const lead = await qualified(), ref = await send(lead, firm), waiting = await send(await qualified(), firm);
+  await say(owner, ref, { action: "acknowledge" });
+  const F = require("../src/lib/repo/followups") as typeof import("../src/lib/repo/followups");
+  const plain = L.db.db() as never, now = Date.now(), at = (hours: number) => now + hours * 3600_000;
+  const late = async (hours: number) => (await F.overdueDb(plain, at(hours))).filter((x) => x.referralId === ref || x.referralId === waiting);
+  const reminders = async () => (await rows("firmMessages")).filter((m) => m.referralId === ref && m.body.startsWith("How is this lead")).length;
+  const sweep = (hours: number) => F.sweepFollowUpsDb(plain, at(hours));
+
+  await sweep(47);
+  assert.equal(await reminders(), 0);
+  assert.deepEqual(await late(47), []);
+  await sweep(49);
+  await sweep(50);
+  assert.equal(await reminders(), 1, "once per step");
+  assert.deepEqual((await late(49)).map((x) => [x.referralId, x.daysSinceAck]), [[ref, 2]], "the unacknowledged one is not a follow-up");
+  assert.equal(await F.nudgeDb(plain, ref, "admin1", at(49)), "ok");
+  assert.equal(await F.nudgeDb(plain, ref, "admin1", at(50)), "too_soon");
+  assert.equal(await F.nudgeDb(plain, waiting, "admin1", at(50)), "not_found");
+
+  const { eq } = require("drizzle-orm") as typeof import("drizzle-orm");
+  assert.equal((await say(owner, ref, { action: "message", body: "FAKE still trying" })).status, 200);
+  await L.db.db().update(L.schema.firmMessages).set({ at: new Date(at(60)) }).where(eq(L.schema.firmMessages.body, "FAKE still trying"));
+  assert.deepEqual(await late(70), [], "the firm has spoken since the reminder came due");
+  assert.equal((await late(8 * 24)).length, 1, "late again at the next step");
+
+  const router = require("../src/lib/routing/router") as typeof import("../src/lib/routing/router");
+  await router.pauseFirm(firm, { by: "firm", reason: "capacity", note: "", resumeOn: "" }, "t");
+  await sweep(8 * 24);
+  assert.equal(await reminders(), 1);
+  assert.deepEqual(await late(8 * 24), []);
+  await router.resumeFirm(firm, "t");
+  await sweep(8 * 24);
+  assert.equal(await reminders(), 2);
+  assert.equal((await say(owner, ref, { action: "outcome", outcome: "not_signed", reason: "no_case" })).status, 200);
+  await sweep(31 * 24);
+  assert.equal(await reminders(), 2);
+  assert.deepEqual(await late(31 * 24), []);
+});

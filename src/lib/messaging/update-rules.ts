@@ -20,3 +20,7 @@ export function checkUpdate(sentAt: string | Date, kind: UpdateKind, date: strin
 }
 export const updateText = (kind: UpdateKind, date: string, reason: string) =>
   `Update: ${UPDATE_LABEL[kind]}${kind === "not_signed" ? ` (${NOT_SIGNED_REASONS[reason as keyof typeof NOT_SIGNED_REASONS]})` : date ? ` on ${date}` : ""}`;
+
+export const FOLLOW_UP_HOURS = [48, 7 * 24, 30 * 24, 60 * 24]; // after the firm acknowledges
+export const PROMPT = "How is this lead going? Please record an update: contacted, consultation set, signed, not signed, or unable to reach.";
+export const NUDGE = "FaultFreeClaims is asking for an update on this lead.";

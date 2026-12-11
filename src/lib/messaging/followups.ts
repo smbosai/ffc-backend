@@ -1,17 +1,15 @@
 // Reminders to a firm that has acknowledged a lead and not given a final answer, and the staff list of who is late.
-// They stop when the answer is final, the referral is withdrawn, or the firm is paused. SAMPLE MODE ONLY.
+// They stop when the answer is final, the referral is withdrawn, or the firm is paused. Sample data (with a database:
+// ../repo/followups).
 import { usingDatabase } from "../mode";
 import { referralState } from "../practice/referral-state";
 import { isReceiving } from "../receiving";
 import { store } from "../store";
 import type { Referral } from "../types";
 import { addMessage, thread } from "./threads";
-import { isFinal } from "./update-rules";
+import { FOLLOW_UP_HOURS, isFinal, NUDGE, PROMPT } from "./update-rules";
 
-export const FOLLOW_UP_HOURS = [48, 7 * 24, 30 * 24, 60 * 24]; // after the firm acknowledges
-const PROMPT = "How is this lead going? Please record an update: contacted, consultation set, signed, not signed, or unable to reach.";
-const NUDGE = "FaultFreeClaims is asking for an update on this lead.";
-export { isFinal };
+export { FOLLOW_UP_HOURS, isFinal };
 
 const g = globalThis as unknown as { __ffcFollowUps?: { steps: Map<string, number>; nudged: Map<string, number>; updated: Map<string, number> } };
 const state = () => (g.__ffcFollowUps ??= { steps: new Map(), nudged: new Map(), updated: new Map() });
