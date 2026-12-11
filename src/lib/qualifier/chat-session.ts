@@ -1,6 +1,6 @@
 // Server side of the web chat: one conversation per website submission, answers written through the same
-// fill-empty-only path as form step 2, then rules + router. SAMPLE MODE ONLY: conversations live in memory, so no
-// database migration happens before the design is reviewed. With a database or in production the chat is off.
+// fill-empty-only path as form step 2, then rules + router. SAMPLE MODE ONLY. Conversations have a database home
+// (./chat-store), but the chat stays off with a database until what it drives (routing, firms) is there too.
 import { tellFirmsOfStop, tellStaffAboutLinked } from "../messaging/stop-notice";
 import type { CreditReason } from "../billing/reasons";
 import { canComplete } from "../intake-complete";
@@ -12,35 +12,15 @@ import type { Lang } from "../types";
 import { parseAnswers } from "../validate";
 import { chatStep, chips, startChat, type ChatEnd, type ChatState, type ChatStep, type Chip } from "./chat";
 import { screen } from "./orchestrator";
+import { chats } from "./chat-store";
 import { render } from "./templates";
 import { mockModel } from "./mock-model"; // the real model provider is Carlos's open decision
 
 export const CHAT_ACTOR = "ai:chat-v1";
 export const chatOn = () => !usingDatabase() && process.env.NODE_ENV !== "production";
 
-const TTL_MS = 2 * 3600_000; // the same window step 2 stays open
-const KEEP = 500; // finished transcripts kept for staff
-interface Session { key: string; leadId: string; state: ChatState; busy: boolean; at: number }
-const g = globalThis as unknown as { __ffcChat?: Map<string, Session>; __ffcChatOld?: Session[] };
-const old = (): Session[] => (g.__ffcChatOld ??= []);
-function sessions(): Map<string, Session> {
-  const m = (g.__ffcChat ??= new Map<string, Session>());
-  for (const [k, s] of m) {
-    if (s.busy || Date.now() - s.at < TTL_MS) continue;
-    m.delete(k);
-    old().push(s);
-    if (old().length > KEEP) old().shift();
-  }
-  return m;
-}
-
-export function eraseChat(leadId: string) {
-  const m = sessions();
-  for (const [k, s] of m) if (s.leadId === leadId) m.delete(k);
-  const kept = old().filter((s) => s.leadId !== leadId);
-  old().splice(0, old().length, ...kept);
-}
-export const transcriptFor = (leadId: string) => [...old(), ...sessions().values()].filter((s) => s.leadId === leadId).map((s) => ({ end: s.state.end, lang: s.state.lang, transcript: s.state.transcript }));
+export const eraseChat = (leadId: string) => chats().erase(leadId);
+export const transcriptFor = async (leadId: string) => (await chats().states(leadId)).map((s) => ({ end: s.end, lang: s.lang, transcript: s.transcript }));
 
 /** Step 2 rules (website lead, not referred, inside the window), and not a lead staff already finished with. */
 async function stillOpen(leadId: string) {
@@ -121,49 +101,45 @@ async function apply(leadId: string, key: string, step: ChatStep) {
 }
 
 export async function chatTurn(key: string, lang: Lang, input: { text?: string; choice?: string }): Promise<ChatReply | "not_found" | "closed" | "busy"> {
-  // An evicted conversation is still known by its key, so a late "stop" from an old tab is recorded.
-  let s = sessions().get(key) ?? old().find((x) => x.key === key);
-  if (s?.busy) return "busy";
-  if (!s) {
+  const c = chats();
+  const found = await c.take(key);
+  if (found === "busy") return "busy";
+  if (!found) {
     const lead = await store.completeIntake(key, parseAnswers({})); // adds nothing; finds the lead and checks it is still open
     if (typeof lead === "string") return lead;
     if (!(await stillOpen(lead.id))) return "closed";
-    if (sessions().has(key)) return "busy";
     const first = startChat(lead, lang);
-    s = { key, leadId: lead.id, state: first.state, busy: true, at: Date.now() };
-    sessions().set(key, s);
-    try { await apply(lead.id, key, first); } finally { s.busy = false; }
+    if (!(await c.open(key, lead.id, first.state))) return "busy";
+    try { await apply(lead.id, key, first); } finally { await c.put(key, first.state); }
     return view(first.state, first.messages);
   }
-  const open = await stillOpen(s.leadId);
-  // Even after the chat or the lead is finished, "I have a lawyer" and "stop" are still acted on.
-  const g = input.text ? screen(input.text, null) : null;
-  const late = g && "exit" in g && (g.exit === "lawyer" || g.exit === "stop") ? g : null;
-  if (late && (s.state.end || !open)) {
-    const how = late.exit as "lawyer" | "stop";
-    if (s.state.end !== how) {
-      s.busy = true;
-      try {
-        await store.addNote(s.leadId, CHAT_ACTOR, await honour(s.leadId, how));
-        s.state = { ...s.state, end: how, pending: null, queue: [] };
-      } finally { s.busy = false; }
-    }
-    const t = how === "lawyer" ? "exit_lawyer" : "chat_stopped";
-    return view(s.state, [{ template: t, text: render(t, s.state.lang) }]);
-  }
-  // The lead was closed or sent to a firm meanwhile: end the chat and write nothing more.
-  if (!s.state.end && !open) {
-    s.state = { ...s.state, end: "complete", pending: null, queue: [] };
-    return view(s.state, [{ template: "chat_stopped", text: render("chat_stopped", s.state.lang) }]);
-  }
-  // Reload or reopen: show the current question again, change nothing.
-  if (!input.text && !input.choice) return view(s.state, s.state.transcript.filter((m) => m.role === "ai").slice(-1).map((m) => ({ template: m.template!, text: m.text })));
-  s.busy = true;
+  let { state } = found;
+  const { leadId } = found;
   try {
-    if (!s.state.transcript.some((m) => m.role !== "ai")) await store.record({ leadId: s.leadId, actor: CHAT_ACTOR, action: "chat.engaged", detail: {} });
-    const step = await chatStep(s.state, input, mockModel);
-    await apply(s.leadId, key, step); // write first: if it fails, the question is still pending
-    s.state = step.state;
+    const open = await stillOpen(leadId);
+    // Even after the chat or the lead is finished, "I have a lawyer" and "stop" are still acted on.
+    const g = input.text ? screen(input.text, null) : null;
+    const late = g && "exit" in g && (g.exit === "lawyer" || g.exit === "stop") ? g : null;
+    if (late && (state.end || !open)) {
+      const how = late.exit as "lawyer" | "stop";
+      if (state.end !== how) {
+        await store.addNote(leadId, CHAT_ACTOR, await honour(leadId, how));
+        state = { ...state, end: how, pending: null, queue: [] };
+      }
+      const t = how === "lawyer" ? "exit_lawyer" : "chat_stopped";
+      return view(state, [{ template: t, text: render(t, state.lang) }]);
+    }
+    // The lead was closed or sent to a firm meanwhile: end the chat and write nothing more.
+    if (!state.end && !open) {
+      state = { ...state, end: "complete", pending: null, queue: [] };
+      return view(state, [{ template: "chat_stopped", text: render("chat_stopped", state.lang) }]);
+    }
+    // Reload or reopen: show the current question again, change nothing.
+    if (!input.text && !input.choice) return view(state, state.transcript.filter((m) => m.role === "ai").slice(-1).map((m) => ({ template: m.template!, text: m.text })));
+    if (!state.transcript.some((m) => m.role !== "ai")) await store.record({ leadId, actor: CHAT_ACTOR, action: "chat.engaged", detail: {} });
+    const step = await chatStep(state, input, mockModel);
+    await apply(leadId, key, step); // write first: if it fails, the question is still pending
+    state = step.state;
     return view(step.state, step.messages);
-  } finally { s.busy = false; }
+  } finally { await c.put(key, state); }
 }

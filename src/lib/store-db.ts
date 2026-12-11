@@ -6,7 +6,7 @@ import { isReceiving } from "./receiving";
 import { termsOk } from "./billing/terms";
 import { and, asc, desc, eq, ne, sql, inArray, gte, isNotNull, lt } from "drizzle-orm";
 import { db, withTxDb } from "@/db";
-import { aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
+import { chatSessions, aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
 import { referBlock } from "./moves";
 import { liveBlock, auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
 import { liftStop, numberStopped, stopNumber } from "./repo/do-not-contact";
@@ -230,6 +230,7 @@ export class DbStore implements LeadStore {
           erasure: { ...codes, at: new Date().toISOString(), by: actor }, updatedAt: new Date(),
         }).where(eq(leads.id, leadId)),
       ]) await step; // in order, one at a time: one connection
+      await tx.delete(chatSessions).where(eq(chatSessions.leadId, leadId));
       if (hash) await stopNumber(tx, hash, actor);
     }));
     return true;

@@ -3,6 +3,9 @@ import { after, before, test } from "node:test";
 import { eq } from "drizzle-orm";
 import { useTestDb } from "../src/db";
 import * as schema from "../src/db/schema";
+import type { ChatState } from "../src/lib/qualifier/chat";
+import { dbChats } from "../src/lib/qualifier/chat-store";
+import { CHAT_DAYS, purgeExpired } from "../src/lib/retention";
 import { dncHash, verifyProofs } from "../src/lib/consent-proof";
 import { numberStopped } from "../src/lib/repo/do-not-contact";
 import { DB_REFERRAL_GUARDS_MISSING, DbStore } from "../src/lib/store-db";
@@ -12,6 +15,7 @@ import { testDb } from "./pg-helper";
 
 let db: Db, pg: Awaited<ReturnType<typeof testDb>>["pg"];
 const store = new DbStore();
+const DAY = 86_400_000;
 const ASK = { requestedBy: "person", channel: "phone", verification: "called_back", note: "", neverContact: true } as const;
 
 before(async () => { ({ db, pg } = await testDb()); useTestDb(db); });
@@ -92,4 +96,35 @@ test("retention removes click ids older than 90 days only", async () => {
   assert.ok(await clicks());
   await store.purgeClickIds(Date.now() + 91 * 86_400_000);
   assert.equal(await clicks(), null);
+});
+
+test("chats in the database: one turn at a time, erased with the lead, and a late save cannot bring one back", async () => {
+  const c = dbChats(() => db);
+  const l = await make("5550166008");
+  const state: ChatState = { lang: "en", queue: [], pending: null, misses: 0, turns: 0, end: null, transcript: [{ role: "ai", text: "FAKE question" }] as ChatState["transcript"] };
+  assert.equal(await c.take("key-1"), null);
+  assert.equal(await c.open("key-1", l.id, state), true);
+  assert.equal(await c.open("key-1", l.id, state), false);
+  assert.equal(await c.take("key-1"), "busy");
+  await c.put("key-1", { ...state, turns: 1 });
+  const [a, b] = await Promise.all([c.take("key-1"), c.take("key-1")]);
+  assert.equal([a, b].filter((x) => x === "busy").length, 1);
+  assert.equal((await c.states(l.id))[0].turns, 1);
+  await store.eraseLead(l.id, "admin-1", ASK);
+  await c.put("key-1", state); // the turn that was still running
+  assert.deepEqual(await c.states(l.id), []);
+});
+
+test("the daily purge removes only what has expired", async () => {
+  const c = dbChats(() => db);
+  const l = await make("5550166009");
+  await c.open("key-2", l.id, { lang: "en", queue: [], pending: null, misses: 0, turns: 0, end: null, transcript: [] });
+  const now = Date.now(), at = (ms: number) => new Date(now + ms);
+  await db.insert(schema.intakeHits).values([{ key: "old", windowStart: at(-2 * DAY), count: 1 }, { key: "new", windowStart: at(0), count: 1 }]);
+  await db.insert(schema.rateLimit).values([{ id: "old", key: "203.0.113.1|/x", count: 1, lastRequest: now - 2 * DAY }, { id: "new", key: "203.0.113.2|/x", count: 1, lastRequest: now }]);
+  await db.insert(schema.verification).values([{ id: "old", identifier: "a", value: "b", expiresAt: at(-DAY) }, { id: "new", identifier: "c", value: "d", expiresAt: at(DAY) }]);
+  assert.deepEqual(await purgeExpired(db, now), { chats: 0, rateHits: 1, signInLimits: 1, sessions: 0, verifications: 1 });
+  assert.equal((await c.states(l.id)).length, 1);
+  assert.equal((await purgeExpired(db, now + (CHAT_DAYS + 1) * DAY)).chats, 1);
+  assert.deepEqual(await c.states(l.id), []);
 });

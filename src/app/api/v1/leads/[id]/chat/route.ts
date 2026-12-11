@@ -10,5 +10,5 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const { id } = await params;
   if (!(await store.get(id))) return json({ ok: false, error: "not_found" }, 404);
   await store.record({ leadId: id, actor: actor.id, action: "lead.viewed", detail: { part: "chat" } });
-  return json({ ok: true, chats: transcriptFor(id) });
+  return json({ ok: true, chats: await transcriptFor(id) });
 }
