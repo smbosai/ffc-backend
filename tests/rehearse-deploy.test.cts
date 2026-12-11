@@ -17,9 +17,8 @@ test("only a direct URL whose database name says QA is accepted", async () => {
   assert.doesNotMatch(run.stdout + run.stderr, /SECRETPASSWORD|neon\.tech/);
 });
 
-test("the rehearsal passes on an empty database, apart from migrations still to be generated", () => {
-  const run = spawnSync(process.execPath, [script, "--pretend-merged"], { encoding: "utf8", timeout: 400_000 });
-  const fails = run.stdout.split("\n").filter((l) => /^(FAIL|SKIP)/.test(l) && !/^FAIL {2}§3 (the migrations hold|the hand-written guards)/.test(l));
-  assert.deepEqual(fails, [], run.stdout);
+test("the rehearsal passes on an empty database, with the real migrations", () => {
+  const run = spawnSync(process.execPath, [script], { encoding: "utf8", timeout: 400_000, env: { PATH: process.env.PATH } });
+  assert.deepEqual(run.stdout.split("\n").filter((l) => /^(FAIL|SKIP)/.test(l)), [], run.stdout);
   assert.match(run.stdout, /PASS {2}§8 smoke test lead/);
 });

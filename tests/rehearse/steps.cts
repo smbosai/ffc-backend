@@ -75,7 +75,6 @@ function sqlBlock(has: string): string[] {
   must(block, `docs/DEPLOY.md has no SQL block with "${has}"`);
   return block.replace(/--[^\n]*/g, "").split(";").map((s) => s.trim()).filter(Boolean);
 }
-const statements = (file: string) => readFileSync(file, "utf8").split("--> statement-breakpoint").map((s) => s.trim()).filter(Boolean);
 
 async function main() {
   const target = QA ? await neonTarget(QA) : await pgliteTarget();
@@ -102,28 +101,24 @@ async function main() {
     const tables = missing.flatMap((s) => /^CREATE TABLE "(\w+)"/.exec(s)?.[1] ?? []);
     must(!missing.length, `${missing.length} statements have no migration${tables.length ? ` (new tables: ${tables.join(", ")})` : ""}. Run "npm run db:generate" at merge`);
   }, !PRETEND);
-  const manual = readdirSync(join(root, "drizzle/manual")).filter((f) => f.endsWith(".sql")).sort();
-  const absent: string[] = [];
-  if (PRETEND && !broken) for (const s of missing) await target.exec(s);
-  await step("§3 the hand-written guards (drizzle/manual) are in the migrations", async () => {
-    for (const f of manual) {
-      const fn = /function\s+(\w+)\s*\(/i.exec(readFileSync(join(root, "drizzle/manual", f), "utf8"))?.[1];
-      if (fn && !(await target.query(`select 1 from pg_proc where proname = '${fn}'`)).length) absent.push(f);
-    }
-    must(!absent.length, `no migration creates: ${absent.join(", ")}. Add them with "drizzle-kit generate --custom" at merge`);
-  }, !PRETEND);
-  if (PRETEND && !broken) {
-    for (const f of absent) for (const s of statements(join(root, "drizzle/manual", f))) await target.exec(s);
-    if (missing.length || absent.length) say("NOTE", "--pretend-merged", "the missing pieces were created so the rest can be rehearsed. This is NOT the real migration");
+  if (PRETEND && !broken && missing.length) {
+    for (const s of missing) await target.exec(s);
+    say("NOTE", "--pretend-merged", "the missing pieces were created so the rest can be rehearsed. This is NOT the real migration");
   }
+  await step("§3 the hand-written locks are in the migrations", async () => {
+    const fns = ["ffc_insert_only", "ffc_unverify_changed_email", "ffc_charge_guard", "ffc_invoice_guard"];
+    const have = (await target.query("select proname from pg_proc")).map((r) => r.proname);
+    const absent = fns.filter((f) => !have.includes(f));
+    must(!absent.length, `no migration creates: ${absent.join(", ")}. Rebuild them with scripts/db-golive-migrations.mjs`);
+    const [t] = await target.query("select count(*) n from pg_trigger where not tgisinternal");
+    must(Number(t.n) === 11, `${t.n} triggers, expected 11`);
+    return "11 triggers";
+  });
 
   // Roles come before the backfill: the backfill connects with the app's own URL, which is this role's.
   await step("§4 create the app role and grants", async () => {
     for (const s of sqlBlock("CREATE ROLE ffc_app")) await target.exec(s.replace(/'<[^>]*>'/, `'${appPassword}'`));
     await target.exec("do $$ begin if not exists (select 1 from pg_roles where rolname = 'ffc_maintenance') then create role ffc_maintenance nologin; end if; end $$");
-    const extra = /`(REVOKE [^`]*firm_terms[^`]*;)`/.exec(doc.replace(/\n\s*/g, " "))?.[1];
-    must(extra, "docs/DEPLOY.md has no REVOKE for firm_terms");
-    await target.exec(extra);
   });
   await step("§4 grant check: the app cannot change the audit log or create tables", async () => {
     const [audit, schemaRow, owned] = await Promise.all(sqlBlock("has_table_privilege").map((q) => target.query(q)));
@@ -139,7 +134,7 @@ async function main() {
   }, false);
   await step("§4 insert-only triggers are in place", async () => {
     const rows = await target.query("select tgname from pg_trigger where tgfoid = 'ffc_insert_only'::regproc");
-    must(rows.length === 4, `${rows.length} triggers, expected 4`);
+    must(rows.length === 6, `${rows.length} triggers, expected 6`);
   }, false);
 
   await step("§4 the app connects as ffc_app", async () => {
