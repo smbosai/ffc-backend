@@ -5,7 +5,7 @@ import { useTestDb } from "../src/db";
 import * as schema from "../src/db/schema";
 import type { ChatState } from "../src/lib/qualifier/chat";
 import { dbChats } from "../src/lib/qualifier/chat-store";
-import { CHAT_DAYS, purgeExpired } from "../src/lib/retention";
+import { chatDays, purgeExpired } from "../src/lib/retention";
 import { dncHash, verifyProofs } from "../src/lib/consent-proof";
 import { numberStopped } from "../src/lib/repo/do-not-contact";
 import { DB_REFERRAL_GUARDS_MISSING, DbStore } from "../src/lib/store-db";
@@ -123,8 +123,42 @@ test("the daily purge removes only what has expired", async () => {
   await db.insert(schema.intakeHits).values([{ key: "old", windowStart: at(-2 * DAY), count: 1 }, { key: "new", windowStart: at(0), count: 1 }]);
   await db.insert(schema.rateLimit).values([{ id: "old", key: "203.0.113.1|/x", count: 1, lastRequest: now - 2 * DAY }, { id: "new", key: "203.0.113.2|/x", count: 1, lastRequest: now }]);
   await db.insert(schema.verification).values([{ id: "old", identifier: "a", value: "b", expiresAt: at(-DAY) }, { id: "new", identifier: "c", value: "d", expiresAt: at(DAY) }]);
-  assert.deepEqual(await purgeExpired(db, now), { chats: 0, rateHits: 1, signInLimits: 1, sessions: 0, verifications: 1 });
+  assert.deepEqual(await purgeExpired(db, now), { chats: 0, chatCopies: 0, rateHits: 1, signInLimits: 1, sessions: 0, verifications: 1 });
   assert.equal((await c.states(l.id)).length, 1);
-  assert.equal((await purgeExpired(db, now + (CHAT_DAYS + 1) * DAY)).chats, 1);
+  assert.equal((await purgeExpired(db, now + (chatDays() + 1) * DAY)).chats, 1);
   assert.deepEqual(await c.states(l.id), []);
+});
+
+test("the transcript period is a setting; answers and the consent record stay with the lead", async (t) => {
+  t.after(() => delete process.env.FFC_CHAT_RETENTION_DAYS);
+  for (const [set, want] of [["", 30], ["7", 7], ["0", 30], ["9999", 30], ["x", 30]] as const) {
+    process.env.FFC_CHAT_RETENTION_DAYS = set;
+    assert.equal(chatDays(), want, set);
+  }
+  process.env.FFC_CHAT_RETENTION_DAYS = "7";
+  const l = await make("5550166010", { injured: "yes" });
+  await store.addSuggestion(l.id, { source: "ai:chat-v1", fields: {}, unmapped: { chat: "human" }, transcript: [{ role: "ai", text: "FAKE chat line" }] as never });
+  assert.equal((await purgeExpired(db, Date.now() + 6 * DAY)).chatCopies, 0);
+  assert.equal((await purgeExpired(db, Date.now() + 8 * DAY)).chatCopies, 1);
+  assert.doesNotMatch(JSON.stringify(await db.select().from(schema.aiSuggestions)), /FAKE chat line/);
+  const kept = (await store.get(l.id))!;
+  assert.equal(kept.injured, "yes");
+  assert.equal(verifyProofs(kept, await store.audit(l.id)), "ok");
+});
+
+test("one source for do-not-contact: the list marks leads, and without the key everyone counts as stopped", async (t) => {
+  const l = await make("5550166011");
+  await db.insert(schema.doNotContact).values({ numberHash: dncHash("5550166011"), stoppedBy: "import" }); // no audit event at all
+  assert.equal(await store.isDoNotContact("5550166011"), true);
+  assert.equal((await store.get(l.id))!.doNotContact, true);
+  assert.equal((await store.list({})).find((x) => x.id === l.id)!.doNotContact, true);
+  const other = await make("5550166012");
+  assert.equal((await store.get(other.id))!.doNotContact, false);
+  const url = process.env.FFC_LEADS_DATABASE_URL, salt = process.env.FFC_IP_HASH_SALT;
+  t.after(() => { if (url === undefined) delete process.env.FFC_LEADS_DATABASE_URL; else process.env.FFC_LEADS_DATABASE_URL = url; if (salt !== undefined) process.env.FFC_IP_HASH_SALT = salt; });
+  process.env.FFC_LEADS_DATABASE_URL = "postgres://fake"; // a real deploy: no sample key
+  delete process.env.FFC_IP_HASH_SALT;
+  assert.equal(dncHash("5550166012"), "");
+  assert.equal(await store.isDoNotContact("5550166012"), true);
+  assert.equal((await store.get(other.id))!.doNotContact, true);
 });

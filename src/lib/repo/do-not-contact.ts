@@ -24,3 +24,9 @@ export async function numberStopped(tx: Db, phone: string): Promise<boolean> {
   const [row] = await tx.select({ liftedAt: doNotContact.liftedAt }).from(doNotContact).where(eq(doNotContact.numberHash, hash));
   return Boolean(row) && row.liftedAt === null;
 }
+
+/** Every number that stands as "stop" now: hash -> when it asked. */
+export async function activeStops(tx: Db): Promise<Map<string, string>> {
+  const rows = await tx.select().from(doNotContact).where(isNull(doNotContact.liftedAt));
+  return new Map(rows.map((r) => [r.numberHash, r.stoppedAt.toISOString()]));
+}
