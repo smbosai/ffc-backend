@@ -45,4 +45,26 @@ test("a lead with no practice takes the one step 2 names; a lead with a practice
   const odd = await make(3, "", "");
   await store.completeIntake(odd.key, parseAnswers({ accidentType: "Something else entirely" }));
   assert.deepEqual(await column(odd.id), { p: "", t: "Something else entirely" });
+
+  // A firm was sent the lead after the first check and before the transaction: nothing is changed, the answer is refused.
+  const today = new Date().toISOString().slice(0, 10);
+  const { termsRepo } = require("../src/lib/repo/terms") as typeof import("../src/lib/repo/terms");
+  const [firm] = await db.insert(schema.attorneys).values({ firm: "FAKE Race Firm", states: ["FL"], languages: ["en"] }).returning();
+  await db.insert(schema.firmLicenses).values({ attorneyId: firm.id, state: "FL", holder: "FAKE", number: "1", verifiedOn: today, via: "test", verifiedBy: "t", reverifyBy: "2099-01-01" });
+  const t = termsRepo(db as never, firm.id);
+  await t.publish({ effectiveOn: today, leadFeeCents: 10000 }, "t");
+  await t.accept(1, (await t.history())[0].textHash, { memberId: "m", name: "FAKE Owner", ip: "", userAgent: "" });
+  const raced = await make(4, "", "");
+  await db.update(schema.leads).set({ status: "qualified" }).where(eq(schema.leads.id, raced.id));
+  const sent = await store.refer(raced.id, firm.id, "t", { fields: null, method: "portal", note: "" });
+  assert.ok(typeof sent === "object", String(sent));
+  // The first check still says "open" (as it would a moment before the referral): only the check inside the transaction can stop it.
+  const real = store.referrals.bind(store);
+  store.referrals = async () => [];
+  try {
+    assert.equal(await store.completeIntake(raced.key, parseAnswers({ accidentType: "Truck Accidents", injured: "yes" })), "closed");
+  } finally { store.referrals = real; }
+  assert.deepEqual(await column(raced.id), { p: "", t: "" });
+  assert.equal((await store.get(raced.id))!.injured, "");
+  assert.deepEqual(await updated(raced.id), []);
 });

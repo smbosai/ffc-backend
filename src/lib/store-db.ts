@@ -107,12 +107,16 @@ export class DbStore implements LeadStore {
     const fields = [...Object.keys(patch), ...(practice ? ["practice"] : [])].join(",");
     // The update and its audit rows commit together, or not at all. Nothing is sent from in here (it may run twice on a deadlock).
     const r = await withTxDb((d) => d.transaction(async (tx) => {
+      // Look again under the lead's row lock (a referral takes the same lock): a firm that was sent the lead a moment after
+      // the check above must not have the lead changed under it.
+      const [held] = await tx.select({ id: leads.id }).from(leads).where(eq(leads.id, l.id)).for("update");
+      if (!held || (await tx.select({ id: referrals.id }).from(referrals).where(eq(referrals.leadId, l.id)).limit(1)).length) return null;
       const [row2] = await tx.update(leads).set({ ...set, ...added, ...slug, updatedAt: new Date() }).where(eq(leads.id, l.id)).returning();
       if (proof) await tx.insert(auditEvents).values({ leadId: l.id, actor: "system", action: "consent.recorded", detail: { hash: proof.hash } });
       await tx.insert(auditEvents).values({ leadId: l.id, actor: "intake", action: "lead.updated", detail: { fields } });
       return row2;
     }));
-    return toLead(r);
+    return r ? toLead(r) : ("closed" as const);
   }
   async clearSpam(id: string, actor: string, reason: string) {
     const before = await this.get(id);
