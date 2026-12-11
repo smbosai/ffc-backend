@@ -117,3 +117,25 @@ test("on a daily-cron plan a missing heartbeat is a warning, never a 503", async
   assert.ok(!(await conditions(Date.now())).includes("sweeper_stalled"));
   delete process.env.FFC_CRON_DAILY_ONLY;
 });
+
+test("a TEST lead raises nothing and does not count as website traffic", async () => {
+  process.env.FFC_SMOKE_TOKEN = "fake-smoke-token-0123456789-0123456789";
+  for (const l of await store.list({})) Object.assign(l, { status: "contacted", createdAt: new Date(NOON_THU - 30 * 86_400_000).toISOString() });
+  const body = { name: "Smoke Test", phone: "5550100000", consent: true, consentVersion: "2026-12-v1", lang: "en", accidentType: "Car Accidents", source: { state: "FL", lang: "en" }, smoke: process.env.FFC_SMOKE_TOKEN };
+  assert.equal((await saveOps(staff("dev-token", "PUT", { ...DEFAULT_OPS, quietOn: true }))).status, 200);
+  const before = (await conditions(NOON_THU)).sort();
+  for (let k = 0; k < 6; k++) {
+    const req = site("fake-intake-secret", body);
+    req.headers.set("x-ffc-smoke", process.env.FFC_SMOKE_TOKEN);
+    const lead = (await store.get((await (await leadsPost(req)).json()).id))!;
+    // Even reopened, old enough to be "waiting" and marked as spam, it stays out of every counter.
+    Object.assign(lead, { status: "new", spamSuspect: "honeypot", createdAt: new Date(NOON_THU - 30 * 60_000).toISOString() });
+  }
+  assert.deepEqual((await conditions(NOON_THU)).sort(), before);
+  assert.ok(!before.includes("lead_unassigned") && !before.includes("spam_rate"));
+  // Quiet alarm: a real request yesterday, only tests since. The tests do not silence it.
+  const real = (await store.list({}))[0];
+  Object.assign(real, { createdAt: new Date(NOON_THU - 26 * 3_600_000).toISOString(), source: { ...real.source, channel: "website" } });
+  assert.ok((await conditions(NOON_THU)).includes("no_website_leads"));
+  delete process.env.FFC_SMOKE_TOKEN;
+});
