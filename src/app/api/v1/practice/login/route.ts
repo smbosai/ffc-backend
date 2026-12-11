@@ -12,5 +12,5 @@ export async function POST(req: Request) {
   // Per email, and per address so one source cannot try many emails.
   if (!(await store.allow(`practice:login-ip:${clientMeta(req).ip || "unknown"}`, 60, 900)) || !(await store.allow(`practice:login:${who}`, 10, 900))) return json({ ok: false, error: "rate_limited" }, 429);
   const s = email && password ? await signIn(email, password) : null;
-  return s ? json({ ok: true, token: s.token }) : json({ ok: false, error: "invalid_login" }, 401);
+  return s ? json({ ok: true, ...s }) : json({ ok: false, error: "invalid_login" }, 401);
 }

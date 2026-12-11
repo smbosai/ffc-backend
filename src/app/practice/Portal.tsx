@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { Phone } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import { ReceivingBadge, ReceivingSwitch } from "@/components/ReceivingSwitch";
 import { SEND_ERRORS, Thread, type ThreadMessage } from "@/components/Thread";
 import { Billing } from "./Billing";
 import { PRACTICE_KEY, practiceApi } from "./client";
+import { Enrol, Verify } from "./TwoStep";
 
 type Row = { id: string; ref: string; final: boolean; unread: number; billing: string | null; assignedAt: string; acknowledgeBy: string | null; acknowledgedAt: string | null; outcome: string; summary: Record<string, string> };
 type Detail = Row & { contact: Record<string, string> | null; notes: { body: string; at: string; by: string }[]; messages: ThreadMessage[] };
@@ -26,23 +27,25 @@ type Me = { role: "owner" | "staff"; firm: string; name: string; receiving: bool
 const control = "min-h-11 text-base";
 const yes = (v: string) => (v === "yes" ? "yes" : v === "no" ? "no" : v === "notyet" ? "not yet" : "unknown");
 
-export default function Portal({ samplePassword }: { samplePassword: string }) {
+export default function Portal({ samplePassword, devKey }: { samplePassword: string; devKey: string }) {
   const [me, setMe] = useState<Me | null>(null);
   const [signedOut, setSignedOut] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
+  const signedIn = useRef(false);
   const load = useCallback(async () => {
     const { status, data } = await practiceApi<Me>("/referrals");
+    signedIn.current = status === 200;
     if (status !== 200) { localStorage.removeItem(PRACTICE_KEY); setMe(null); setSignedOut(true); return; }
     setMe(data); setSignedOut(false); setNow(Date.now());
   }, []);
   useEffect(() => {
     void load(); // eslint-disable-line react-hooks/set-state-in-effect -- fetch on mount; state is set after the await
-    const t = setInterval(() => { if (localStorage.getItem(PRACTICE_KEY)) void load(); }, 20_000);
+    const t = setInterval(() => { if (signedIn.current && localStorage.getItem(PRACTICE_KEY)) void load(); }, 20_000);
     return () => clearInterval(t);
   }, [load]);
 
-  if (signedOut) return <SignIn samplePassword={samplePassword} onDone={load} />;
+  if (signedOut) return <SignIn samplePassword={samplePassword} devKey={devKey} onDone={load} />;
   if (!me) return <main className="p-6 text-sm text-muted-foreground">Loading…</main>;
   const waiting = me.referrals.filter((r) => !r.acknowledgedAt).length;
   const unread = me.referrals.reduce((n, r) => n + r.unread, 0);
@@ -205,27 +208,31 @@ function Team() {
   );
 }
 
-function SignIn({ samplePassword, onDone }: { samplePassword: string; onDone: () => Promise<void> }) {
+function SignIn({ samplePassword, devKey, onDone }: { samplePassword: string; devKey: string; onDone: () => Promise<void> }) {
   const [email, setEmail] = useState("owner1@example.com");
   const [password, setPassword] = useState("");
   const [err, setErr] = useState("");
+  const [step, setStep] = useState<{ challenge: string } | "enrol" | null>(null);
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setErr("");
-    const r = await practiceApi<{ token?: string }>("/login", { method: "POST", body: JSON.stringify({ email, password }) });
-    if (r.status !== 200 || !r.data.token) { setErr(r.status === 429 ? "Too many attempts. Wait a few minutes." : "Wrong email or password."); return; }
-    localStorage.setItem(PRACTICE_KEY, r.data.token);
-    await onDone();
+    const r = await practiceApi<{ token?: string; challenge?: string; enrol?: boolean }>("/login", { method: "POST", body: JSON.stringify({ email, password }) });
+    if (r.status !== 200 || (!r.data.token && !r.data.challenge)) { setErr(r.status === 429 ? "Too many attempts. Wait a few minutes." : "Wrong email or password."); return; }
+    setPassword("");
+    if (r.data.challenge) { setStep({ challenge: r.data.challenge }); return; }
+    localStorage.setItem(PRACTICE_KEY, r.data.token!);
+    if (r.data.enrol) setStep("enrol"); else await onDone();
   }
   return (
     <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-3 px-6">
       <h1 className="text-2xl font-bold">Firm portal</h1>
+      {step === "enrol" ? <Enrol onDone={onDone} /> : step ? <Verify challenge={step.challenge} onDone={onDone} /> :
       <form onSubmit={submit} className="flex flex-col gap-3">
         <Input aria-label="Email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} className={control} />
         <Input aria-label="Password" type="password" autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} className={control} />
         {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
         <Button type="submit" className="min-h-11" disabled={!password}>Sign in</Button>
-      </form>
-      <p className="rounded-lg border border-dashed p-2 text-xs text-muted-foreground">Fake sample accounts: owner1@example.com to owner5@example.com and intake1@ to intake5@, password <span className="font-mono">{samplePassword}</span>. Firms: 1 Florida, 2 Georgia, 3 North Carolina, 4 Louisiana (paused), 5 Tennessee (terms not accepted yet).</p>
+      </form>}
+      <p className="rounded-lg border border-dashed p-2 text-xs text-muted-foreground">Fake sample accounts: owner1@example.com to owner5@example.com and intake1@ to intake5@, password <span className="font-mono">{samplePassword}</span>. Firms: 1 Florida, 2 Georgia, 3 North Carolina, 4 Louisiana (paused), 5 Tennessee (terms not accepted yet).{devKey ? <> Dev server only: these accounts are already set up with the key <span className="font-mono break-all">{devKey}</span>.</> : " Each asks you to set up two-step sign-in the first time."}</p>
     </main>
   );
 }

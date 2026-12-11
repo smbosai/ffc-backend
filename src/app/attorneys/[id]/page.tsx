@@ -4,6 +4,7 @@ import { use, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ActivityCard } from "@/components/ActivityCard";
 import { FirmRouting } from "@/components/FirmRouting";
+import { FirmSignIns } from "@/components/FirmSignIns";
 import { CoverageCard } from "@/components/CoverageCard";
 import { TermsCard } from "@/components/TermsCard";
 import { ReceivingBadge, ReceivingSwitch } from "@/components/ReceivingSwitch";
@@ -60,6 +61,7 @@ export default function Firm({ params }: { params: Promise<{ id: string }> }) {
           return r.status === 200;
         }} />
         {admin && <FirmRouting key={`${a.active}|${pause?.at ?? ""}`} firmId={a.id} onSaved={() => setSaves((x) => x + 1)} />}
+        {admin && <FirmSignIns firmId={a.id} />}
         {admin && <TermsCard firmId={a.id} />}
         {admin && <ActivityCard key={JSON.stringify([a, pause, saves])} of="firm" id={a.id} />}
         <Card size="sm"><CardContent className="flex flex-col gap-2">

@@ -21,10 +21,16 @@ const same = (a: string, b: string) => {
 export const staffRole = (r: unknown): Role | null => (r === "admin" || r === "agent" ? r : null);
 
 // Why a request was refused although it carried a valid token (read by unauthorized()).
-const blocked = new WeakMap<Request, "password_change_required">();
+const blocked = new WeakMap<Request, "password_change_required" | "two_factor_required">();
+
+/** What an account still has to do before it may use the app, or null. Admins must have two-step sign-in. */
+export function staffSetupNeeded(u: { role?: string; mustChangePassword?: boolean; twoFactorEnabled?: boolean | null }) {
+  if (u.mustChangePassword) return "password_change_required" as const;
+  return u.role === "admin" && !u.twoFactorEnabled ? ("two_factor_required" as const) : null;
+}
 
 /** FFC staff only (practice sessions never pass). Accepts `Authorization: Bearer <token>` (same for browser and native shell). */
-export async function requireStaff(req: Request, opts: { allowPasswordChange?: boolean } = {}): Promise<Actor | null> {
+export async function requireStaff(req: Request, opts: { allowSetup?: boolean } = {}): Promise<Actor | null> {
   const practiceSession = new RegExp(`^bearer\\s+${PRACTICE_TOKEN_PREFIX}`, "i").test(req.headers.get("authorization") ?? "");
   if (practiceSession) return null; // an outside firm's session is never staff, not even with login off
   if (devNoAuth()) { // local development on sample data only, see ./mode
@@ -40,10 +46,12 @@ export async function requireStaff(req: Request, opts: { allowPasswordChange?: b
     if (!realAuthConfigured()) return null;
     try {
       const s = await getAuth().api.getSession({ headers: req.headers });
-      const u = s?.user as { id: string; role?: string; active?: boolean; mustChangePassword?: boolean } | undefined;
+      const u = s?.user as { id: string; role?: string; active?: boolean; mustChangePassword?: boolean; twoFactorEnabled?: boolean } | undefined;
       const role = staffRole(u?.role);
-      // One-time password not yet replaced: nothing works except /me, change-password and sign-out.
-      if (u && u.active !== false && u.mustChangePassword && !opts.allowPasswordChange) { blocked.set(req, "password_change_required"); return null; }
+      // Setup not finished (one-time password, or an admin without two-step sign-in): nothing works except /me,
+      // change-password, sign-out and the sign-in endpoints themselves.
+      const setup = u && u.active !== false && !opts.allowSetup ? staffSetupNeeded(u) : null;
+      if (setup) { blocked.set(req, setup); return null; }
       return u && role && u.active !== false ? { kind: "staff", id: u.id, role } : null;
     } catch {
       return null;
@@ -64,7 +72,7 @@ export function isIntake(req: Request): boolean {
 export const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "cache-control": "no-store" } });
 export const unauthorized = (req?: Request) =>
-  req && blocked.has(req) ? json({ ok: false, error: "password_change_required" }, 403) : json({ ok: false, error: "unauthorized" }, 401);
+  req && blocked.has(req) ? json({ ok: false, error: blocked.get(req) }, 403) : json({ ok: false, error: "unauthorized" }, 401);
 export const forbidden = () => json({ ok: false, error: "forbidden" }, 403);
 
 /** 503 if the backend is misconfigured (fail closed). Call first in every /api/v1 handler. */

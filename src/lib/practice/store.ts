@@ -14,6 +14,7 @@ import { acknowledged, release } from "../routing/router";
 import { SAMPLE_ATTORNEYS, store } from "../store";
 import type { Referral } from "../types";
 import { ACK_WINDOW_MS, referralState } from "./referral-state";
+import { checkSecondFactor, confirmEnrolment, isEnrolled, removeSecondFactor, startEnrolment } from "./two-factor";
 
 export const practicesOn = () => !usingDatabase() && process.env.NODE_ENV !== "production";
 export const SAMPLE_PASSWORD = "sample-password-1"; // fake accounts on fake data only
@@ -23,6 +24,9 @@ interface Member { id: string; practiceId: string; email: string; name: string; 
 interface Invite { practiceId: string; email: string; name: string; role: MemberRole; invitedBy: string; expires: number }
 interface FirmNote { practiceId: string; referralId: string; memberId: string; body: string; at: string }
 
+/** `verified` = the second step is done. Until then a session can only set up two-step sign-in. */
+interface Session { memberId: string; expires: number; verified: boolean }
+
 const sha = (v: string) => createHash("sha256").update(v).digest("hex");
 const hashPassword = (password: string, salt: string) => scryptSync(password, salt, 32).toString("hex");
 const newMember = (id: string, practiceId: string, email: string, name: string, role: MemberRole, password: string): Member => {
@@ -30,10 +34,10 @@ const newMember = (id: string, practiceId: string, email: string, name: string, 
   return { id, practiceId, email, name, role, active: true, salt, hash: hashPassword(password, salt) };
 };
 
-const g = globalThis as unknown as { __ffcPractice?: { members: Map<string, Member>; invites: Map<string, Invite>; sessions: Map<string, { memberId: string; expires: number }>; notes: FirmNote[] } };
+const g = globalThis as unknown as { __ffcPractice?: { members: Map<string, Member>; invites: Map<string, Invite>; sessions: Map<string, Session>; challenges: Map<string, { memberId: string; expires: number }>; notes: FirmNote[] } };
 function state() {
   if (!g.__ffcPractice) {
-    g.__ffcPractice = { members: new Map(), invites: new Map(), sessions: new Map(), notes: [] };
+    g.__ffcPractice = { members: new Map(), invites: new Map(), sessions: new Map(), challenges: new Map(), notes: [] };
     // Two fake people per fake firm: owner1@example.com, intake1@example.com, ...
     SAMPLE_ATTORNEYS.forEach((a, i) => {
       for (const [who, role] of [["owner", "owner"], ["intake", "staff"]] as const) {
@@ -49,25 +53,81 @@ const audit = (a: { memberId: string }, action: Parameters<typeof store.record>[
   store.record({ leadId, actor: `practice:${a.memberId}`, action, detail });
 const firmActive = async (id: string) => Boolean((await store.attorney(id))?.active);
 
-export async function signIn(email: string, password: string): Promise<{ token: string } | null> {
+const bearer = (req: Request) => {
+  const token = /^bearer (.+)$/i.exec(req.headers.get("authorization") ?? "")?.[1]?.trim() ?? "";
+  return token.startsWith(PRACTICE_TOKEN_PREFIX) ? token : "";
+};
+function openSession(memberId: string, verified: boolean): string {
+  const token = PRACTICE_TOKEN_PREFIX + randomBytes(32).toString("base64url");
+  state().sessions.set(sha(token), { memberId, expires: Date.now() + (verified ? 12 * 3600_000 : 15 * 60_000), verified });
+  return token;
+}
+const usable = async (id: string | undefined) => {
+  const m = id ? state().members.get(id) : undefined;
+  return m?.active && (await firmActive(m.practiceId)) ? m : null;
+};
+
+/**
+ * Password step. Enrolled: no session yet, only a short-lived challenge to answer with a code. Not enrolled: a session
+ * that can do nothing but set up two-step sign-in (`enrol`).
+ */
+export async function signIn(email: string, password: string): Promise<{ challenge: string } | { token: string; enrol: true } | null> {
   const m = [...state().members.values()].find((x) => x.email === email.trim().toLowerCase());
   const given = Buffer.from(hashPassword(password, m?.salt ?? "none"), "hex"); // same work whether or not the email exists
   if (!m || !m.active || !timingSafeEqual(given, Buffer.from(m.hash, "hex")) || !(await firmActive(m.practiceId))) return null;
-  const token = PRACTICE_TOKEN_PREFIX + randomBytes(32).toString("base64url");
-  state().sessions.set(sha(token), { memberId: m.id, expires: Date.now() + 12 * 3600_000 });
-  await audit({ memberId: m.id }, "practice.login", null);
+  if (!isEnrolled(m.id)) return { token: openSession(m.id, false), enrol: true };
+  const challenge = randomBytes(32).toString("base64url");
+  state().challenges.set(sha(challenge), { memberId: m.id, expires: Date.now() + 5 * 60_000 });
+  return { challenge };
+}
+
+/** Code step of sign-in. */
+export async function completeSignIn(challenge: string, input: { code?: string; backupCode?: string }): Promise<{ token: string } | "wrong" | "locked" | "gone"> {
+  const key = sha(challenge), c = state().challenges.get(key);
+  const m = c && c.expires > Date.now() ? await usable(c.memberId) : null;
+  if (!m) return "gone";
+  const r = await checkSecondFactor(m.id, input);
+  if (r === "locked") await audit({ memberId: m.id }, "practice.two_factor_locked", null);
+  if (r !== "ok") return r;
+  if (!state().challenges.delete(key)) return "gone"; // answered once
+  const token = openSession(m.id, true);
+  await audit({ memberId: m.id }, "practice.login", null, input.backupCode ? { with: "backup_code" } : {});
   return { token };
 }
 
-/** The practice user behind a request, or null: unknown or expired session, inactive member, or inactive firm. */
+/** Setting up, step 1 (no code) and step 2 (with a code). Only for a password-only session. */
+export async function enrol(req: Request, code?: string): Promise<{ key: string; uri: string } | { backupCodes: string[] } | "unauthorized" | "wrong" | "locked" | "not_started" | "already_enrolled"> {
+  const key = sha(bearer(req)), s = state().sessions.get(key);
+  const m = practicesOn() && s && s.expires > Date.now() ? await usable(s.memberId) : null;
+  if (!m) return "unauthorized";
+  if (code === undefined) return startEnrolment(m.id, m.email);
+  const codes = await confirmEnrolment(m.id, code);
+  if (typeof codes === "string") return codes;
+  // Every other session for this person was opened with the password alone: end them.
+  for (const [k, other] of state().sessions) if (other.memberId === m.id && k !== key) state().sessions.delete(k);
+  Object.assign(s!, { verified: true, expires: Date.now() + 12 * 3600_000 });
+  await audit({ memberId: m.id }, "practice.two_factor_enrolled", null);
+  await audit({ memberId: m.id }, "practice.login", null);
+  return { backupCodes: codes };
+}
+
+/** FFC admin reset, for someone who lost their authenticator and backup codes. Audited; they enrol again. */
+export async function resetMemberTwoFactor(practiceId: string, memberId: string, staffId: string): Promise<boolean> {
+  const m = state().members.get(memberId);
+  if (!m || m.practiceId !== practiceId) return false;
+  removeSecondFactor(m.id);
+  for (const [k, s] of state().sessions) if (s.memberId === m.id) state().sessions.delete(k);
+  for (const [k, c] of state().challenges) if (c.memberId === m.id) state().challenges.delete(k);
+  await store.record({ leadId: null, actor: staffId, action: "practice.two_factor_reset", detail: { attorneyId: practiceId, memberId } });
+  return true;
+}
+
+/** The practice user behind a request, or null: unknown or expired session, second step not done, inactive member or firm. */
 export async function requirePractice(req: Request): Promise<PracticeActor | null> {
-  if (!practicesOn()) return null;
-  const token = /^bearer (.+)$/i.exec(req.headers.get("authorization") ?? "")?.[1]?.trim() ?? "";
-  if (!token.startsWith(PRACTICE_TOKEN_PREFIX)) return null;
-  const s = state().sessions.get(sha(token));
-  const m = s && s.expires > Date.now() ? state().members.get(s.memberId) : undefined;
-  if (!m || !m.active || !(await firmActive(m.practiceId))) return null;
-  return { kind: "practice", memberId: m.id, practiceId: m.practiceId, memberRole: m.role };
+  if (!practicesOn() || !bearer(req)) return null;
+  const s = state().sessions.get(sha(bearer(req)));
+  const m = s?.verified && s.expires > Date.now() ? await usable(s.memberId) : null;
+  return m ? { kind: "practice", memberId: m.id, practiceId: m.practiceId, memberRole: m.role } : null;
 }
 export const noPractice = () => json({ ok: false, error: "unauthorized" }, 401);
 
@@ -208,7 +268,7 @@ export function practiceBilling(actor: PracticeActor) {
 // ---- Members and invites
 
 export const members = (practiceId: string) =>
-  [...state().members.values()].filter((m) => m.practiceId === practiceId).map(({ id, email, name, role, active }) => ({ id, email, name, role, active }));
+  [...state().members.values()].filter((m) => m.practiceId === practiceId).map(({ id, email, name, role, active }) => ({ id, email, name, role, active, twoFactor: isEnrolled(id) }));
 
 // FFC staff and firm users are never the same account. With a database this must check the user table.
 const isStaffEmail = (email: string) => email.endsWith("@faultfreeclaims.com");

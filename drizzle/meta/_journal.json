@@ -85,6 +85,13 @@
       "when": 1796946680372,
       "tag": "0011_abnormal_skrulls",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796949847691,
+      "tag": "0012_low_mandrill",
+      "breakpoints": true
     }
   ]
 }

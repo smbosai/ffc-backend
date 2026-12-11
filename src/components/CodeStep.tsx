@@ -1,0 +1,47 @@
+"use client";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+
+/** Ask for a code from the authenticator app, or a one-time backup code. `onSubmit` returns an error to show, or "". */
+export function CodeStep({ onSubmit, backup = true }: { onSubmit: (input: { code?: string; backupCode?: string }) => Promise<string>; backup?: boolean }) {
+  const [useBackup, setUseBackup] = useState(false);
+  const [value, setValue] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <form className="flex flex-col gap-3" onSubmit={async (e) => {
+      e.preventDefault(); setBusy(true); setErr("");
+      setErr(await onSubmit(useBackup ? { backupCode: value.trim() } : { code: value.replace(/\s/g, "") }));
+      setBusy(false); setValue("");
+    }}>
+      <label className="flex flex-col gap-1 text-sm font-medium">{useBackup ? "Backup code" : "6-digit code from your authenticator app"}
+        <Input autoFocus value={value} onChange={(e) => setValue(e.target.value)} inputMode={useBackup ? "text" : "numeric"} autoComplete="one-time-code" className="min-h-11 text-base" />
+      </label>
+      {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
+      <Button type="submit" className="min-h-11" disabled={busy || !value.trim()}>Continue</Button>
+      {backup && <Button type="button" variant="ghost" className="min-h-11 self-start px-0 underline" onClick={() => { setUseBackup(!useBackup); setValue(""); setErr(""); }}>{useBackup ? "Use the authenticator app" : "Lost your phone? Use a backup code"}</Button>}
+    </form>
+  );
+}
+
+/** Shown while setting up: the key for the app, then (after the first code) the backup codes, once. */
+export function SetupKey({ setupKey, uri }: { setupKey: string; uri: string }) {
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      <p>In an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…), add an account with this key, then enter the code it shows.</p>
+      <code className="block rounded-lg bg-muted p-2 break-all select-all">{setupKey.match(/.{1,4}/g)?.join(" ")}</code>
+      <a href={uri} className="flex min-h-11 items-center underline">On this phone? Open it in your authenticator app</a>
+    </div>
+  );
+}
+
+export function BackupCodes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm">Save these backup codes somewhere safe. Each works once if you lose your phone. They are shown only now.</p>
+      <ul className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-3 font-mono text-sm select-all">{codes.map((c) => <li key={c}>{c}</li>)}</ul>
+      <Button className="min-h-11" onClick={onDone}>I saved them</Button>
+    </div>
+  );
+}

@@ -1,13 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { account, auditEvents, session, user } from "@/db/schema";
+import { account, auditEvents, session, twoFactor, user } from "@/db/schema";
 import { getAuth, makeAuth } from "./auth";
 
 export type Role = "admin" | "agent";
 export interface StaffRow { id: string; name: string; email: string; role: Role; active: boolean; createdAt: string; lastSignIn: string | null }
 
-const audit = (actor: string, action: "staff.created" | "staff.role_changed" | "staff.deactivated" | "staff.reactivated" | "staff.password_changed" | "staff.password_reset", detail: Record<string, string>) =>
+const audit = (actor: string, action: "staff.created" | "staff.role_changed" | "staff.deactivated" | "staff.reactivated" | "staff.password_changed" | "staff.password_reset" | "staff.two_factor_reset", detail: Record<string, string>) =>
   db().insert(auditEvents).values({ leadId: null, actor, action, detail }); // ids and roles only, never emails or passwords
 
 const activeAdmins = sql`(select count(*) from ${user} where ${user.role} = 'admin' and ${user.active})`;
@@ -115,4 +115,19 @@ export async function resetPassword(userId: string, actor: string): Promise<stri
   await db().delete(session).where(eq(session.userId, userId));
   await audit(actor, "staff.password_reset", { userId });
   return tempPassword;
+}
+
+/**
+ * Admin reset for someone who lost their authenticator and backup codes: the second factor is removed and every session
+ * ends, so they enrol again at their next sign-in. Not for yourself: a stolen session must not be able to drop it.
+ */
+export async function resetTwoFactor(userId: string, actor: string, actorUserId: string): Promise<"ok" | "not_found" | "self"> {
+  if (userId === actorUserId) return "self";
+  const [u] = await db().select({ id: user.id }).from(user).where(eq(user.id, userId));
+  if (!u) return "not_found";
+  await db().update(user).set({ twoFactorEnabled: false, updatedAt: new Date() }).where(eq(user.id, userId));
+  await db().delete(twoFactor).where(eq(twoFactor.userId, userId));
+  await db().delete(session).where(eq(session.userId, userId));
+  await audit(actor, "staff.two_factor_reset", { userId });
+  return "ok";
 }
