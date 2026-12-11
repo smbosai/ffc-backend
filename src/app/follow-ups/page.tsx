@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { WarmCalls } from "@/components/WarmCalls";
 import { dollars } from "@/components/LedgerList";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -44,6 +45,7 @@ export default function FollowUps() {
         <div className="flex min-h-14 items-center gap-2 px-2"><SidebarTrigger className="md:hidden" /><h1 className="text-lg font-bold">Follow-ups</h1></div>
       </header>
       <main className="pb-safe flex max-w-2xl flex-col gap-3 p-3 pb-8">
+        <WarmCalls />
         {!data ? <p className="text-sm text-muted-foreground">Loading…</p> : <>
           <Card size="sm"><CardContent className="flex flex-col gap-1">
             <h2 className="font-semibold">New messages</h2>

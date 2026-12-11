@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BellRing, Bell, Building2, CalendarDays, Inbox, ListChecks, LogOut, Phone, Send, Settings, Sparkles, UserCog, Users, type LucideIcon } from "lucide-react";
+import { BellRing, Bell, Building2, CalendarDays, Inbox, ListChecks, LogOut, Phone, Receipt, Send, Settings, Sparkles, UserCog, Users, type LucideIcon, MapPinOff } from "lucide-react";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { PresenceSwitch } from "@/components/PresenceSwitch";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -18,9 +18,11 @@ const MAIN: Item[] = [
   { label: "Attorneys", icon: Users, href: "/attorneys" },
   { label: "Follow-ups", icon: ListChecks, href: "/follow-ups" },
   { label: "Alerts", icon: BellRing, href: "/alerts" },
+  { label: "Billing", icon: Receipt, href: "/billing", adminOnly: true },
   { label: "Calendar", icon: CalendarDays },
 ];
 const TEAM: Item[] = [
+  { label: "Coverage gaps", icon: MapPinOff, href: "/gaps", adminOnly: true },
   { label: "Staff", icon: UserCog, href: "/staff", adminOnly: true },
   { label: "Settings", icon: Settings, href: "/account/password" },
   { label: "Firm portal (demo)", icon: Building2, href: "/practice" },
@@ -63,7 +65,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <TooltipProvider>
       <SidebarProvider style={{ "--sidebar-width": "17rem" } as React.CSSProperties}>
-        <Sidebar>
+        <Sidebar className="print:hidden">
           <SidebarHeader className="pt-safe">
             <div className="flex min-h-11 items-center gap-1 px-2">
               <span className="mr-auto font-semibold tracking-tight">FaultFreeClaims</span>

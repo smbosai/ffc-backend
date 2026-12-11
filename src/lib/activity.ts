@@ -1,13 +1,15 @@
 // The admin "Activity" view: audit events as short old -> new sentences. Nothing from an event is shown unless a line
 // below picks it out, and codes must look like codes, so free text (and with it personal data) cannot leak through.
+import { CANCEL_REASONS } from "./routing/router-labels";
 import { MOVE_REASONS } from "./moves";
 import { PAUSE_REASONS } from "./receiving";
+import { BLOCKER_LABEL } from "./routing/router-labels";
 import { SPAM_CLEAR_REASONS, SPAM_LABEL, STATUS_LABEL, type AuditAction, type AuditEvent } from "./types";
 
 export const ACTIVITY_ACTIONS = [
-  "attorney.created", "attorney.updated", "firm.paused", "firm.resumed", "billing.terms_published", "billing.terms_accepted",
-  "billing.charged", "billing.credited", "billing.voided", "referral.created", "referral.confirmed_by_staff", "practice.revoked",
-  "lead.status_changed", "lead.move_reason", "lead.spam_cleared", "alert.settings",
+  "attorney.created", "attorney.updated", "firm.schedule_changed", "firm.paused", "firm.resumed", "billing.terms_published", "billing.terms_accepted",
+  "billing.charged", "billing.credited", "billing.voided", "referral.created", "referral.override", "referral.confirmed_by_staff", "practice.revoked",
+  "lead.warm_call_done", "lead.auto_assign_cancelled", "lead.status_changed", "lead.move_reason", "lead.spam_cleared", "alert.settings",
 ] as const satisfies readonly AuditAction[];
 export const ACTIVITY_LIMIT = 100;
 
@@ -30,6 +32,8 @@ export function describe(events: AuditEvent[], who: (actor: string) => string, f
         title = "Firm details changed";
         change = d.changes ? d.changes.replace(/ -> /g, " → ") : `Edited: ${(d.fields ?? "").split(",").map(code).filter(Boolean).join(", ")}`;
         break;
+      // Written by scheduleChanges from validated values only.
+      case "firm.schedule_changed": title = "Hours and caps changed"; change = (d.changes ?? "").replace(/ -> /g, " → "); break;
       case "firm.paused":
         title = "Receiving leads: ON → OFF";
         change = [`${d.by === "firm" ? "Paused by the firm" : "Paused by FFC"}: ${label(PAUSE_REASONS, d.reason)}`, /^\d{4}-\d{2}-\d{2}$/.test(d.resumeOn ?? "") ? `resumes ${d.resumeOn}` : ""].filter(Boolean).join(", ");
@@ -48,11 +52,14 @@ export function describe(events: AuditEvent[], who: (actor: string) => string, f
         change = `${money(d.cents?.replace(/^-/, ""))} ${code(d.type)}`;
         break;
       case "referral.created": title = "Lead sent to firm"; change = code(d.method) && `By ${code(d.method)}`; break;
+      case "referral.override": title = "Sent despite a warning"; change = (d.why ?? "").split(",").map((w) => label(BLOCKER_LABEL, w)).filter(Boolean).join(", "); break;
       case "referral.confirmed_by_staff": title = "Referral: waiting → acknowledged"; change = `Confirmed by ${code(d.how)}`; break;
       case "practice.revoked":
         title = "Firm access: on → removed";
         change = d.reason ? label(MOVE_REASONS, d.reason) : label({ expired: "No answer in time", declined: "Firm declined", firm_paused: "Firm was paused" }, d.why);
         break;
+      case "lead.auto_assign_cancelled": title = "Auto-assign cancelled"; change = CANCEL_REASONS[e.detail.why as keyof typeof CANCEL_REASONS] ?? ""; break;
+      case "lead.warm_call_done": title = "Warm call done"; change = "Waiting for the firm to open"; break;
       case "lead.status_changed": title = `Status: ${label(STATUS_LABEL, d.from)} → ${label(STATUS_LABEL, d.to)}`; break;
       case "lead.move_reason": title = "Reason for the move"; change = label(MOVE_REASONS, d.reason); break;
       case "lead.spam_cleared": title = "Possible spam → cleared"; change = [label(SPAM_LABEL, d.was), label(SPAM_CLEAR_REASONS, d.reason)].filter(Boolean).join("; "); break;

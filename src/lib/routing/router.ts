@@ -4,14 +4,18 @@ import { creditOnWithdraw } from "../billing/ledger";
 import { sweepFollowUps } from "../messaging/followups";
 import { usingDatabase } from "../mode";
 import { moveError } from "../moves";
-import { matchAttorneys } from "../referrals";
-import { pauses, resumeDue, type Pause } from "../receiving";
+import { termsOk } from "../billing/terms";
+import { covers } from "../referrals";
+import { isReceiving, pauses, resumeDue, type Pause } from "../receiving";
 import { store } from "../store";
-import type { Attorney, Lead } from "../types";
+import type { Attorney, Lead, Referral } from "../types";
 import { isLive } from "../types";
 import { ackDeadline, referralState } from "../practice/referral-state";
 import { alertAssigned, sweepAlerts } from "../alerts/ladder";
 import { qualify, RULES_VERSION, type Outcome } from "./qualify";
+import { BLOCKER_LABEL, type Blocker, type CancelReason } from "./router-labels";
+import { closedNow, localTime, MAX_HOLD_MS, opensAt, scheduleOf } from "./schedule";
+import { scoreOf, type Score } from "./score";
 
 export const MAX_ASSIGNMENTS_PER_HOUR = 60; // a flood goes to the staff queue, not to firms
 export const MAX_REASSIGNMENTS = 2;
@@ -20,13 +24,16 @@ export interface Routing {
   leadId: string; submittedAt: string; qualifiedAt: string | null; assignedAt: string | null; acknowledgedAt: string | null;
   outcome: Outcome | "error"; reasons: string[]; attorneyId: string; firm: string; queue: string; // queue "" = not waiting for staff
   reassigned: number;
+  queuedAt?: string; retryAt?: string; // retryAt: when a lead waiting for firms to open is tried again
+  retryTz?: string; warmCallAt?: string; // the opening firm's time zone; when staff made the warm call
+  heldSince?: string; // first time it was held: the hold limit counts from here, however often it is retried
 }
 
 const DEFAULT_PROFILE: Profile = { capacity: 20, licenseVerified: false }; // an unverified firm never gets auto-assigned
 const SAMPLE_PROFILES: Record<string, Profile> = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`sample-attorney-${n}`, { capacity: n === 3 ? 1 : 20, licenseVerified: true }]));
 
-const g = globalThis as unknown as { __ffcRouting?: { records: Map<string, Routing>; profiles: Map<string, Profile>; last: Map<string, number>; times: number[]; seq: number; pending: Set<string> } };
-const state = () => (g.__ffcRouting ??= { records: new Map(), profiles: new Map(Object.entries(SAMPLE_PROFILES)), last: new Map(), times: [], seq: 0, pending: new Set() });
+const g = globalThis as unknown as { __ffcRouting?: { records: Map<string, Routing>; profiles: Map<string, Profile>; last: Map<string, number>; credit: Map<string, number>; lastAt: Map<string, string>; times: number[]; seq: number; pending: Set<string> } };
+const state = () => (g.__ffcRouting ??= { records: new Map(), profiles: new Map(Object.entries(SAMPLE_PROFILES)), last: new Map(), credit: new Map(), lastAt: new Map(), times: [], seq: 0, pending: new Set() });
 
 /** Auto-assign switch: on only for a local sample-data dev server. Production stays OFF until Carlos and counsel approve. */
 export const autoAssignOn = () => !usingDatabase() && process.env.NODE_ENV === "development";
@@ -34,28 +41,124 @@ export const profileOf = (id: string) => state().profiles.get(id) ?? DEFAULT_PRO
 export const setProfile = (id: string, p: Profile) => { state().profiles.set(id, p); };
 export const routingRecords = () => [...state().records.values()];
 
-async function openReferrals(attorneyId: string, leads: Lead[]): Promise<number> {
-  let n = 0;
-  for (const l of leads) if (l.status === "sent_to_attorney" && (await store.referrals(l.id)).some((r) => r.attorneyId === attorneyId && (r.outcome === "pending" || r.outcome === "accepted") && !referralState(r.id).revokedAt)) n++;
-  return n;
+export { BLOCKER_LABEL, type Blocker };
+export interface Held { r: Referral; leadStatus: Lead["status"] }
+
+/** Every referral, by firm. Sample mode only, so reading them all is cheap enough. */
+export async function referralsByFirm(): Promise<Map<string, Held[]>> {
+  const out = new Map<string, Held[]>();
+  for (const l of await store.list({}))
+    for (const r of await store.referrals(l.id)) out.set(r.attorneyId, [...(out.get(r.attorneyId) ?? []), { r, leadStatus: l.status }]);
+  return out;
 }
 
-/** Eligible firms, least recently assigned first (round-robin). */
-export async function candidates(lead: Lead): Promise<Attorney[]> {
-  const leads = await store.list({});
-  const ok: Attorney[] = [];
-  for (const a of matchAttorneys(await store.attorneys(), lead)) { // active + receiving + state + language + practice + city
-    const p = profileOf(a.id);
-    if (p.licenseVerified && (await openReferrals(a.id, leads)) < p.capacity) ok.push(a);
-  }
-  return ok.sort((x, y) => (state().last.get(x.id) ?? 0) - (state().last.get(y.id) ?? 0) || x.id.localeCompare(y.id));
+/** Leads this firm was given today and this month on its own clock. One taken back unanswered does not count. */
+export function received(attorneyId: string, held: Held[], now: number): { today: number; month: number } {
+  const tz = scheduleOf(attorneyId).tz, today = localTime(now, tz).date;
+  const days = held.filter(({ r }) => !referralState(r.id).revokedAt || referralState(r.id).acknowledgedAt).map(({ r }) => localTime(Date.parse(r.sentAt), tz).date);
+  return { today: days.filter((d) => d === today).length, month: days.filter((d) => d.slice(0, 7) === today.slice(0, 7)).length };
 }
 
-const toQueue = async (r: Routing, why: string) => {
+/**
+ * Why a firm whose coverage fits would still not be given a lead. Empty = it can take one. `hoursAt` lets the gap
+ * report ask whether the firm was open when the lead came in.
+ */
+export function blockersOf(attorneyId: string, held: Held[], now: number, hoursAt: number = now): Blocker[] {
+  const out: Blocker[] = [];
+  const p = profileOf(attorneyId), s = scheduleOf(attorneyId), got = received(attorneyId, held, now);
+  if (!isReceiving(attorneyId)) out.push("paused");
+  if (!termsOk(attorneyId, now)) out.push("no_terms");
+  if (!p.licenseVerified) out.push("license");
+  if (held.filter(({ r, leadStatus }) => leadStatus === "sent_to_attorney" && (r.outcome === "pending" || r.outcome === "accepted") && !referralState(r.id).revokedAt).length >= p.capacity) out.push("at_capacity");
+  if (s.dailyCap && got.today >= s.dailyCap) out.push("daily_cap");
+  if (s.monthlyCap && got.month >= s.monthlyCap) out.push("monthly_cap");
+  const closed = closedNow(s, hoursAt);
+  if (closed) out.push(closed);
+  return out;
+}
+
+/** What a person sending by hand should be told first. Pause and terms are hard stops in refer(), not warnings. */
+export async function manualWarnings(attorneyId: string, now: number = Date.now()): Promise<Blocker[]> {
+  const held = (await referralsByFirm()).get(attorneyId) ?? [];
+  return blockersOf(attorneyId, held, now).filter((b) => ["outside_hours", "vacation", "daily_cap", "monthly_cap", "at_capacity"].includes(b));
+}
+
+export const firmScore = (held: Held[], now: number): Score => scoreOf(held.map(({ r }) => ({ r, st: referralState(r.id) })), now);
+export const lastAssignedAt = (attorneyId: string) => state().lastAt.get(attorneyId) ?? null;
+
+/**
+ * Eligible firms, best turn first. Smooth weighted round-robin: every turn each firm earns its weight and the one
+ * chosen pays the total back, so firms get leads in proportion to their weight, none is starved, and equal weights
+ * are plain round-robin.
+ */
+export async function candidates(lead: Lead, now: number = Date.now()): Promise<Attorney[]> {
+  return (await ranked(lead, now)).map((x) => x.a);
+}
+
+async function ranked(lead: Lead, now: number): Promise<{ a: Attorney; weight: number }[]> {
+  const byFirm = await referralsByFirm();
+  const s = state();
+  const owed = (x: { a: Attorney; weight: number }) => (s.credit.get(x.a.id) ?? 0) + x.weight;
+  return (await store.attorneys()).filter((a) => covers(a, lead) && !blockersOf(a.id, byFirm.get(a.id) ?? [], now).length)
+    .map((a) => ({ a, weight: firmScore(byFirm.get(a.id) ?? [], now).weight }))
+    .sort((x, y) => owed(y) - owed(x) || (s.last.get(x.a.id) ?? 0) - (s.last.get(y.a.id) ?? 0) || x.a.id.localeCompare(y.a.id));
+}
+
+const toQueue = async (r: Routing, why: string, retryAt = "") => {
   r.queue = why;
+  r.queuedAt = new Date(Date.now()).toISOString();
+  r.retryAt = retryAt || undefined;
   await store.record({ leadId: r.leadId, actor: "system:router", action: "lead.queued", detail: { why, reasons: r.reasons.join(",") } });
   return r;
 };
+
+export const WAITING = "waiting_for_open";
+
+/** When the first firm that is only shut for now could take this lead. Null = waiting would not help. */
+async function nextOpening(lead: Lead, tried: Set<string>, now: number): Promise<{ at: number; tz: string } | null> {
+  const byFirm = await referralsByFirm();
+  const times: { at: number; tz: string }[] = [];
+  for (const a of await store.attorneys()) {
+    const s = scheduleOf(a.id);
+    if (tried.has(a.id) || !covers(a, lead) || !closedNow(s, now)) continue;
+    const t = opensAt(s, now);
+    if (t && !blockersOf(a.id, byFirm.get(a.id) ?? [], t).length) times.push({ at: t, tz: s.tz }); // e.g. a daily cap has reset by then
+  }
+  return times.sort((a, b) => a.at - b.at)[0] ?? null;
+}
+
+// The person was told a firm will be in touch, so a note, a call or marking them Contacted keeps the hold.
+// Only an explicit act ends it: sending it by hand, closing it or another move out of Qualified, or Cancel auto-assign.
+const HELD_STATUSES = ["qualified", "contacted"];
+const staffActed = async (r: Routing) => (await store.audit(r.leadId)).some((e) => e.at >= r.queuedAt! && !/^(system:|practice:|intake$|ai$|ai:)/.test(e.actor)
+  && (e.action === "referral.created" || (e.action === "lead.status_changed" && !HELD_STATUSES.includes(String(e.detail.to)))));
+
+/** Staff stop the automatic assignment of a held lead, with a reason. */
+export async function cancelHold(leadId: string, actor: string, why: CancelReason): Promise<boolean> {
+  const r = state().records.get(leadId);
+  if (!r || r.queue !== WAITING) return false;
+  r.queue = ""; // claimed before any await
+  await store.record({ leadId, actor, action: "lead.auto_assign_cancelled", detail: { why } });
+  await toQueue(r, "auto_assign_cancelled");
+  return true;
+}
+
+/** A lead waiting for firms to open: drop it if staff took it over; assign it once the time has come. */
+async function retryWaiting(r: Routing, now: number): Promise<void> {
+  const due = now >= Date.parse(r.retryAt!);
+  if (due) r.queue = ""; // claimed before any await, so a second sweep leaves it alone
+  const lead = await store.get(r.leadId);
+  const live = (await store.referrals(r.leadId)).find((x) => isLive(x.outcome));
+  if (live) { Object.assign(r, { queue: "", retryAt: undefined, heldSince: undefined, warmCallAt: undefined, assignedAt: live.sentAt, attorneyId: live.attorneyId, firm: (await store.attorney(live.attorneyId))?.firm ?? "" }); return; }
+  if (!lead || !HELD_STATUSES.includes(lead.status) || (await staffActed(r))) { await toQueue(r, "staff_got_there_first"); return; }
+  if (!due) return;
+  const q = qualify(lead, new Date(now));
+  r.outcome = q.outcome; r.reasons = q.reasons;
+  if (q.outcome !== "qualified") { await toQueue(r, q.outcome); return; }
+  // A firm can only be sent a Qualified lead, so one we marked Contacted goes back first.
+  if (lead.status === "contacted" && (moveError(lead, "qualified", "system") || (await store.setStatus(r.leadId, "qualified", "system:router", "contacted")) === "conflict")) { await toQueue(r, "staff_got_there_first"); return; }
+  await assign(r, now);
+}
 
 /** Runs once per lead. Never throws and never drops: anything not assigned ends in the staff queue with a reason. */
 export async function processLead(leadId: string): Promise<Routing | null> {
@@ -83,6 +186,7 @@ export async function processLead(leadId: string): Promise<Routing | null> {
 export async function reprocess(leadId: string): Promise<Routing | null> {
   const r = state().records.get(leadId);
   if (r && (!r.queue || r.assignedAt)) return r; // assigned, or being processed right now
+  if (r?.queue === WAITING) return r; // the retry at opening looks at the answers again
   state().records.delete(leadId);
   const out = await processLead(leadId);
   if (out && r) out.submittedAt = new Date(Date.now()).toISOString();
@@ -90,23 +194,37 @@ export async function reprocess(leadId: string): Promise<Routing | null> {
 }
 
 /** Give a qualified lead to the next eligible firm that has not had it yet, through the same guards as a manual referral. */
-async function assign(r: Routing): Promise<Routing> {
+async function assign(r: Routing, now: number = Date.now()): Promise<Routing> {
   const s = state();
   s.times = s.times.filter((t) => Date.now() - t < 3600_000);
   if (s.times.length >= MAX_ASSIGNMENTS_PER_HOUR) return toQueue(r, "assignment_limit");
   const had = await store.referrals(r.leadId);
   if (had.some((x) => isLive(x.outcome))) return toQueue(r, "already_referred"); // a firm holds it: staff decide
   const tried = new Set(had.map((x) => x.attorneyId));
-  for (const a of (await candidates((await store.get(r.leadId))!)).filter((x) => !tried.has(x.id))) {
-    s.last.set(a.id, ++s.seq); // take the turn before awaiting
+  const field = (await ranked((await store.get(r.leadId))!, now)).filter((x) => !tried.has(x.a.id));
+  const total = field.reduce((n, x) => n + x.weight, 0);
+  for (const { a } of field) {
+    // take the turn before awaiting
+    s.last.set(a.id, ++s.seq);
+    for (const x of field) s.credit.set(x.a.id, (s.credit.get(x.a.id) ?? 0) + x.weight);
+    s.credit.set(a.id, s.credit.get(a.id)! - total);
     const ref = await store.refer(r.leadId, a.id, "system:router", { fields: null, method: "portal", note: `auto-assigned (${RULES_VERSION})` });
-    if (typeof ref === "string") continue;
-    r.assignedAt ??= ref.sentAt; r.attorneyId = a.id; r.firm = a.firm; r.queue = ""; s.times.push(Date.now());
+    if (typeof ref === "string") { // no lead went out, so nobody's turn was used
+      for (const x of field) s.credit.set(x.a.id, s.credit.get(x.a.id)! - x.weight);
+      s.credit.set(a.id, s.credit.get(a.id)! + total);
+      continue;
+    }
+    s.lastAt.set(a.id, ref.sentAt);
+    r.assignedAt ??= ref.sentAt; r.attorneyId = a.id; r.firm = a.firm; r.queue = ""; r.retryAt = r.heldSince = r.warmCallAt = undefined; s.times.push(Date.now());
     await alertAssigned(ref);
     await store.record({ leadId: r.leadId, actor: "system:router", action: "lead.assigned", detail: { attorneyId: a.id, version: RULES_VERSION } });
     return r;
   }
-  return toQueue(r, "no_eligible_firm");
+  const opens = await nextOpening((await store.get(r.leadId))!, tried, now);
+  if (!opens || opens.at > Date.parse(r.heldSince ?? new Date(now).toISOString()) + MAX_HOLD_MS) return toQueue(r, "no_eligible_firm");
+  r.heldSince ??= new Date(now).toISOString();
+  r.retryTz = opens.tz;
+  return toQueue(r, WAITING, new Date(opens.at).toISOString());
 }
 
 /**
@@ -117,6 +235,7 @@ export async function release(referralId: string, leadId: string, why: "expired"
   const st = referralState(referralId);
   if (st.revokedAt) return false;
   st.revokedAt = new Date(Date.now()).toISOString(); // claimed before any await
+  if (cause === "firm_paused") st.excused = true;
   const taken = await store.setReferralOutcome(referralId, why, "system:router");
   await store.record({ leadId, actor: "system:router", action: "practice.revoked", detail: { referralId, attorneyId: taken?.attorneyId ?? "", why: cause } });
   const others = (await store.referrals(leadId)).some((x) => x.id !== referralId && !referralState(x.id).revokedAt);
@@ -177,14 +296,15 @@ export function acknowledged(leadId: string, at: string) {
 export const expect = (leadId: string) => { state().pending.add(leadId); };
 
 /**
- * The once-a-minute job: reminders and staff alerts, retry unprocessed leads, and take back unanswered automatic
- * assignments, which only happens while auto-assign is on. Safe to run twice.
+ * The once-a-minute job: reminders and staff alerts, retry unprocessed leads, and, only while auto-assign is on,
+ * assign held leads and take back unanswered automatic assignments. Safe to run twice.
  */
 export async function sweep(now: number = Date.now(), reassign: boolean = autoAssignOn()): Promise<number> {
   for (const [id, pause] of [...pauses()]) if (resumeDue(pause, now)) await resumeFirm(id, "system:router", "resume_date");
   await sweepFollowUps(now);
   await sweepAlerts(now);
   for (const id of [...state().pending]) { await processLead(id); state().pending.delete(id); }
+  for (const r of reassign ? routingRecords() : []) if (r.queue === WAITING) await retryWaiting(r, now);
   let released = 0;
   for (const l of reassign ? await store.list({ status: "sent_to_attorney" }) : [])
     for (const ref of await store.referrals(l.id)) {
