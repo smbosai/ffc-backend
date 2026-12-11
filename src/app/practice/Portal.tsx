@@ -1,4 +1,5 @@
 "use client";
+import { DECLINE_AFTER_ACK } from "@/lib/messaging/outcomes";
 import { useCallback, useEffect, useState, useRef } from "react";
 import { Phone } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -168,7 +169,7 @@ function LeadRow({ row, owner, now, reload }: { row: Row; owner: boolean; now: n
   );
 }
 
-const UPDATE_ERRORS: Record<string, string> = { bad_date: "Enter a date between the referral and today.", bad_reason: "Choose a reason.", already_signed: "This lead is already marked signed. Message us.", final: "This lead already has a final answer." };
+const UPDATE_ERRORS: Record<string, string> = { already_acknowledged: DECLINE_AFTER_ACK, bad_date: "Enter a date between the referral and today.", bad_reason: "Choose a reason.", already_signed: "This lead is already marked signed. Message us.", final: "This lead already has a final answer." };
 
 function UpdateForm({ final, outcome, onSave }: { final: boolean; outcome: string; onSave: (body: Record<string, string>) => Promise<void> }) {
   const [kind, setKind] = useState("");

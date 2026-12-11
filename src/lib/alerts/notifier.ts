@@ -1,6 +1,6 @@
 // The seam to whoever sends email and texts. Sample data: MOCK ONLY, messages land in an outbox staff can read. With a
 // database, firm alerts use firmNotifier() below. Alerts must never carry anything about the person who asked for help.
-import { resendEmail } from "./resend";
+import { mailOn, sendMail } from "../mail";
 
 export interface Message { channel: "email" | "sms"; to: string; text: string }
 export interface Notifier { name: string; send(m: Message): Promise<void> }
@@ -14,8 +14,11 @@ export const notifier = (): Notifier => mockNotifier;
 /** Firm alerts with a database: real email once both are set. Email only; texts stay off (counsel). */
 export const firmNotifier = (): Notifier => {
   const from = process.env.FFC_FIRM_ALERT_FROM;
-  if (!process.env.RESEND_API_KEY || !from) return mockNotifier;
-  return { name: "resend", send: async (m) => { if (m.channel === "email") await resendEmail(from, m.to, "FaultFreeClaims: a lead is waiting", m.text); } };
+  if (!mailOn(from)) return mockNotifier;
+  return { name: "resend", send: async (m) => {
+    // Anything but "sent" throws, so the outbox tries again.
+    if (m.channel !== "email" || (await sendMail({ from, to: m.to, subject: "FaultFreeClaims: a lead is waiting", text: m.text })) !== "sent") throw new Error("not sent");
+  } };
 };
 
 /** Counsel flag: texts to firms stay OFF until approved. */

@@ -129,7 +129,7 @@ export function firmReferrals(db: Db, attorneyId: string) {
     /** Before acknowledging only: after that, a charge is disputed, not declined away. */
     decline: (referralId: string, actor: string): Promise<"ok" | "not_found" | "already_acknowledged"> =>
       locked(referralId, async (tx, r) => {
-        if (r.acknowledgedAt) return "already_acknowledged" as const;
+        if (r.acknowledgedAt || r.outcome === "accepted" || r.outcome === "signed") return "already_acknowledged" as const;
         await revokeIn(tx, referralId, actor, { outcome: "declined" });
         await record(tx, r.leadId, actor, "practice.declined", { referralId, attorneyId });
         return "ok" as const;

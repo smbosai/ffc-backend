@@ -74,11 +74,13 @@ export async function flushOutbox(db: Db, s: Sender, now = Date.now()): Promise<
   if (cannotSend(s.notifier)) return 0;
   const free = and(isNull(alertOutbox.doneAt), lt(alertOutbox.attempts, MAX_SEND_ATTEMPTS), or(isNull(alertOutbox.claimedUntil), lt(alertOutbox.claimedUntil, new Date(now))));
   const claimed = await db.update(alertOutbox).set({ claimedUntil: new Date(now + CLAIM_MS), attempts: sql`${alertOutbox.attempts} + 1` })
-    .where(and(sql`(${alertOutbox.referralId}, ${alertOutbox.kind}) in (select referral_id, kind from alert_outbox where done_at is null and attempts < ${MAX_SEND_ATTEMPTS} and (claimed_until is null or claimed_until < ${new Date(now).toISOString()}::timestamptz) order by created_at limit ${BATCH})`, free))
+    .where(and(sql`(${alertOutbox.referralId}, ${alertOutbox.kind}) in (select referral_id, kind from alert_outbox where done_at is null and attempts < ${MAX_SEND_ATTEMPTS} and (claimed_until is null or claimed_until < ${new Date(now).toISOString()}::timestamptz) order by claimed_until nulls first, created_at limit ${BATCH})`, free))
     .returning(); // one batch a run: a serverless function must finish
   let sent = 0;
   for (const o of claimed) {
     const mine = and(eq(alertOutbox.referralId, o.referralId), eq(alertOutbox.kind, o.kind));
+    // Nobody to write to yet is not a failed send: it does not use up an attempt, so the alert goes out once there is.
+    const wait = () => db.update(alertOutbox).set({ attempts: sql`${alertOutbox.attempts} - 1` }).where(mine);
     try {
       const [x] = await db.select({ r: referrals, firm: attorneys.firm, practice: leads.sourcePractice, state: leads.state }).from(referrals)
         .innerJoin(attorneys, eq(attorneys.id, referrals.attorneyId)).innerJoin(leads, eq(leads.id, referrals.leadId)).where(and(eq(referrals.id, o.referralId), unanswered));
@@ -92,7 +94,7 @@ export async function flushOutbox(db: Db, s: Sender, now = Date.now()): Promise<
           await db.update(alertOutbox).set({ sentTo: [...done] }).where(mine);
         };
         if (o.kind === "staff_alert") {
-          if (!s.staffEmail) continue; // stays queued
+          if (!s.staffEmail) { await wait(); continue; }
           await send("staff", { channel: "email", to: s.staffEmail, text: `${x.firm} has not answered: ${text}.${x.r.autoReassign ? "" : " It was sent by hand and will not move by itself."}` });
         } else {
           const active = (await s.members(x.r.attorneyId)).filter((m) => m.active);
@@ -105,7 +107,7 @@ export async function flushOutbox(db: Db, s: Sender, now = Date.now()): Promise<
           }
           // Nobody on duty or reachable: every active owner, so a lead is never silent.
           if (!done.size) for (const m of active.filter((a) => a.role === "owner")) await send(`${m.id}:email`, { channel: "email", to: m.email, text: body(m.id) });
-          if (!done.size) continue; // nobody to tell: tried again, and staff are alerted by the ladder
+          if (!done.size) { await wait(); continue; } // staff are alerted by the ladder
         }
       }
       await db.update(alertOutbox).set({ doneAt: new Date(now) }).where(mine);

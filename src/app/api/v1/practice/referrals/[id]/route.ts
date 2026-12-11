@@ -1,5 +1,5 @@
 import { noPractice, practiceStore, requirePractice } from "@/lib/practice/store";
-import { UPDATE_LABEL, type UpdateKind } from "@/lib/messaging/outcomes";
+import { DECLINE_AFTER_ACK, UPDATE_LABEL, type UpdateKind } from "@/lib/messaging/outcomes";
 import { MESSAGE_MAX } from "@/lib/messaging/threads";
 import { json } from "@/lib/session";
 import { store } from "@/lib/store";
@@ -34,5 +34,6 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/practice/ref
   else if (b?.action === "note" && typeof b.note === "string" && b.note.trim()) out = await mine.note(id, b.note.trim().slice(0, 2000));
   else return json({ ok: false, error: "invalid_action" }, 422);
   if (out === "not_found") return notFound();
+  if (out === "already_acknowledged") return json({ ok: false, error: out, message: DECLINE_AFTER_ACK }, 409);
   return out === "ok" ? json({ ok: true }) : json({ ok: false, error: out }, out === "has_contact" ? 422 : 409);
 }

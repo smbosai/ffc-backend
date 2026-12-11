@@ -230,3 +230,21 @@ test("real email: only with both settings, one request per verified member, no l
   assert.match(m.body.text, /New Car Accidents lead in FL\. Open: https:\/\/app\.example\.test\/practice#o=/);
   assert.doesNotMatch(JSON.stringify(calls.map((c) => c.body)), /FAKE Sweep|FAKE story|555019|unproven/);
 });
+
+test("declining after accepting is refused and the firm keeps the lead (database)", async () => {
+  const r = await send("staff-1", 0);
+  assert.equal(await firmReferrals(db, r.firm).acknowledge(r.ref, "m-owner"), "ok");
+  assert.equal(await firmReferrals(db, r.firm).decline(r.ref, "m-owner"), "already_acknowledged");
+  assert.deepEqual([(await row(r.ref)).revokedAt, await audits(r.lead, "practice.declined")], [null, 0]);
+});
+
+test("nobody to write to does not use up the attempts: the alert goes once there is somebody", async () => {
+  await env.db.delete(schema.alertOutbox);
+  const now = Date.now(), r = await send("staff-1", 0, now);
+  const t = sender();
+  const nobody: Sender = { ...t.s, members: async () => [] };
+  for (let i = 0; i < 8; i++) await flushOutbox(db, nobody, now + i * 3 * MIN);
+  await flushOutbox(db, t.s, now + 30 * MIN);
+  assert.deepEqual(t.sent.map((m) => m.to), ["owner@example.test", "staff@example.test"]);
+  assert.deepEqual(await queued(r.ref), ["new"]);
+});
