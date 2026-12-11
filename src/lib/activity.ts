@@ -8,7 +8,7 @@ import { SPAM_CLEAR_REASONS, SPAM_LABEL, STATUS_LABEL, type AuditAction, type Au
 export const ACTIVITY_ACTIONS = [
   "attorney.created", "attorney.updated", "firm.schedule_changed", "firm.paused", "firm.resumed", "billing.terms_published", "billing.terms_accepted",
   "billing.charged", "billing.credited", "billing.voided", "referral.created", "referral.override", "referral.confirmed_by_staff", "practice.revoked",
-  "lead.status_changed", "lead.move_reason", "lead.spam_cleared",
+  "lead.warm_call_done", "lead.status_changed", "lead.move_reason", "lead.spam_cleared",
 ] as const satisfies readonly AuditAction[];
 export const ACTIVITY_LIMIT = 100;
 
@@ -57,6 +57,7 @@ export function describe(events: AuditEvent[], who: (actor: string) => string, f
         title = "Firm access: on → removed";
         change = d.reason ? label(MOVE_REASONS, d.reason) : label({ expired: "No answer in time", declined: "Firm declined", firm_paused: "Firm was paused" }, d.why);
         break;
+      case "lead.warm_call_done": title = "Warm call done"; change = "Waiting for the firm to open"; break;
       case "lead.status_changed": title = `Status: ${label(STATUS_LABEL, d.from)} → ${label(STATUS_LABEL, d.to)}`; break;
       case "lead.move_reason": title = "Reason for the move"; change = label(MOVE_REASONS, d.reason); break;
       case "lead.spam_cleared": title = "Possible spam → cleared"; change = [label(SPAM_LABEL, d.was), label(SPAM_CLEAR_REASONS, d.reason)].filter(Boolean).join("; "); break;

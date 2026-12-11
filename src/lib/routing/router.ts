@@ -24,6 +24,7 @@ export interface Routing {
   outcome: Outcome | "error"; reasons: string[]; attorneyId: string; firm: string; queue: string; // queue "" = not waiting for staff
   reassigned: number;
   queuedAt?: string; retryAt?: string; // retryAt: when a lead waiting for firms to open is tried again
+  retryTz?: string; warmCallAt?: string; // the opening firm's time zone; when staff made the warm call
   heldSince?: string; // first time it was held: the hold limit counts from here, however often it is retried
 }
 
@@ -112,17 +113,17 @@ const toQueue = async (r: Routing, why: string, retryAt = "") => {
 
 export const WAITING = "waiting_for_open";
 
-/** When the first firm that is only shut for now could take this lead. "" = waiting would not help. */
-async function nextOpening(lead: Lead, tried: Set<string>, now: number): Promise<string> {
+/** When the first firm that is only shut for now could take this lead. Null = waiting would not help. */
+async function nextOpening(lead: Lead, tried: Set<string>, now: number): Promise<{ at: number; tz: string } | null> {
   const byFirm = await referralsByFirm();
-  const times: number[] = [];
+  const times: { at: number; tz: string }[] = [];
   for (const a of await store.attorneys()) {
     const s = scheduleOf(a.id);
     if (tried.has(a.id) || !covers(a, lead) || !closedNow(s, now)) continue;
     const t = opensAt(s, now);
-    if (t && !blockersOf(a.id, byFirm.get(a.id) ?? [], t).length) times.push(t); // e.g. a daily cap has reset by then
+    if (t && !blockersOf(a.id, byFirm.get(a.id) ?? [], t).length) times.push({ at: t, tz: s.tz }); // e.g. a daily cap has reset by then
   }
-  return times.length ? new Date(Math.min(...times)).toISOString() : "";
+  return times.sort((a, b) => a.at - b.at)[0] ?? null;
 }
 
 // Looking at a lead is not acting on it. Anything staff did to it since it was queued means it is theirs now.
@@ -204,9 +205,10 @@ async function assign(r: Routing, now: number = Date.now()): Promise<Routing> {
     return r;
   }
   const opens = await nextOpening((await store.get(r.leadId))!, tried, now);
-  if (!opens || Date.parse(opens) > Date.parse(r.heldSince ?? new Date(now).toISOString()) + MAX_HOLD_MS) return toQueue(r, "no_eligible_firm");
+  if (!opens || opens.at > Date.parse(r.heldSince ?? new Date(now).toISOString()) + MAX_HOLD_MS) return toQueue(r, "no_eligible_firm");
   r.heldSince ??= new Date(now).toISOString();
-  return toQueue(r, WAITING, opens);
+  r.retryTz = opens.tz;
+  return toQueue(r, WAITING, new Date(opens.at).toISOString());
 }
 
 /**

@@ -11,6 +11,8 @@ import { gapCsv, gapReport } from "../src/lib/routing/gaps";
 import { firmCard } from "../src/lib/routing/firm-card";
 import { GET as gaps } from "../src/app/api/v1/gaps/route";
 import { GET as adminCard, POST as adminSave } from "../src/app/api/v1/attorneys/[id]/schedule/route";
+import { warmCalls, warmScript } from "../src/lib/routing/warm-calls";
+import { POST as warmDone } from "../src/app/api/v1/leads/[id]/warm-call/route";
 import { POST as referRoute } from "../src/app/api/v1/leads/[id]/referrals/route";
 import { POST as ownerSave } from "../src/app/api/v1/practice/schedule/route";
 import type { Referral } from "../src/lib/types";
@@ -268,6 +270,30 @@ test("holds do not chain: the limit counts from the first time the lead was held
   await sweep(opens);
   assert.equal(r.queue, "no_eligible_firm");
   assert.equal(r.retryAt, undefined);
+});
+
+test("a held lead gets a warm call with a script; done is audited and changes nothing else", async (t) => {
+  const f = await newFirm("LA", { alone: true });
+  setSchedule(f.id, { ...shutToday(), tz: "America/New_York" });
+  const r = await route("LA");
+  assert.equal(r.queue, WAITING);
+  const item = (await warmCalls()).find((x) => x.leadId === r.leadId)!;
+  assert.match(item.script, /^We've received your request\. An independent attorney's office that handles car accident cases in Louisiana opens at 12:00 AM EST on \w+day and will be in touch then\. If anything changes, call us at 866-331-6985\.$/);
+  assert.doesNotMatch(item.script, new RegExp(f.firm));
+  assert.match(warmScript({ ...(await store.get(r.leadId))!, language: "es" }, r.retryAt!, "America/Chicago"), /accidentes de auto en Luisiana abre el .+ a las .+ 866-331-6985/);
+
+  const done = (token: string) => warmDone(new Request("http://x/", { method: "POST", headers: token ? { authorization: `Bearer ${token}` } : {} }), { params: Promise.resolve({ id: r.leadId }) });
+  assert.equal((await done("")).status, 401);
+  assert.equal((await done("prc_x")).status, 401);
+  const before = r.retryAt;
+  assert.equal((await done("dev-agent-token")).status, 200);
+  assert.equal((await done("dev-token")).status, 404);
+  assert.ok(!(await warmCalls()).some((x) => x.leadId === r.leadId));
+  assert.deepEqual([r.queue, r.retryAt], [WAITING, before]);
+  assert.equal((await store.audit(r.leadId)).filter((e) => e.action === "lead.warm_call_done").length, 1);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse(before!) });
+  await sweep(Date.parse(before!));
+  assert.deepEqual((await store.referrals(r.leadId)).map((x) => x.attorneyId), [f.id]); // still assigned at opening
 });
 
 test("sending by hand to a closed or capped firm warns first, then is recorded", async () => {
