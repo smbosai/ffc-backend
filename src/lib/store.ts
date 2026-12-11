@@ -1,3 +1,4 @@
+import { forgetCaller } from "./calls";
 import { DUPLICATE_DAYS, sameName, sharedContact } from "./duplicates";
 import { licenceOk, seedSampleLicences } from "./licences";
 import { canComplete, emptyOnly } from "./intake-complete";
@@ -151,6 +152,7 @@ class MemoryStore implements LeadStore {
   async eraseConsentPii(leadId: string, actor: string) {
     const l = this.leads.get(leadId);
     if (!l) return false;
+    forgetCaller(l.phone); // before anything wipes the number
     l.consentProofs = (l.consentProofs ?? []).map(({ record, hash }) => ({ record, hash }));
     this._clicks.delete(leadId);
     await this.record({ leadId, actor, action: "consent.pii_erased", detail: {} });
@@ -344,6 +346,7 @@ class MemoryStore implements LeadStore {
     const l = this.leads.get(leadId);
     if (!l) return false;
     // First, while the number is still here.
+    forgetCaller(l.phone);
     if (request.neverContact || (await this.isDoNotContact(l.phone))) {
       const hash = dncHash(l.phone);
       if (hash) await this.record({ leadId, actor, action: "dnc.hashed", detail: { phone: hash } });

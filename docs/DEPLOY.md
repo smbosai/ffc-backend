@@ -50,7 +50,7 @@ Generate each secret separately with `openssl rand -base64 32`, straight into th
 Migrations only, on the trusted machine, **never in Vercel**: `FFC_LEADS_DATABASE_URL_UNPOOLED` (direct URL, owner role).
 
 Do **not** set: `FFC_DEV_NO_AUTH`, `FFC_DEV_ORIGINS`, `FFC_SAMPLE_DATA`, `FFC_AI_MOCK`, `FFC_FIRM_SMS`,
-`FFC_ALERT_LINK_SECRET`, `FFC_APP_URL`, `FFC_BILLING_WEBHOOK_SECRET` (features that are off; each is added by the slice
+`FFC_ALERT_LINK_SECRET`, `FFC_APP_URL`, `FFC_BILLING_WEBHOOK_SECRET`, `FFC_CALLRAIL_SIGNING_KEY` (features that are off; each is added by the slice
 that turns it on). Optional tuning, defaults are fine: `FFC_ROUTING_*`, `NEXT_PUBLIC_FFC_CALLBACK_MAX_WAIT_MIN`, and (once
 `coderb/db-slices` is merged) `FFC_CHAT_RETENTION_DAYS`: days a chat transcript is kept, 1 to 365, default 30.
 
@@ -145,6 +145,12 @@ There is no `vercel.json` yet. Add this one in a reviewed commit before launch:
 { "crons": [{ "path": "/api/v1/cron/retention", "schedule": "17 6 * * *" }] }
 ```
 Vercel sends `Authorization: Bearer $CRON_SECRET` by itself when the variable is set.
+- **Health checks (`/api/v1/cron/ops`, every minute, needs Pro):** add `{ "path": "/api/v1/cron/ops", "schedule": "* * * * *" }`.
+  Needs the `ops_state` table: **its migration is generated at merge time** (`npm run db:generate`), not before.
+  On a plan with daily crons only, set `FFC_CRON_DAILY_ONLY=1`: health then warns instead of failing. Alerts are emailed only when `RESEND_API_KEY`, `FFC_OPS_ALERT_EMAIL` and
+  `FFC_OPS_ALERT_FROM` are set; otherwise they are only listed on `/ops`.
+- **Outside monitor:** point an uptime service at `/api/v1/health` (503 = database down or a cron stopped). It is the only
+  thing that notices if the whole app or all crons stop: nothing inside the app can.
 - **Retention (daily):** removes ad click ids older than 90 days.
 - **Sweeper (`/api/v1/cron/sweep`, every minute): do not schedule yet.** With a database it answers 404. Add
   `{ "path": "/api/v1/cron/sweep", "schedule": "* * * * *" }` with the slice that turns it on (needs Pro).
