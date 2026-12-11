@@ -14,6 +14,8 @@ type Data = {
   unread: { leadId: string; referralId: string; firm: string; count: number }[];
   overdue: { leadId: string; referralId: string; firm: string; daysSinceAck: number; lastFirmAt: string | null; nudgedAt: string | null }[];
   disputes: { attorneyId: string; firm: string; ref: string; amountCents: number }[];
+  licenseTasks: { referralId: string; leadId: string; firm: string; state: string; why: string; signed: boolean }[];
+  licensesDue: { attorneyId: string; firm: string; state: string; reverifyBy: string; expired: boolean }[];
 };
 const rowLink = "flex min-h-11 items-center gap-2 text-sm underline-offset-2 hover:underline";
 
@@ -32,6 +34,11 @@ export default function FollowUps() {
     void load(); // eslint-disable-line react-hooks/set-state-in-effect -- fetch on mount; state is set after the await
   }, [load, router]);
 
+  async function handled(referralId: string) {
+    const r = await api("/api/v1/followups", { method: "POST", body: JSON.stringify({ referralId, licenseHandled: true }) });
+    if (r.status === 403) setMsg("Only an admin can close this.");
+    await load();
+  }
   const late = [...(data?.overdue ?? [])].sort((a, b) => (sort === "firm" ? a.firm.localeCompare(b.firm) : 0) || b.daysSinceAck - a.daysSinceAck);
   async function ask(referralId: string) {
     const r = await api("/api/v1/followups", { method: "POST", body: JSON.stringify({ referralId }) });
@@ -47,6 +54,19 @@ export default function FollowUps() {
       <main className="pb-safe flex max-w-2xl flex-col gap-3 p-3 pb-8">
         <WarmCalls />
         {!data ? <p className="text-sm text-muted-foreground">Loading…</p> : <>
+          {data.licenseTasks.length > 0 && <Card size="sm" className="bg-red-50"><CardContent className="flex flex-col gap-2 text-red-900">
+            <h2 className="font-semibold">Urgent: firm license problem</h2>
+            <p className="text-sm">These firms still have a lead in a state where their license no longer counts. Nothing here was withdrawn.</p>
+            <ul className="flex flex-col divide-y">{data.licenseTasks.map((t) => (
+              <li key={t.referralId} className="flex items-center gap-2 py-2">
+                <Link href={`/leads/${t.leadId}`} className="mr-auto min-h-11 min-w-0 text-sm"><p className="truncate font-medium">{t.firm}</p><p className="text-xs">{t.state}: {t.why}{t.signed ? ". Signed case: ask counsel what the client must be told." : ""}</p></Link>
+                <Button variant="outline" className="min-h-11" onClick={() => void handled(t.referralId)}>Handled</Button>
+              </li>))}</ul>
+          </CardContent></Card>}
+          {data.licensesDue.length > 0 && <Card size="sm"><CardContent className="flex flex-col gap-1">
+            <h2 className="font-semibold">Licenses to re-verify</h2>
+            {data.licensesDue.map((d) => <Link key={`${d.attorneyId}:${d.state}`} href={`/attorneys/${d.attorneyId}`} className={rowLink}><span className="mr-auto">{d.firm} · {d.state}</span><span className={d.expired ? "text-red-700" : ""}>{d.expired ? "Passed" : "By"} {d.reverifyBy}</span></Link>)}
+          </CardContent></Card>}
           <Card size="sm"><CardContent className="flex flex-col gap-1">
             <h2 className="font-semibold">New messages</h2>
             {data.unread.length === 0 && <p className="text-sm text-muted-foreground">Nothing unread.</p>}

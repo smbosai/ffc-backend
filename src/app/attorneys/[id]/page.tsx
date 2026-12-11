@@ -61,7 +61,7 @@ export default function Firm({ params }: { params: Promise<{ id: string }> }) {
           await load();
           return r.status === 200;
         }} />
-        <LicenceCard key={`licences|${a.states}`} firmId={a.id} states={a.states} canEdit={admin} />
+        <LicenceCard key={`licences|${a.states}`} firmId={a.id} states={a.states} canEdit={admin} onSaved={() => setSaves((x) => x + 1)} />
         {admin && <FirmRouting key={`${a.active}|${pause?.at ?? ""}`} firmId={a.id} onSaved={() => setSaves((x) => x + 1)} />}
         {admin && <FirmSignIns firmId={a.id} />}
         {admin && <TermsCard firmId={a.id} />}

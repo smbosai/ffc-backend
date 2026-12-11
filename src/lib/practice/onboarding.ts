@@ -2,7 +2,7 @@
 // step and invite their team. It receives nothing until an admin approves the coverage (until then the record covers no
 // state) AND it has accepted terms (termsOk). SAMPLE MODE ONLY: in memory.
 import { acceptanceOf, inForce, termsFor } from "../billing/terms";
-import { licencesOf, saveLicence, type Licence } from "../licences";
+import { licenceOk, saveLicence, type Licence } from "../licences";
 import { profileOf, setProfile } from "../routing/router";
 import { store } from "../store";
 import { parseAttorney, type AttorneyInput } from "../validate";
@@ -70,8 +70,7 @@ export const pendingRequests = async () => {
   const out = [];
   for (const o of all().values()) {
     const a = await store.attorney(o.attorneyId);
-    const licences = licencesOf(o.attorneyId);
-    const unlicensed = (a?.states ?? []).filter((s) => !licences.some((l) => l.state === s));
+    const unlicensed = (a?.states ?? []).filter((s) => !licenceOk(o.attorneyId, s));
     out.push({ ...status(o), firm: a?.firm ?? "", unlicensed, current: { firm: a?.firm ?? "", contactName: a?.contactName ?? "", phone: a?.phone ?? "", email: a?.email ?? "" } });
   }
   return out.filter((o) => !o.done || o.profileChange || o.unlicensed.length);

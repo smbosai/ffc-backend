@@ -1,6 +1,7 @@
 // The admin "Activity" view: audit events as short old -> new sentences. Nothing from an event is shown unless a line
 // below picks it out, and codes must look like codes, so free text (and with it personal data) cannot leak through.
 import { CREDIT_REASONS } from "./billing/reasons";
+import { REVOKE_REASONS } from "./licences";
 import { CANCEL_REASONS } from "./routing/router-labels";
 import { MOVE_REASONS } from "./moves";
 import { PAUSE_REASONS } from "./receiving";
@@ -10,7 +11,7 @@ import { SPAM_CLEAR_REASONS, SPAM_LABEL, STATUS_LABEL, type AuditAction, type Au
 export const ACTIVITY_ACTIONS = [
   "attorney.created", "attorney.updated", "firm.schedule_changed", "firm.paused", "firm.resumed", "billing.terms_published", "billing.terms_accepted",
   "billing.charged", "billing.credited", "billing.voided", "referral.created", "referral.override", "referral.confirmed_by_staff", "practice.revoked",
-  "practice.two_factor_enrolled", "practice.two_factor_reset", "practice.two_factor_locked", "practice.devices_signed_out", "lead.warm_call_done", "lead.auto_assign_cancelled", "lead.outcome_recorded", "firm.notified_stop", "lead.status_changed", "lead.move_reason", "lead.spam_cleared", "alert.settings",
+  "practice.two_factor_enrolled", "practice.two_factor_reset", "practice.two_factor_locked", "practice.devices_signed_out", "lead.warm_call_done", "lead.auto_assign_cancelled", "lead.outcome_recorded", "firm.notified_stop", "lead.status_changed", "lead.move_reason", "lead.spam_cleared", "alert.settings", "license.verified", "license.revoked", "license.task_closed",
 ] as const satisfies readonly AuditAction[];
 export const ACTIVITY_LIMIT = 100;
 
@@ -70,6 +71,9 @@ export function describe(events: AuditEvent[], who: (actor: string) => string, f
       case "lead.status_changed": title = `Status: ${label(STATUS_LABEL, d.from)} → ${label(STATUS_LABEL, d.to)}`; break;
       case "lead.move_reason": title = "Reason for the move"; change = label(MOVE_REASONS, d.reason); break;
       case "lead.spam_cleared": title = "Possible spam → cleared"; change = [label(SPAM_LABEL, d.was), label(SPAM_CLEAR_REASONS, d.reason)].filter(Boolean).join("; "); break;
+      case "license.verified": title = "Bar license checked"; change = `${code(d.state)}, checked ${code(d.verifiedOn)}`; break;
+      case "license.revoked": title = "Bar license revoked"; change = `${code(d.state)}: ${label(REVOKE_REASONS, d.reason)}`; break;
+      case "license.task_closed": title = "License problem marked handled"; change = code(d.state); break;
       case "alert.settings": title = "Firm alert timings changed"; change = [["remind", "reminder"], ["staff", "staff alert"], ["reassign", "reassign"]].map(([k, l]) => `${l} ${code(d[k])} min`).join(", "); break;
     }
     return { id: e.id, at: e.at, who: who(e.actor), title, change, leadId: e.leadId, firm: id ? firm(id) : "" };
