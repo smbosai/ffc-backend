@@ -162,14 +162,14 @@ test("15 minutes without acknowledging: the firm loses the lead, the next firm g
   await processLead(lead.id);
   const first = (await store.referrals(lead.id))[0];
   const later = () => Date.now() + 16 * 60_000; // other tests' unanswered referrals are swept too, so check this lead
-  await sweep(Date.now() + 14 * 60_000);
+  await sweep(Date.now() + 14 * 60_000, true);
   assert.equal((await store.referrals(lead.id)).length, 1); // still inside the window
-  await sweep(later());
+  await sweep(later(), true);
   assert.equal((await store.referrals(lead.id)).length, 2);
   assert.equal((await one(req(tokens.get(first.attorneyId)!), ctx(first.id))).status, 404); // access gone
   assert.equal((await act(req(tokens.get(first.attorneyId)!, "POST", { action: "acknowledge" }), ctx(first.id))).status, 404);
-  assert.equal(await sweep(), 0); // running again right away changes nothing
-  await sweep(later()); await sweep(later()); await sweep(later());
+  assert.equal(await sweep(Date.now(), true), 0); // running again right away changes nothing
+  await sweep(later(), true); await sweep(later(), true); await sweep(later(), true);
   const refs = await store.referrals(lead.id);
   assert.equal(refs.length, 3); // first assignment + 2 reassignments, never the same firm twice
   assert.ok(refs.every((r) => r.outcome === "expired"));

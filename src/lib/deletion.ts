@@ -1,8 +1,10 @@
 // A person asks us to delete their details. Erases them from the lead and every linked duplicate and from everything
 // that copied them; keeps ids, dates, status, ledger rows, the consent seal and the audit log. Admin only.
 // [COUNSEL] retention periods, and what a firm that already holds the lead must do, are not decided.
+import { eraseAlerts } from "./alerts/ladder";
 import { eraseDisputeText } from "./billing/ledger";
 import { dncHash } from "./consent-proof";
+import { referralState } from "./practice/referral-state";
 import { containsContact, eraseThreads } from "./messaging/threads";
 import { eraseCalls } from "./phone/store";
 import { eraseFirmNotes } from "./practice/store";
@@ -40,6 +42,9 @@ export async function deleteOnRequest(leadId: string, actor: string, request: De
     eraseFirmNotes(referrals.map((r) => r.id));
     eraseDisputeText(m.id);
     eraseChat(m.id);
+    eraseAlerts(referrals.map((r) => r.id));
+    // Staff handle it from here: an erased lead must not move (and be re-billed or credited) by itself.
+    for (const r of referrals) referralState(r.id).autoReassign = false;
     // Last, because it marks the lead erased. Its notes (staff task, request note) go in with it.
     await store.eraseLead(m.id, actor, request, [
       ...(holding.length ? [`URGENT: deletion request. ${holding.join(", ")} holds this lead: tell the firm. Counsel decides what the firm must do.`] : []),

@@ -13,7 +13,7 @@ import { PRACTICE_TOKEN_PREFIX, json } from "../session";
 import { acknowledged, release } from "../routing/router";
 import { SAMPLE_ATTORNEYS, store } from "../store";
 import type { Referral } from "../types";
-import { ACK_WINDOW_MS, referralState } from "./referral-state";
+import { ackDeadline, referralState } from "./referral-state";
 
 export const practicesOn = () => !usingDatabase() && process.env.NODE_ENV !== "production";
 export const SAMPLE_PASSWORD = "sample-password-1"; // fake accounts on fake data only
@@ -89,7 +89,7 @@ export function practiceStore(actor: PracticeActor) {
   };
   const who = () => state().members.get(actor.memberId)?.name ?? "";
   const find = async (referralId: string) => (await mine()).find((r) => r.id === referralId) ?? null;
-  const ackBy = (r: Referral) => (r.sentBy === "system:router" ? new Date(Date.parse(r.sentAt) + ACK_WINDOW_MS).toISOString() : null);
+  const ackBy = (r: Referral) => { const t = ackDeadline(r); return t === null ? null : new Date(t).toISOString(); };
   const view = (r: Referral) => ({
     id: r.id, ref: leadRef(r.id), assignedAt: r.sentAt, acknowledgeBy: ackBy(r), acknowledgedAt: referralState(r.id).acknowledgedAt, outcome: r.outcome,
     summary: Object.fromEntries(SUMMARY.map((k) => [k, r.snapshot[k] ?? ""])),
@@ -216,6 +216,8 @@ export const members = (practiceId: string) =>
 
 // FFC staff and firm users are never the same account. With a database this must check the user table.
 const isStaffEmail = (email: string) => email.endsWith("@faultfreeclaims.com");
+
+export const emailTaken = (email: string) => isStaffEmail(email) || [...state().members.values()].some((m) => m.email === email) || [...state().invites.values()].some((i) => i.email === email && i.expires > Date.now());
 
 function issue(invite: Omit<Invite, "expires">): string {
   const token = randomBytes(32).toString("base64url");

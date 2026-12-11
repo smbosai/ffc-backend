@@ -6,7 +6,7 @@ process.env.FFC_SAMPLE_DATA = "1";
 
 import { POST as lift } from "../src/app/api/v1/leads/[id]/dnc/route";
 import { readdirSync, readFileSync } from "node:fs";
-import { ipHash, ipKey } from "../src/lib/consent-proof";
+import { ipHash, rateKey } from "../src/lib/consent-proof";
 import { deleteOnRequest } from "../src/lib/deletion";
 import { processLead, setProfile } from "../src/lib/routing/router";
 import { store } from "../src/lib/store";
@@ -69,12 +69,12 @@ test("the same after a deletion request; a staff-typed request is held too; spam
 
 test("rate-limit keys never hold an address, with or without the server key", (t) => {
   const ip = "203.0.113.77";
-  assert.equal(ipKey(ip), ipHash(ip).slice(0, 32));
+  assert.equal(rateKey(ip), ipHash(ip).slice(0, 32));
   process.env.FFC_LEADS_DATABASE_URL = "postgres://fake"; // no key, no sample key
   t.after(() => { delete process.env.FFC_LEADS_DATABASE_URL; });
-  assert.match(ipKey(ip), /^[0-9a-f]{32}$/);
-  assert.equal(ipKey(ip), ipKey(ip));
-  assert.notEqual(ipKey(ip), ipKey("203.0.113.78"));
+  assert.match(rateKey(ip), /^[0-9a-f]{32}$/);
+  assert.equal(rateKey(ip), rateKey(ip));
+  assert.notEqual(rateKey(ip), rateKey("203.0.113.78"));
   for (const f of readdirSync("src", { recursive: true }) as string[])
     if (/\.ts$/.test(f)) assert.doesNotMatch(readFileSync(`src/${f}`, "utf8"), /allow\(`[^`]*\$\{(clientMeta\(req\)\.)?ip[ |}]/, f);
 });

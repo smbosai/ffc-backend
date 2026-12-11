@@ -4,6 +4,9 @@ import assert from "node:assert/strict";
 
 process.env.FFC_SAMPLE_DATA = "1";
 
+import { alertAssigned, waitingOnFirms } from "../src/lib/alerts/ladder";
+import { deliver, outbox } from "../src/lib/alerts/notifier";
+import { ackDeadline } from "../src/lib/practice/referral-state";
 import { POST as erase } from "../src/app/api/v1/leads/[id]/deletion/route";
 import { charges, chargeLeadFee } from "../src/lib/billing/ledger";
 import { verifyProofs } from "../src/lib/consent-proof";
@@ -122,4 +125,24 @@ test("database erase is one transaction with the marker last: a failure writes n
   assert.deepEqual(alone, [], "no write outside the transaction");
   assert.equal(batch.at(-1)!.table, "leads");
   assert.ok(batch.some((q) => q.table === "lead_notes") && batch.some((q) => q.table === "audit_events"));
+});
+
+test("alerts for an erased lead are removed, reminders stop and it does not move by itself", async () => {
+  const l = await make("5550199008", { email: "erase8@example.com" }), other = await make("5550199009", { name: "FAKE Other Alert", email: "" });
+  const send = async (id: string) => {
+    const f = await firm();
+    await store.setStatus(id, "qualified", "t");
+    const r = await store.refer(id, f.id, "system:router", { fields: null, method: "portal", note: "" });
+    assert.ok(typeof r !== "string", String(r));
+    await alertAssigned(r);
+    // A firm with no members is told nothing, so log one message the way the ladder does.
+    await deliver({ channel: "email", to: "owner@example.com", text: "New lead in SC" }, { audience: "firm", attorneyId: f.id, referralId: r.id, kind: "new" });
+    return r;
+  };
+  const mine = await send(l.id), theirs = await send(other.id);
+  assert.equal(await deleteOnRequest(l.id, "admin-1", ASK).then((o) => typeof o), "object");
+  assert.deepEqual(outbox().filter((m) => m.referralId === mine.id), []);
+  assert.ok(outbox().some((m) => m.referralId === theirs.id));
+  assert.ok(!(await waitingOnFirms()).some((s) => s.referralId === mine.id));
+  assert.equal(ackDeadline(mine), null);
 });

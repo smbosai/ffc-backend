@@ -47,7 +47,7 @@ test("a flagged lead reaches no firm by any route", async () => {
   const key = "flag-walk-0001", id = await submit(flagged, key);
   await processLead(id); await held(id);
   assert.equal((await reprocess(id))!.queue, "needs_review"); await held(id);
-  await sweep(); await held(id);
+  await sweep(Date.now(), true); await held(id);
   // step 2, and a repeat of step 1 that tries to wipe the flag
   assert.equal((await intakeRoute(req(site(key), "POST", { step: 2, spam_suspect: false, email: "a@example.com" }))).status, 200);
   await submit(body, key);
@@ -106,7 +106,7 @@ test("a paused or resumed firm, and no terms, change nothing: the flag is checke
   await pauseFirm(a.id, { by: "ffc", reason: "other", note: "", resumeOn: "" }, "t");
   assert.equal(await store.refer(id, a.id, "dev", { fields: null, method: "email", note: "" }), "possible_spam");
   await resumeFirm(a.id, "t");
-  await sweep(); await held(id);
+  await sweep(Date.now(), true); await held(id);
 });
 
 test("if a referral ever existed on a flagged lead, staff cannot confirm it and nothing is charged", async () => {

@@ -71,6 +71,6 @@ test("an owner can pause and resume their own firm; the resume date turns it bac
   assert.equal((await firmSwitch(req(three.token, { on: true }))).status, 200);
   await firmSwitch(req(three.token, { ...off, resumeOn: soon }));
   assert.equal(pauseOf(three.a.id, Date.now() + 3 * 86_400_000), null);
-  await sweep(Date.now() + 3 * 86_400_000);
+  await sweep(Date.now() + 3 * 86_400_000, true);
   assert.equal(pauseOf(three.a.id), null);
 });
