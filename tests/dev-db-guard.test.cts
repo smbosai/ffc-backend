@@ -14,7 +14,7 @@ const put = (file: string, text: string) => { mkdirSync(dirname(file), { recursi
 const prod = "postgresql://o:PRODSECRET@ep-prod-pooler.neon.tech/neondb?sslmode=require&x=1";
 const back = "postgresql://o:PRODSECRET@ep-back.neon.tech/neondb";
 const qa = "postgresql://o:QASECRET@ep-qa.neon.tech/ffc_qa";
-put(join(top, ".env"), `FFC_LEADS_DATABASE_URL="${prod}"\nFFC_BACKEND_DATABASE_URL_UNPOOLED="${back}"\nOTHER_STORE_URL="postgres://u:p@h/x"\nFFC_LEADS_AUTH_SECRET=from-dotenv\n`);
+put(join(top, ".env"), `FFC_LEADS_DATABASE_URL="${prod}"\nFFC_BACKEND_DATABASE_URL_UNPOOLED="${back}"\nOTHER_STORE_URL="postgres://u:p@h/x"\nFFC_LEADS_AUTH_SECRET=from-dotenv\nRESEND_API_KEY=MAILSECRET\n`);
 put(join(app, "node_modules/next/dist/bin/next"), `console.log(JSON.stringify({ argv: process.argv.slice(2), env: process.env }));\n`);
 mkdirSync(join(app, "scripts"), { recursive: true });
 for (const f of ["dev.mjs", "db-guard.mjs"]) copyFileSync(join(__dirname, "..", "scripts", f), join(app, "scripts", f));
@@ -43,6 +43,8 @@ test("FFC_DEV_DATABASE_URL or --db=qa gives that database and no other database 
   assert.equal(direct.status, 0, direct.said);
   assert.equal(direct.given!.env.FFC_LEADS_DATABASE_URL, qa);
   assert.equal(direct.given!.env.FFC_LEADS_AUTH_SECRET, "from-dotenv");
+  assert.equal(direct.given!.env.RESEND_API_KEY, ""); // the workspace key never reaches a dev server
+  assert.equal(dev({ FFC_DEV_DATABASE_URL: qa, RESEND_API_KEY: "typed" }).given!.env.RESEND_API_KEY, "typed");
   assert.deepEqual(direct.given!.argv.slice(-2), ["-p", "3999"]);
   assert.doesNotMatch(JSON.stringify(direct.given!.env), /PRODSECRET|OTHER_STORE_URL":"p/);
   assert.doesNotMatch(direct.said, /QASECRET|neon\.tech/);

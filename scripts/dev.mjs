@@ -1,7 +1,7 @@
 // Dev server. By default: in-memory fake data, no .env, no database.
 // Usage: node scripts/dev.mjs [-p 3220]
 // A database only when you ask: FFC_DEV_DATABASE_URL=… in the shell, or --db=qa (FFC_LEADS_QA_DATABASE_URL). Then the
-// workspace .env is read too (Next only reads .env inside this folder), without any database setting in it.
+// workspace .env is read too (Next only reads .env inside this folder), without any database setting or mail key in it.
 // FFC_ENV_FILE overrides the search. A production database is refused (scripts/db-guard.mjs).
 import { existsSync } from "node:fs";
 import { spawn } from "node:child_process";
@@ -22,6 +22,7 @@ const local = [".env.development.local", ".env.local", ".env.development", ".env
 for (const source of [process.env, ...[...files, ...local].map(readEnvFile)])
   for (const [name, value] of Object.entries(source)) if (isDbSetting(name, value)) env[name] = "";
 env.FFC_LEADS_DATABASE_URL = db.url;
+env.RESEND_API_KEY ??= ""; // no real email from a dev server: only a key typed in the shell sends, never one from a .env file
 if (db.url) {
   for (const [name, value] of Object.entries(files.length ? readEnvFile(files[0]) : {})) if (!isDbSetting(name, value)) env[name] ??= value;
   console.warn(`Dev server on the database in ${db.from}.`);
