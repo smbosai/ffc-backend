@@ -10,6 +10,7 @@ import { pinTerms, termsOk } from "./billing/terms";
 import { isLive, liveBlock, auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralOutcome, type ReferralMethod, type ShareableField } from "./types";
 import { clickIdCutoff, type ClickIds } from "./click-ids";
 import { answersProof, consentProof, dncHash } from "./consent-proof";
+import { isNewAfterStop, STOP_ACTIONS, stoppedAt, type StopEvent } from "./dnc";
 import { ERASED_NAME, ERASED_TEXT, PERSONAL_FIELDS, type DeletionRequest } from "./types";
 import { type AttorneyInput, type IntakeInput, type QualifierPatch } from "./validate";
 import { usingDatabase } from "./mode";
@@ -34,6 +35,8 @@ export interface LeadStore {
   activity(of: { leadId: string } | { attorneyId: string }, limit: number): Promise<AuditEvent[]>;
   /** Has this phone number told us to stop? The one DNC check: referral and the screens both use it. */
   isDoNotContact(phone: string): Promise<boolean>;
+  /** Only for a lead with newAfterStop: lifts the number's stop and lets this request lead its case. */
+  clearStop(leadId: string, actor: string): Promise<boolean>;
   /** Every lead of the same case (the lead itself included), oldest first. */
   caseOf(leadId: string): Promise<Lead[]>;
   /** Same phone or email, not yet in this case: what staff may merge. */
@@ -239,10 +242,22 @@ class MemoryStore implements LeadStore {
   }
   async record(e: Omit<AuditEvent, "id" | "at">) { this._audit.push({ ...e, id: uid(), at: now() }); }
   // By number, not by lead: a duplicate or later lead from the same phone is covered too.
+  private stops(): StopEvent[] {
+    return this._audit.filter((e) => (STOP_ACTIONS as readonly string[]).includes(e.action))
+      .map((e) => ({ action: e.action, at: e.at, leadId: e.leadId ?? "", number: dncNumber(this.leads.get(e.leadId ?? "")?.phone ?? ""), hash: e.detail.phone ?? "" }));
+  }
   async isDoNotContact(phone: string) {
-    const number = dncNumber(phone);
-    const hash = dncHash(phone);
-    return !!number && this._audit.some((e) => (e.action === "sms.opt_out" && dncNumber(this.leads.get(e.leadId ?? "")?.phone ?? "") === number) || (!!hash && e.action === "dnc.hashed" && e.detail.phone === hash));
+    return stoppedAt(this.stops(), dncNumber(phone), dncHash(phone)) !== null;
+  }
+  async clearStop(leadId: string, actor: string) {
+    const l = this.leads.get(leadId);
+    if (!l || !(await this.mark(l)).newAfterStop) return false;
+    await this.record({ leadId, actor, action: "dnc.cleared", detail: { reason: "new_consent", phone: dncHash(l.phone) } });
+    // The new request leads its case, unless a firm already holds the person.
+    const all = this.members(l);
+    if (all.length > 1 && !all.some((m) => this._referrals.some((r) => r.leadId === m.id && isLiveReferral(r))))
+      for (const x of all) x.duplicateOf = x === l ? undefined : l.id;
+    return true;
   }
   private members(l: Lead): Lead[] {
     const root = l.duplicateOf ?? l.id;
@@ -345,7 +360,9 @@ class MemoryStore implements LeadStore {
     return true;
   }
   private async mark(l: Lead) {
-    l.doNotContact = Boolean(l.erasure) || (await this.isDoNotContact(l.phone));
+    const events = this.stops(), stop = stoppedAt(events, dncNumber(l.phone), dncHash(l.phone));
+    l.doNotContact = Boolean(l.erasure) || stop !== null;
+    l.newAfterStop = stop !== null && isNewAfterStop(l, stop, events) ? stop : undefined;
     l.chatEngaged = this._audit.some((e) => e.action === "chat.engaged" && e.leadId === l.id);
     return l;
   }

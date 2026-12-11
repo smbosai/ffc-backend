@@ -8,6 +8,7 @@ import { MoveReasonDialog, type PendingMove } from "@/components/MoveReasonDialo
 import { FAULT_LABEL, OTHER_PARTY_LABEL, STATUSES, STATUS_LABEL, WHEN_LABEL, type AuditEvent, type Lead, type LeadStatus, type Note } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
 import { DeletionCard } from "@/components/DeletionCard";
+import { NewConsentBanner } from "@/components/NewConsentBanner";
 import { DuplicateCard } from "@/components/DuplicateCard";
 import { ValueCard } from "@/components/LeadValue";
 import { CallOutcomes } from "@/components/CallOutcomes";
@@ -75,7 +76,9 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
         <div className="flex items-center justify-between"><StatusBadge status={l.status} />
           <span className="text-xs text-slate-500">{new Date(l.createdAt).toLocaleString()}</span></div>
         {l.spamSuspect && <SpamHold lead={l} onChanged={load} />}
-        {l.doNotContact ? (
+        {l.newAfterStop ? (
+          <NewConsentBanner leadId={l.id} stoppedAt={l.newAfterStop} receivedAt={l.createdAt} onCleared={load} />
+        ) : l.doNotContact ? (
           <p className="rounded-lg bg-red-100 p-3 text-sm font-semibold text-red-900">Do not contact: this person asked us to stop. Do not call, text or email.</p>
         ) : (
           <div className="grid grid-cols-2 gap-2">

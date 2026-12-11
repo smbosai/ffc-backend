@@ -191,6 +191,8 @@ export async function processLead(leadId: string): Promise<Routing | null> {
   const r: Routing = { leadId, submittedAt: lead.createdAt, qualifiedAt: null, assignedAt: null, acknowledgedAt: null, outcome: "error", reasons: [], attorneyId: "", firm: "", queue: "", reassigned: 0 };
   s.records.set(leadId, r); // claimed before any await below, so a second run does nothing
   try {
+    // Saved, not routed: staff decide whether the new consent lifts the earlier stop.
+    if (lead.newAfterStop) return await toQueue(r, "asked_to_stop_before");
     if (lead.duplicateOf) await feedFirst(lead);
     const q = qualify(lead);
     r.outcome = q.outcome; r.reasons = q.reasons;

@@ -9,6 +9,7 @@ import { db } from "@/db";
 import { aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
 import { referBlock } from "./moves";
 import { liveBlock, auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
+import { isNewAfterStop, STOP_ACTIONS, stoppedAt, type StopEvent } from "./dnc";
 import { ERASED_NAME, ERASED_TEXT, PERSONAL_FIELDS, type DeletionRequest } from "./types";
 import { clickIdCutoff } from "./click-ids";
 import { answersProof, consentProof, dncHash } from "./consent-proof";
@@ -19,6 +20,8 @@ import type { IntakeMeta, LeadStore } from "./store";
 
 type Row = typeof leads.$inferSelect;
 const iso = (d: Date) => d.toISOString();
+
+const dncNumber = (phone: string) => phone.replace(/\D/g, "").slice(-10);
 
 function toLead(r: Row): Lead {
   return {
@@ -59,12 +62,13 @@ export class DbStore implements LeadStore {
       f.practice && eq(leads.sourcePractice, f.practice), f.language && eq(leads.language, f.language),
     ].filter(Boolean) as ReturnType<typeof eq>[];
     const rows = await db().select().from(leads).where(c.length ? and(...c) : undefined).orderBy(desc(leads.createdAt)).limit(500);
-    return rows.map(toLead);
+    const events = await this.stops();
+    return rows.map((r) => this.marked(toLead(r), events));
   }
   async get(id: string) {
     if (!uuidRe.test(id)) return null;
     const [r] = await db().select().from(leads).where(eq(leads.id, id));
-    return r ? toLead(r) : null;
+    return r ? this.marked(toLead(r), await this.stops()) : null;
   }
   async completeIntake(key: string, answers: Answers, formId = "get-started-step2") {
     const [row] = await db().select().from(leads).where(eq(leads.intakeKey, key));
@@ -170,12 +174,23 @@ export class DbStore implements LeadStore {
     return rows.map((e) => ({ id: e.id, leadId: e.leadId, actor: e.actor, action: e.action as AuditEvent["action"], detail: e.detail, at: iso(e.at) }));
   }
   // Not built: needs the by-number DNC table (roadmap, with the DB tables). Nothing writes an opt-out in DB mode yet.
-  // By number only for erased people (their hashed record); other opt-outs are per lead until texting is built.
+  private async stops(): Promise<StopEvent[]> {
+    const rows = await db().select({ e: auditEvents, phone: leads.phone }).from(auditEvents).leftJoin(leads, eq(leads.id, auditEvents.leadId))
+      .where(inArray(auditEvents.action, [...STOP_ACTIONS])).orderBy(asc(auditEvents.at));
+    return rows.map(({ e, phone }) => ({ action: e.action, at: iso(e.at), leadId: e.leadId ?? "", number: dncNumber(phone ?? ""), hash: (e.detail as Record<string, string>).phone ?? "" }));
+  }
   async isDoNotContact(phone: string): Promise<boolean> {
-    const hash = dncHash(phone);
-    if (!hash) return false;
-    const [e] = await db().select({ id: auditEvents.id }).from(auditEvents).where(and(eq(auditEvents.action, "dnc.hashed"), sql`${auditEvents.detail}->>'phone' = ${hash}`)).limit(1);
-    return Boolean(e);
+    return stoppedAt(await this.stops(), dncNumber(phone), dncHash(phone)) !== null;
+  }
+  private marked(l: Lead, events: StopEvent[]): Lead {
+    const stop = stoppedAt(events, dncNumber(l.phone), dncHash(l.phone));
+    return { ...l, doNotContact: Boolean(l.erasure) || stop !== null, newAfterStop: stop !== null && isNewAfterStop(l, stop, events) ? stop : undefined };
+  }
+  async clearStop(leadId: string, actor: string) {
+    const l = await this.get(leadId);
+    if (!l?.newAfterStop) return false;
+    await this.record({ leadId, actor, action: "dnc.cleared", detail: { reason: "new_consent", phone: dncHash(l.phone) } });
+    return true;
   }
   async eraseLead(leadId: string, actor: string, request: DeletionRequest) {
     const l = await this.get(leadId);
