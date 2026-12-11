@@ -49,6 +49,10 @@ Staff routes need `Authorization: Bearer <token>`; no token means 401.
   Do not `source` the `.env` in bash (the URLs contain `&`).
 - **Production fails closed:** with no `FFC_LEADS_DATABASE_URL` (or a database but no `FFC_LEADS_AUTH_SECRET`) every `/api/v1` route returns 503. The in-memory store and dev token exist only in dev with no database configured.
 
+## Emails
+Every email uses one layout (`src/lib/mail-layout.ts`); the words are in `src/lib/mail-templates.ts`. To look at all of them with
+fake data, without sending anything: `node scripts/render-email-previews.mjs <folder>`.
+
 ## Roles
 `admin` (manage attorney clients and staff) and `agent` (work leads, send referrals). Server-enforced; the role lives on the Better Auth user (`role`, default `agent`, never settable by a client). `GET /api/v1/me` returns the caller's role.
 - New staff: `STAFF_ROLE=admin node --env-file=<temp env file> node_modules/tsx/dist/cli.mjs scripts/create-staff.cts` (default agent).

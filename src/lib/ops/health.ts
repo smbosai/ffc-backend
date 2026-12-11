@@ -1,6 +1,7 @@
 // "No lost leads": checks that run every minute and tell staff when something has stopped. Alerts carry lead ids and
 // counts only, never a name, number or anything a person told us. One alert per condition per hour.
 import { sendMail } from "../mail";
+import { opsAlertMail } from "../mail-templates";
 import { deliver } from "../alerts/notifier";
 import { book } from "../routing/book";
 import { WAITING } from "../routing/router";
@@ -83,7 +84,7 @@ async function firstThisHour(condition: string) {
 }
 
 /** A real email, only when all three settings are there. Everything else about alerts works without them. */
-const email = (text: string) => sendMail({ from: process.env.FFC_OPS_ALERT_FROM, to: process.env.FFC_OPS_ALERT_EMAIL ?? "", subject: "FaultFreeClaims alert", text });
+const email = (text: string) => sendMail({ from: process.env.FFC_OPS_ALERT_FROM, to: process.env.FFC_OPS_ALERT_EMAIL ?? "", ...opsAlertMail(text) });
 
 export interface Alert extends Problem { at: string }
 export const recentAlerts = async () => (await opsGet<Alert[]>("alerts")) ?? [];

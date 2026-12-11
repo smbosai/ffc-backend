@@ -209,7 +209,7 @@ test("real email: only with both settings, one request per verified member, no l
   let status = 500;
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     calls.push({ url, auth: (init.headers as Record<string, string>).authorization, body: Object.fromEntries(init.body as URLSearchParams) as (typeof calls)[number]["body"] });
-    return new Response("{}", { status });
+    return Response.json({ id: "m" }, { status });
   });
   t.after(() => { delete process.env.MAILGUN_API_KEY; delete process.env.FFC_FIRM_ALERT_FROM; });
   process.env.MAILGUN_API_KEY = "stub-not-a-key";
