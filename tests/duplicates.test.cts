@@ -173,7 +173,7 @@ test("merge is only for one person, and never joins two live referrals", async (
 });
 
 test("a related pair: an admin may say it is one person; a fee billed twice to a firm is credited as a duplicate", async () => {
-  // The double-bill credit does not depend on the firm's own credit list.
+  // The double-bill credit does not depend on the firm's own credit list ("duplicate" is left off here).
   const f = await firm({ creditReasons: [] }), g = await firm();
   const a = await named("(864) 555-0290", "William Ford"), b = await named("(864) 555-0290", "Bill Ford");
   assert.equal(b.relatedTo, a.id);

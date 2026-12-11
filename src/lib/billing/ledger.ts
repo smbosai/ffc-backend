@@ -47,13 +47,11 @@ export async function chargeLeadFee(r: Referral, actor: string) {
 /** Two leads turned out to be one person: a firm billed for both keeps one fee (the live referral's, else the first). */
 export async function creditDuplicates(leadIds: string[], actor: string) {
   const refs = (await Promise.all(leadIds.map((id) => store.referrals(id)))).flat();
-  const fees = refs.filter((r) => chargeOf(r.id, "lead_fee")?.status === "accrued" && !chargeOf(r.id, "credit"))
+  const fees = refs.filter((r) => { const c = chargeOf(r.id, "lead_fee"); return c && c.status !== "void" && !chargeOf(r.id, "credit"); })
     .sort((a, b) => Number(!!referralState(a.id).revokedAt) - Number(!!referralState(b.id).revokedAt) || a.sentAt.localeCompare(b.sentAt));
   const kept = new Set<string>();
-  // Credited whatever the firm's credit list says: this is our correction of a double bill, not a withdrawal.
   for (const r of fees) {
-    const c = chargeOf(r.id, "lead_fee")!;
-    if (kept.has(r.attorneyId)) await add(r, "credit", -c.amountCents, c.termsVersion, actor);
+    if (kept.has(r.attorneyId)) await creditOnWithdraw(r, "duplicate_person", actor); // always credited (./reasons)
     else kept.add(r.attorneyId);
   }
 }
