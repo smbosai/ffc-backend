@@ -3,6 +3,7 @@ export const ACK_WINDOW_MS = 15 * 60_000; // [CARLOS] 24/7 or business hours
 export interface ReferralState {
   acknowledgedAt: string | null; revokedAt: string | null; confirmedBy?: "phone" | "email";
   autoReassign?: boolean; windowMs?: number; // fixed when the firm is alerted (../alerts/ladder)
+  excused?: boolean; // we took it back, not the firm's miss
 }
 
 /** The ladder's timings. A change applies to referrals made after it. */

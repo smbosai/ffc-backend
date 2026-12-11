@@ -11,7 +11,7 @@ import { PRACTICES, STATES } from "@/lib/practices";
 import { LedgerList, type LedgerRow } from "./LedgerList";
 
 type Override = { state: string; practice: string; leadFeeCents: number | null; signedFeeCents: number | null };
-type Version = { version: number; effectiveOn: string; current: boolean; text: string; acceptedAt: string | null; terms: { leadFeeCents: number; signedFeeCents: number; monthlyFeeCents: number; monthlyStart: string; monthlyEnd: string; billingDay: number; dueDays: number; overrides: Override[]; notes: string } };
+type Version = { version: number; effectiveOn: string; current: boolean; text: string; acceptedAt: string | null; terms: { leadFeeCents: number; signedFeeCents: number; monthlyFeeCents: number; monthlyStart: string; monthlyEnd: string; billingDay: number; dueDays: number; prorate: boolean; overrides: Override[]; notes: string } };
 type Data = { versions: Version[]; receivingAllowed: boolean; signedFee: boolean; ledger: LedgerRow[] };
 const toDollars = (c: number) => (c / 100).toString();
 const toCents = (v: string) => Math.round(Number(v || 0) * 100);
@@ -25,6 +25,7 @@ export function TermsCard({ firmId }: { firmId: string }) {
   const [o, setO] = useState({ state: "", practice: "", lead: "" });
   const [msg, setMsg] = useState("");
   const [why, setWhy] = useState("");
+  const [prorate, setProrate] = useState(true);
   const load = useCallback(async () => { const r = await api<Data>(`/api/v1/attorneys/${firmId}/terms`); if (r.status === 200) setData(r.data); }, [firmId]);
   useEffect(() => { void load(); }, [load]); // eslint-disable-line react-hooks/set-state-in-effect -- fetch on mount
   if (!data) return null; // not an admin, or billing is not available
@@ -32,13 +33,13 @@ export function TermsCard({ firmId }: { firmId: string }) {
   const latest = data.versions[0];
   const start = () => {
     const t = latest?.terms;
-    setMsg(""); setWhy(""); setOverrides(t?.overrides ?? []);
+    setMsg(""); setWhy(""); setProrate(t?.prorate ?? true); setOverrides(t?.overrides ?? []);
     setForm({ effectiveOn: new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10), lead: toDollars(t?.leadFeeCents ?? 0), signed: toDollars(t?.signedFeeCents ?? 0), monthly: toDollars(t?.monthlyFeeCents ?? 0), monthlyStart: t?.monthlyStart ?? "", monthlyEnd: t?.monthlyEnd ?? "", billingDay: String(t?.billingDay ?? 1), dueDays: String(t?.dueDays ?? 15), notes: "" });
   };
   async function publish(e: React.FormEvent) {
     e.preventDefault();
     if (!form) return;
-    const r = await api<{ error?: string }>(`/api/v1/attorneys/${firmId}/terms`, { method: "POST", body: JSON.stringify({ effectiveOn: form.effectiveOn, leadFeeCents: toCents(form.lead), signedFeeCents: toCents(form.signed), monthlyFeeCents: toCents(form.monthly), monthlyStart: form.monthlyStart || undefined, monthlyEnd: form.monthlyEnd || undefined, billingDay: Number(form.billingDay), dueDays: Number(form.dueDays), notes: form.notes, overrides, noticeReason: why }) });
+    const r = await api<{ error?: string }>(`/api/v1/attorneys/${firmId}/terms`, { method: "POST", body: JSON.stringify({ effectiveOn: form.effectiveOn, leadFeeCents: toCents(form.lead), signedFeeCents: toCents(form.signed), monthlyFeeCents: toCents(form.monthly), monthlyStart: form.monthlyStart || undefined, monthlyEnd: form.monthlyEnd || undefined, billingDay: Number(form.billingDay), dueDays: Number(form.dueDays), notes: form.notes, overrides, prorate, noticeReason: why }) });
     if (r.status !== 201) { setMsg(ERRORS[r.data.error ?? ""] ?? "Could not publish."); return; }
     setForm(null); setMsg("Published. The firm's owner must accept it."); await load();
   }
@@ -66,6 +67,7 @@ export function TermsCard({ firmId }: { firmId: string }) {
             {data.signedFee && <div>{field("signed", "Flat fee per signed case (USD)", "number")}<p className="text-xs text-amber-700">Requires counsel approval per state.</p></div>}
             {field("monthly", "Monthly fee (USD)", "number")}
             {toCents(form.monthly) > 0 && <>{field("monthlyStart", "Monthly fee starts", "date")}{field("monthlyEnd", "Monthly fee ends (optional)", "date")}</>}
+            {toCents(form.monthly) > 0 && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5" checked={prorate} onChange={(e) => setProrate(e.target.checked)} />Charge part months by the day</label>}
             {field("billingDay", "Billing day of month", "number")}
             {field("dueDays", "Days to pay", "number")}
           </div>
