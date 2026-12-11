@@ -8,7 +8,7 @@ import { addAcceptance, addTerms, parseTerms, textHash } from "../src/lib/billin
 import { licenceOk, parseLicence, saveLicence } from "../src/lib/licences";
 import { licencesDue, licenceTasks } from "../src/lib/licence-tasks";
 import { firmCard } from "../src/lib/routing/firm-card";
-import { processLead } from "../src/lib/routing/router";
+import { processLead, routingRecords } from "../src/lib/routing/router";
 import { store } from "../src/lib/store";
 
 const req = (token: string, body?: object) => new Request("http://x", { method: body ? "POST" : "GET", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
@@ -30,6 +30,12 @@ async function lead(state: string, status: "qualified" | "new" = "qualified") {
   const l = await store.create({ name: `FAKE Person ${n}`, phone: `555019${String(1000 + n)}`, email: "", bestTime: "", accidentType: "Car Accidents", date: date(0), where: "", description: "", policeReport: "", injured: "yes", treatment: "", fault: "no", represented: "no", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state, city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
   await store.setStatus(l.id, status, "t");
   return l.id;
+}
+// Auto-assign is on only in development; a re-route needs it.
+async function autoOn<T>(run: () => Promise<T>): Promise<T> {
+  const env = process.env as Record<string, string | undefined>, before = env.NODE_ENV;
+  env.NODE_ENV = "development";
+  try { return await run(); } finally { if (before === undefined) delete env.NODE_ENV; else env.NODE_ENV = before; }
 }
 const refer = async (leadId: string, firmId: string) => store.refer(leadId, firmId, "t", { fields: null, method: "portal", note: "" });
 
@@ -102,7 +108,7 @@ for (const reason of ["suspended", "disbarred"]) test(`${reason}: unsigned leads
   const other = await licensedFirm(`FAKE ${reason} Backup`, state);
   // A lapse first takes nothing back; raising it to suspended/disbarred does.
   assert.deepEqual(await (await licences(req("dev-token", { revoke: { state, reason: "lapsed" } }), ctx(bad))).json(), { ok: true, withdrawn: 0, rerouted: 0 });
-  assert.deepEqual(await (await licences(req("dev-token", { revoke: { state, reason } }), ctx(bad))).json(), { ok: true, withdrawn: 1, rerouted: 1 });
+  assert.deepEqual(await autoOn(async () => (await licences(req("dev-token", { revoke: { state, reason } }), ctx(bad))).json()), { ok: true, withdrawn: 1, rerouted: 1 });
 
   const refs = await store.referrals(open);
   assert.deepEqual(refs.map((r) => [r.attorneyId, r.outcome]).sort(), [[bad, "withdrawn"], [other, "pending"]].sort());
@@ -120,4 +126,15 @@ test("disbarred with no other licensed firm: the lead goes back to staff", async
   assert.deepEqual(await (await licences(req("dev-token", { revoke: { state: "TN", reason: "disbarred" } }), ctx(bad))).json(), { ok: true, withdrawn: 1, rerouted: 0 });
   assert.equal((await store.get(id))!.status, "qualified");
   assert.ok((await store.notes(id)).some((x) => x.body.startsWith("URGENT: taken back from FAKE Only Firm")));
+});
+
+test("with auto-assign off, a take-back never moves the lead to another firm: it waits for staff", async () => {
+  const bad = await licensedFirm("FAKE Off Firm", "LA");
+  const id = await lead("LA");
+  await refer(id, bad);
+  await licensedFirm("FAKE Off Backup", "LA");
+  assert.deepEqual(await (await licences(req("dev-token", { revoke: { state: "LA", reason: "suspended" } }), ctx(bad))).json(), { ok: true, withdrawn: 1, rerouted: 0 });
+  assert.deepEqual((await store.referrals(id)).map((r) => r.outcome), ["withdrawn"]);
+  assert.equal(routingRecords().find((r) => r.leadId === id)?.queue, "firm_license_revoked");
+  assert.equal((await store.get(id))!.status, "qualified");
 });
