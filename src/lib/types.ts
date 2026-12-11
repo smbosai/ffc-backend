@@ -136,6 +136,8 @@ export const isLive = (outcome: ReferralOutcome) => !["declined", "expired", "wi
  * One live referral per lead and firm, ever. A second FIRM at the same time needs an admin's reason (`alsoReason`);
  * the router never gives one, so it never adds a second live referral.
  */
+/** Why a second firm too. A fixed list: it goes into the permanent audit log. */
+export const ALSO_REASONS = { person_asked: "The person asked for another firm", separate_claim: "A separate kind of claim", co_counsel: "The firms work together", first_unresponsive: "The first firm is not responding" } as const;
 export const liveBlock = (existing: { attorneyId: string; outcome: ReferralOutcome }[], attorneyId: string, alsoReason?: string) => {
   const live = existing.filter((r) => isLive(r.outcome));
   return live.some((r) => r.attorneyId === attorneyId) ? ("already_referred" as const) : live.length && !alsoReason ? ("other_firm" as const) : null;
@@ -169,7 +171,8 @@ export interface DeletionRequest {
   requestedBy: keyof typeof DELETION_REQUESTERS; channel: keyof typeof DELETION_CHANNELS; verification: keyof typeof DELETION_VERIFICATIONS;
   note: string; neverContact: boolean;
 }
-export type Erasure = DeletionRequest & { at: string; by: string };
+// Codes only: what staff typed goes into an ordinary note, which can itself be erased.
+export type Erasure = Omit<DeletionRequest, "note"> & { at: string; by: string };
 export const ERASED_NAME = "Deleted on request";
 export const ERASED_TEXT = "[erased on request]";
 /** Lead fields that hold personal details (also the keys blanked in what was shared with a firm). */

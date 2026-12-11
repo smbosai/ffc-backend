@@ -10,6 +10,7 @@ import { aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referr
 import { referBlock } from "./moves";
 import { liveBlock, auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
 import { isNewAfterStop, STOP_ACTIONS, stoppedAt, type StopEvent } from "./dnc";
+import type { AuditAction } from "./types";
 import { ERASED_NAME, ERASED_TEXT, PERSONAL_FIELDS, type DeletionRequest } from "./types";
 import { clickIdCutoff } from "./click-ids";
 import { answersProof, consentProof, dncHash } from "./consent-proof";
@@ -21,6 +22,7 @@ import type { IntakeMeta, LeadStore } from "./store";
 type Row = typeof leads.$inferSelect;
 const iso = (d: Date) => d.toISOString();
 
+const noQuery = (url: string) => url.split(/[?#]/)[0];
 const dncNumber = (phone: string) => phone.replace(/\D/g, "").slice(-10);
 
 function toLead(r: Row): Lead {
@@ -90,7 +92,6 @@ export class DbStore implements LeadStore {
   }
   async clearSpam(id: string, actor: string, reason: string) {
     const before = await this.get(id);
-    if (before?.erasure) return null;
     if (!before?.spamSuspect) return null;
     const [r] = await db().update(leads).set({ spamSuspect: "", updatedAt: new Date() }).where(and(eq(leads.id, id), ne(leads.spamSuspect, ""))).returning();
     if (!r) return null; // someone else cleared it first: one audit entry, not two
@@ -192,28 +193,34 @@ export class DbStore implements LeadStore {
     await this.record({ leadId, actor, action: "dnc.cleared", detail: { reason: "new_consent", phone: dncHash(l.phone) } });
     return true;
   }
-  async eraseLead(leadId: string, actor: string, request: DeletionRequest) {
+  // One transaction (neon-http runs a batch as one), the "erased" marker last: a failure changes nothing, and a retry works.
+  async eraseLead(leadId: string, actor: string, request: DeletionRequest, tasks: string[] = []) {
     const l = await this.get(leadId);
     if (!l) return false;
-    if (request.neverContact || (await this.isDoNotContact(l.phone))) {
-      const hash = dncHash(l.phone);
-      if (hash) await this.record({ leadId, actor, action: "dnc.hashed", detail: { phone: hash } });
-    }
+    const hash = request.neverContact || (await this.isDoNotContact(l.phone)) ? dncHash(l.phone) : "";
+    const log = (action: AuditAction, detail: Record<string, string>) => db().insert(auditEvents).values({ leadId, actor, action, detail });
+    const shared = await db().select().from(referrals).where(eq(referrals.leadId, leadId));
     const { utm_term: _term, utm_content: _content, ...utm } = l.source.utm; // eslint-disable-line @typescript-eslint/no-unused-vars
-    await db().update(leads).set({
-      name: ERASED_NAME, phone: "", email: "", where: "", description: "", otherPartyCompany: "", consentUserAgent: "", consentIp: "", utm,
-      erasure: { ...request, at: new Date().toISOString(), by: actor }, updatedAt: new Date(),
-    }).where(eq(leads.id, leadId));
-    await db().update(notes).set({ body: ERASED_TEXT }).where(eq(notes.leadId, leadId));
-    await db().update(aiSuggestions).set({ fields: {}, unmapped: {}, transcript: [] }).where(eq(aiSuggestions.leadId, leadId));
-    await db().update(aiSuggestions).set({ status: "rejected" }).where(and(eq(aiSuggestions.leadId, leadId), eq(aiSuggestions.status, "pending")));
-    for (const r of await db().select().from(referrals).where(eq(referrals.leadId, leadId))) {
-      const snapshot = { ...r.snapshot };
-      for (const k of PERSONAL_FIELDS) if (snapshot[k]) snapshot[k] = ERASED_TEXT;
-      await db().update(referrals).set({ snapshot, note: "" }).where(eq(referrals.id, r.id));
-    }
-    await this.eraseConsentPii(leadId, actor);
-    await this.record({ leadId, actor, action: "lead.erased", detail: { requestedBy: request.requestedBy, channel: request.channel, verification: request.verification } });
+    const { note: _note, ...codes } = request; // eslint-disable-line @typescript-eslint/no-unused-vars
+    await db().batch([
+      log("lead.erased", { requestedBy: request.requestedBy, channel: request.channel, verification: request.verification }),
+      ...(hash ? [log("dnc.hashed", { phone: hash })] : []),
+      db().update(notes).set({ body: ERASED_TEXT }).where(eq(notes.leadId, leadId)),
+      db().update(aiSuggestions).set({ fields: {}, unmapped: {}, transcript: [] }).where(eq(aiSuggestions.leadId, leadId)),
+      db().update(aiSuggestions).set({ status: "rejected" }).where(and(eq(aiSuggestions.leadId, leadId), eq(aiSuggestions.status, "pending"))),
+      ...shared.map((r) => {
+        const snapshot = { ...r.snapshot };
+        for (const k of PERSONAL_FIELDS) if (snapshot[k]) snapshot[k] = ERASED_TEXT;
+        return db().update(referrals).set({ snapshot, note: "" }).where(eq(referrals.id, r.id));
+      }),
+      ...tasks.map((body) => db().insert(notes).values({ leadId, author: actor, body })),
+      db().update(leads).set({
+        name: ERASED_NAME, phone: "", email: "", where: "", description: "", otherPartyCompany: "", consentUserAgent: "", consentIp: "", utm,
+        sourceUrl: noQuery(l.source.url), consentSourceUrl: noQuery(l.consent.sourceUrl),
+        consentProofs: (l.consentProofs ?? []).map(({ record, hash: sealed }) => ({ record, hash: sealed })), clickIds: null,
+        erasure: { ...codes, at: new Date().toISOString(), by: actor }, updatedAt: new Date(),
+      }).where(eq(leads.id, leadId)),
+    ]);
     return true;
   }
   // Duplicate cases are sample mode only: they need a duplicate_of column (migration after review).
@@ -277,6 +284,7 @@ export class DbStore implements LeadStore {
   async updateQualifier(id: string, patch: QualifierPatch, actor: string) {
     if (!uuidRe.test(id)) return null;
     const before = await this.get(id);
+    if (before?.erasure) return null;
     const { accidentDate, ...rest } = patch;
     const [r] = await db().update(leads).set({
       ...rest, ...(rest.accidentType !== undefined ? { sourcePractice: practiceSlug("", rest.accidentType) } : {}), ...(accidentDate !== undefined ? { accidentDate: accidentDate || null } : {}),

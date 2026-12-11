@@ -9,7 +9,10 @@ import { charges, chargeLeadFee } from "../src/lib/billing/ledger";
 import { verifyProofs } from "../src/lib/consent-proof";
 import { deleteOnRequest } from "../src/lib/deletion";
 import { addMessage, thread } from "../src/lib/messaging/threads";
+import { useDbForTests } from "../src/db";
 import { store } from "../src/lib/store";
+import { DbStore } from "../src/lib/store-db";
+import { getTableName } from "drizzle-orm";
 import type { DeletionRequest } from "../src/lib/types";
 import { callbackOrder } from "../src/lib/value/lead-score";
 import { parseAnswers, parseIntake } from "../src/lib/validate";
@@ -85,4 +88,38 @@ test("admin only, fixed answers and a confirm; the note may not repeat their det
   assert.equal((await store.get(l.id))!.name, "FAKE Erase Person");
   assert.equal((await call(good)).status, 200);
   assert.ok((await store.audit(l.id)).some((e) => e.action === "lead.erased" && e.detail.verification === "email_reply"));
+});
+
+test("a failure midway can be retried; only a completed erase says already; the typed note stays erasable", async (t) => {
+  const a = await make("5550199006", { email: "erase6@example.com" }), b = await make("5550199006", { email: "erase6@example.com" });
+  const real = store.eraseLead.bind(store);
+  let calls = 0;
+  t.mock.method(store, "eraseLead", async (...args: Parameters<typeof real>) => { if (++calls === 2) throw new Error("boom"); return real(...args); });
+  const ask = { ...ASK, note: "FAKE caller sounded sure" };
+  await assert.rejects(deleteOnRequest(a.id, "admin-1", ask), /boom/);
+  const left = [(await store.get(a.id))!, (await store.get(b.id))!].filter((l) => !l.erasure);
+  assert.equal(left.length, 1);
+  const out = await deleteOnRequest(a.id, "admin-1", ask);
+  assert.ok(typeof out !== "string" && out.erased === 1);
+  assert.equal(await deleteOnRequest(a.id, "admin-1", ask), "already");
+  assert.doesNotMatch(JSON.stringify([await store.audit(a.id), (await store.get(a.id))!.erasure, await store.audit(b.id)]), /sounded sure/);
+});
+
+test("database erase is one transaction with the marker last: a failure writes nothing", async (t) => {
+  const row = { id: "11111111-1111-4111-8111-111111111111", createdAt: new Date(), updatedAt: new Date(), status: "new", name: "FAKE Db Person", phone: "5550199007", email: "", where: "", description: "", state: "SC", city: "", language: "en", consentAt: new Date(), consentProofs: [], utm: {}, sourceUrl: "/x?a=1", consentSourceUrl: "/x?a=1", erasure: null };
+  const alone: string[] = [];
+  let batch: { op: string; table: string; values?: Record<string, unknown> }[] = [];
+  const write = (op: string, table: unknown) => {
+    const q = { op, table: getTableName(table as never), values: undefined as Record<string, unknown> | undefined,
+      set(v: Record<string, unknown>) { q.values = v; return q; }, values_: null, where() { return q; },
+      then() { alone.push(`${op} ${q.table}`); } };
+    return Object.assign(q, { values: (v: Record<string, unknown>) => { (q as { values: unknown }).values = v; return q; } });
+  };
+  const read = (rows: unknown[]) => { const q = { from: (tb: unknown) => read(getTableName(tb as never) === "leads" ? [row] : []), leftJoin: () => q, where: () => q, orderBy: () => q, limit: () => q, then: (f: (r: unknown[]) => unknown) => f(rows) }; return q; };
+  useDbForTests({ select: () => read([]), update: (tb: unknown) => write("update", tb), insert: (tb: unknown) => write("insert", tb), batch: async (list: typeof batch) => { batch = list; throw new Error("boom"); } });
+  t.after(() => useDbForTests(null));
+  await assert.rejects(new DbStore().eraseLead(row.id, "admin-1", ASK, ["task"]), /boom/);
+  assert.deepEqual(alone, [], "no write outside the transaction");
+  assert.equal(batch.at(-1)!.table, "leads");
+  assert.ok(batch.some((q) => q.table === "lead_notes") && batch.some((q) => q.table === "audit_events"));
 });

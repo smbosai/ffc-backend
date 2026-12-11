@@ -67,7 +67,7 @@ export interface LeadStore {
   /** For a deletion request: removes the personal values and click ids from the consent record. The seals stay. */
   eraseConsentPii(leadId: string, actor: string): Promise<boolean>;
   /** Blanks one lead's personal details everywhere this store holds them (see ./deletion). */
-  eraseLead(leadId: string, actor: string, request: DeletionRequest): Promise<boolean>;
+  eraseLead(leadId: string, actor: string, request: DeletionRequest, tasks?: string[]): Promise<boolean>;
   /** Staff say a flagged lead is real. Null if there is no such flagged lead. */
   clearSpam(id: string, actor: string, reason: string): Promise<Lead | null>;
   /** AI proposals. The AI never edits the lead: staff accept (optionally with edits) or reject. */
@@ -339,7 +339,7 @@ class MemoryStore implements LeadStore {
     await this.record({ leadId, actor: "system", action: "lead.updated", detail: { fields: fields.join(","), from: fromId, ref: mark.ref } });
     return fields;
   }
-  async eraseLead(leadId: string, actor: string, request: DeletionRequest) {
+  async eraseLead(leadId: string, actor: string, request: DeletionRequest, tasks: string[] = []) {
     const l = this.leads.get(leadId);
     if (!l) return false;
     // First, while the number is still here.
@@ -350,12 +350,15 @@ class MemoryStore implements LeadStore {
     for (const k of PERSONAL_FIELDS) l[k] = k === "name" ? ERASED_NAME : "";
     l.consent.userAgent = ""; l.consent.ip = "";
     delete l.source.utm.utm_term; delete l.source.utm.utm_content;
-    l.erasure = { ...request, at: now(), by: actor };
-    l.updatedAt = l.erasure.at;
+    l.source.url = l.source.url.split(/[?#]/)[0]; l.consent.sourceUrl = l.consent.sourceUrl.split(/[?#]/)[0];
     for (const n of this._notes) if (n.leadId === leadId) n.body = ERASED_TEXT;
     for (const s of this._suggestions) if (s.leadId === leadId) Object.assign(s, { fields: {}, unmapped: {}, transcript: [], status: s.status === "pending" ? "rejected" : s.status });
     for (const r of this._referrals) if (r.leadId === leadId) { for (const k of PERSONAL_FIELDS) if (r.snapshot[k]) r.snapshot[k] = ERASED_TEXT; r.note = ""; }
     await this.eraseConsentPii(leadId, actor);
+    for (const body of tasks) await this.addNote(leadId, actor, body);
+    const { note: _note, ...codes } = request; // eslint-disable-line @typescript-eslint/no-unused-vars
+    l.erasure = { ...codes, at: now(), by: actor }; // last: only a completed erase counts
+    l.updatedAt = l.erasure.at;
     await this.record({ leadId, actor, action: "lead.erased", detail: { requestedBy: request.requestedBy, channel: request.channel, verification: request.verification } });
     return true;
   }

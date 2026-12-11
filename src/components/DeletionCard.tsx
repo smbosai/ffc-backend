@@ -18,7 +18,7 @@ export function DeletionCard({ lead, onChanged }: { lead: Lead; onChanged: () =>
   if (lead.erasure) return (
     <section className="rounded-xl bg-amber-100 p-3 text-sm text-amber-900">
       <h2 className="font-semibold">Details erased on request, {new Date(lead.erasure.at).toLocaleDateString()}</h2>
-      <p>Asked by {DELETION_REQUESTERS[lead.erasure.requestedBy]} · {DELETION_CHANNELS[lead.erasure.channel]} · {DELETION_VERIFICATIONS[lead.erasure.verification]}{lead.erasure.note && ` · ${lead.erasure.note}`}</p>
+      <p>Asked by {DELETION_REQUESTERS[lead.erasure.requestedBy]} · {DELETION_CHANNELS[lead.erasure.channel]} · {DELETION_VERIFICATIONS[lead.erasure.verification]}</p>
       {message && <p role="status">{message}</p>}
     </section>
   );
