@@ -8,6 +8,8 @@ import { addMessage } from "./threads";
 
 export const UPDATE_LABEL = { contacted: "Contacted client", consultation: "Consultation set", signed: "Signed / retained", not_signed: "Not signed", unreachable: "Unable to reach" } as const;
 export type UpdateKind = keyof typeof UPDATE_LABEL;
+/** Decline is only for a lead the firm has not accepted. After that the credit rules apply. */
+export const DECLINE_AFTER_ACK = "Already accepted: record the outcome with a reason, or dispute the charge under Billing.";
 export const NOT_SIGNED_REASONS = { no_case: "No viable case", client_declined: "The person chose not to hire us", other_lawyer: "The person went to another lawyer", conflict: "Conflict of interest", other: "Other" } as const;
 const OUTCOME: Record<UpdateKind, ReferralOutcome> = { contacted: "accepted", consultation: "accepted", signed: "signed", not_signed: "declined", unreachable: "no_response" };
 

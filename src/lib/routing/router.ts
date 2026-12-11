@@ -17,6 +17,7 @@ import { ackDeadline, referralState } from "../practice/referral-state";
 import { alertAssigned, sweepAlerts } from "../alerts/ladder";
 import { qualify, RULES_VERSION, type Outcome } from "./qualify";
 import { BLOCKER_LABEL, type Blocker, type CancelReason } from "./router-labels";
+import { beat } from "../ops/state";
 import { closedNow, localTime, MAX_HOLD_MS, opensAt, scheduleOf } from "./schedule";
 import { scoreOf, type Score } from "./score";
 
@@ -268,7 +269,7 @@ async function assign(r: Routing, now: number = Date.now()): Promise<Routing> {
  * assignment moves on to the next firm; otherwise, or after MAX_REASSIGNMENTS, the lead goes back to staff.
  */
 export async function release(referralId: string, leadId: string, why: "expired" | "declined", cause: string = why, pausedBy?: "ffc" | "firm"): Promise<boolean> {
-  if (!(await store.revokeReferral(referralId, "system:router", { outcome: why, reason: cause, excused: cause === "firm_paused", pausedBy }))) return false;
+  if (!(await store.revokeReferral(referralId, "system:router", { outcome: why, reason: cause, excused: cause === "firm_paused", pausedBy, unopened: true }))) return false;
   const taken = await store.referral(referralId);
   await store.record({ leadId, actor: "system:router", action: "practice.revoked", detail: { referralId, attorneyId: taken?.attorneyId ?? "", why: cause } });
   const trail = await store.referralTrail(leadId);
@@ -369,6 +370,7 @@ export const expect = (leadId: string) => { state().pending.add(leadId); };
  * assign held leads and take back unanswered automatic assignments. Safe to run twice.
  */
 export async function sweep(now: number = Date.now(), reassign: boolean = autoAssignOn()): Promise<number> {
+  await beat("sweep", now);
   for (const [id, pause] of [...pauses()]) if (resumeDue(pause, now)) await resumeFirm(id, "system:router", "resume_date");
   await sweepFollowUps(now);
   await sweepAlerts(now);

@@ -56,8 +56,8 @@ test("a signed-in firm owner is refused by every staff API route", async () => {
   const { requireStaff } = require("../src/lib/session") as typeof import("../src/lib/session");
   assert.equal(await requireStaff(as(firmToken)), null);
   const routes = files(join(root, "src/app/api/v1"), "route.ts");
-  // Not staff routes: sign-in, invites, the firm's own area, the scheduler and the payment webhook.
-  const notStaff = /^(practice\/|cron\/|billing\/webhook\/|webhooks\/)/;
+  // Not staff routes: sign-in, invites, the firm's own area, the scheduler, the webhooks, and /health (public: up or down only).
+  const notStaff = /^(practice\/|cron\/|billing\/webhook\/|webhooks\/|health\/)/;
   let tried = 0;
   for (const file of routes) {
     const name = relative(join(root, "src/app/api/v1"), file);
@@ -133,7 +133,7 @@ test("an account with no role is refused everywhere: staff routes and the firm p
   assert.deepEqual([await requireStaff(as(token)), await requirePractice(as(token)), await L.firm.requireFirmUser(as(token))], [null, null, null]);
   for (const file of files(join(root, "src/app/api/v1"), "route.ts")) {
     const name = relative(join(root, "src/app/api/v1"), file);
-    if (/^(cron\/|billing\/webhook\/|webhooks\/)/.test(name)) continue; // secrets and signatures, not accounts
+    if (/^(cron\/|billing\/webhook\/|webhooks\/|health\/)/.test(name)) continue; // secrets and signatures, not accounts; health is public
     const mod = require(file) as Record<string, (r: Request, c: unknown) => Promise<Response>>;
     for (const method of ["GET", "POST", "PATCH", "PUT", "DELETE"]) {
       if (!mod[method]) continue;

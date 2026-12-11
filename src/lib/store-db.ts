@@ -7,6 +7,7 @@ import { and, asc, desc, eq, ne, or, sql, inArray, notInArray, gte, isNotNull, i
 import { db, withTxDb } from "@/db";
 import { chatSessions, aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
 import { auditChanges, type AiSuggestion, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type ReferralMethod, type ReferralOutcome, type ReferralTrail, type Revoke, type ShareableField } from "./types";
+import { eraseAlertRows } from "./repo/alerts";
 import { activeStops, liftStop, numberStopped, stopNumber } from "./repo/do-not-contact";
 import { isNewAfterStop, STOP_ACTIONS, type StopEvent } from "./dnc";
 import type { AuditAction } from "./types";
@@ -216,6 +217,7 @@ export class DbStore implements LeadStore {
     const { note: _note, ...codes } = request; // eslint-disable-line @typescript-eslint/no-unused-vars
     await withTxDb((d) => d.transaction(async (tx) => {
       const log = (action: AuditAction, detail: Record<string, string>) => tx.insert(auditEvents).values({ leadId, actor, action, detail });
+      await eraseAlertRows(tx as unknown as Parameters<typeof eraseAlertRows>[0], leadId);
       for (const step of [
         log("consent.pii_erased", {}),
         log("lead.erased", { requestedBy: request.requestedBy, channel: request.channel, verification: request.verification }),

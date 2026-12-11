@@ -13,10 +13,14 @@ export const DEFAULT_LADDER: LadderSettings = { remindMin: 5, staffMin: 10, reas
 const l = globalThis as unknown as { __ffcLadderSettings?: LadderSettings };
 export const ladderSettings = (): LadderSettings => l.__ffcLadderSettings ?? DEFAULT_LADDER;
 export function saveLadderSettings(b: unknown): LadderSettings | null {
+  const v = parseLadder(b);
+  return v && (l.__ffcLadderSettings = v);
+}
+export function parseLadder(b: unknown): LadderSettings | null {
   const d = b as Partial<LadderSettings> | null;
   const v = [d?.remindMin, d?.staffMin, d?.reassignMin];
   if (!v.every((x) => Number.isInteger(x) && x! >= 1 && x! <= 120) || !(v[0]! < v[1]! && v[1]! < v[2]!)) return null;
-  return (l.__ffcLadderSettings = { remindMin: v[0]!, staffMin: v[1]!, reassignMin: v[2]! });
+  return { remindMin: v[0]!, staffMin: v[1]!, reassignMin: v[2]! };
 }
 
 const g = globalThis as unknown as { __ffcReferralState?: Map<string, ReferralState> };

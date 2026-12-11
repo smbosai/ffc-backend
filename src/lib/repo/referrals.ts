@@ -6,6 +6,7 @@ import * as schema from "../../db/schema";
 import { referBlock } from "../moves";
 import { covers, snapshotOf } from "../referrals";
 import { DEFAULT_SHARED, isLive, liveBlock, type ReferralMethod, type ReferralOutcome, type Revoke, type ShareableField } from "../types";
+import { startAlerts } from "./alerts";
 import { numberStopped } from "./do-not-contact";
 import { firmRepo, type Db } from "./firm";
 import { toAttorney, toLead, toReferral } from "./rows";
@@ -67,6 +68,7 @@ export function sendReferral(db: Db, leadId: string, attorneyId: string, actor: 
     const [r] = await tx.insert(referrals).values({ leadId, attorneyId, sentBy: actor, method: o.method, sharedFields: fields, snapshot: snapshotOf(lead, fields), note: o.note, termsVersion, sentAt: new Date(now) }).returning();
     await tx.update(leads).set({ status: "sent_to_attorney", updatedAt: new Date(now) }).where(eq(leads.id, leadId));
     await record(tx, leadId, actor, "referral.created", { attorneyId, method: o.method, fields: fields.join(","), ...(o.alsoReason ? { alsoReason: o.alsoReason } : {}) });
+    await startAlerts(tx, r);
     return toReferral(r, a.firm);
   });
 }

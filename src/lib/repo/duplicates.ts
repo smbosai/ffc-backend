@@ -3,8 +3,9 @@
 import { and, asc, eq, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import * as schema from "../../db/schema";
 import { DUPLICATE_DAYS, sameName, sharedContact } from "../duplicates";
+import { isTestLead, TEST_KEY } from "../test-lead";
+import { toLead } from "./rows";
 import { isLive, type ReferralOutcome } from "../types";
-import { TEST_KEY } from "../test-lead";
 import { numberStopped } from "./do-not-contact";
 import type { Db } from "./firm";
 import { caseIds, lockKey } from "./referrals";
@@ -60,7 +61,7 @@ export function linkNewLead(db: Db, leadId: string, now = Date.now()) {
   return db.transaction(async (t) => {
     const tx = t as unknown as Db;
     const seen = await get(tx, leadId);
-    if (!seen) return;
+    if (!seen || isTestLead(toLead(seen))) return; // a test lead is never linked to a real person
     // Two requests from one person at the same moment: the second waits here and then sees the first.
     for (const key of [`phone:${seen.phone.replace(/\D/g, "").slice(-10)}`, `email:${seen.email.trim().toLowerCase()}`].filter((k) => !k.endsWith(":"))) await lockKey(tx, key);
     const matches = await contactMatches(tx, seen, new Date(now - DUPLICATE_DAYS * 86_400_000));

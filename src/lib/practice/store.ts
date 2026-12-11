@@ -3,7 +3,7 @@
 // Tenant rule: practiceStore(actor) is the only way practice routes reach data, and the firm id comes from the session.
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { invoiceById, invoices, view as invoiceView, type Invoice } from "../billing/invoices";
-import { billingStatus, charges, chargeLeadFee, chargeOf, leadRef, openDispute } from "../billing/ledger";
+import { billingStatus, charges, chargeLeadFee, leadRef, openDispute } from "../billing/ledger";
 import { isFinal } from "../messaging/followups";
 import { recordUpdate, type UpdateKind } from "../messaging/outcomes";
 import { addMessage, containsContact, markRead, thread, unread } from "../messaging/threads";
@@ -225,12 +225,14 @@ export function practiceStore(actor: PracticeActor) {
       await chargeLeadFee(r, `practice:${actor.memberId}`);
       return "ok";
     },
-    async decline(referralId: string): Promise<"ok" | "not_found" | "already_charged"> {
+    async decline(referralId: string): Promise<"ok" | "not_found" | "already_acknowledged"> {
       const r = await find(referralId);
       if (!r) return "not_found";
-      if (chargeOf(r.id, "lead_fee")) return "already_charged"; // after acknowledging, a charge is disputed, not declined away
+      const accepted = () => Boolean(referralState(r.id).acknowledgedAt) || r.outcome === "accepted" || r.outcome === "signed";
+      if (accepted()) return "already_acknowledged";
+      // release() takes it back only if still unaccepted: only then is it declined.
+      if (!(await release(r.id, r.leadId, "declined"))) return referralState(r.id).acknowledgedAt ? "already_acknowledged" : "not_found";
       await audit(actor, "practice.declined", r.leadId, { referralId });
-      await release(r.id, r.leadId, "declined");
       return "ok";
     },
     async outcome(referralId: string, kind: UpdateKind, date: string, reason: string) {
