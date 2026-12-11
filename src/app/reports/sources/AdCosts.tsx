@@ -68,7 +68,7 @@ export function AdCosts({ costs, spend, onChange }: { costs: CostRow[]; spend: S
       {spend.length > 0 && (
         <ul className="text-sm">{spend.map((s) => (
           <li key={s.id} className="flex items-center justify-between gap-2 border-b">
-            <span className="break-all">{month(s.month)} · {LABEL[s.channel]}{s.campaign && ` · ${s.campaign}`}: <span className="tabular-nums">{usd(s.cents)}</span></span>
+            <span className="min-w-0 break-words">{month(s.month)} · {LABEL[s.channel]}{s.campaign && ` · ${s.campaign}`}: <span className="tabular-nums">{usd(s.cents)}</span></span>
             <Button variant="ghost" className="min-h-11" onClick={() => void remove(s)}>Remove</Button>
           </li>
         ))}</ul>
