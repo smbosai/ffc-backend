@@ -42,6 +42,7 @@ Staff routes need `Authorization: Bearer <token>`; no token means 401.
 - Dev server: `node scripts/dev.mjs -p 3220` runs on in-memory fake data with the dev login (password `dev-password`): no `.env`, no database.
   For a database, ask for it: `--db=qa` (uses `FFC_LEADS_QA_DATABASE_URL` only) or `FFC_DEV_DATABASE_URL=…` in the shell; the rest of the
   workspace `.env` is then read, never its database settings, and a production host is refused. `scripts/seed-fake.cts` takes the same two.
+  Never make a dev or QA database as a Neon branch of production: it gets its own host, so nothing here can catch it, and it holds real people's data.
   Email is always off in this dev server: the mail key, senders and alert addresses are blanked, even if your shell has them.
   Do not `source` the `.env` in bash (the URLs contain `&`).
 - **Production fails closed:** with no `FFC_LEADS_DATABASE_URL` (or a database but no `FFC_LEADS_AUTH_SECRET`) every `/api/v1` route returns 503. The in-memory store and dev token exist only in dev with no database configured.

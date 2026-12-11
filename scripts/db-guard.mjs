@@ -11,7 +11,7 @@ export const isDbSetting = (name, value = "") => /DATABASE|POSTGRES|NEON|^PG(HOS
 
 /** The Neon endpoint a URL points at: its host, pooled or not. "" if it cannot be read. */
 export const endpoint = (url) => {
-  try { return new URL(url).hostname.toLowerCase().replace(/\.$/, "").replace(/^([^.]+)-pooler(?=\.|$)/, "$1"); } catch { return ""; }
+  try { return decodeURIComponent(new URL(url).hostname).toLowerCase().replace(/\.$/, "").replace(/^([^.]+)-pooler(?=\.|$)/, "$1"); } catch { return ""; }
 };
 
 // A file that is there but cannot be read throws: without it the production host is unknown.
@@ -33,7 +33,9 @@ export function urlRefusal(url, root, env = {}) {
   let u;
   try { u = new URL(url); } catch { return "it is not a database URL"; }
   if (!/^postgres(ql)?:$/.test(u.protocol) || !u.hostname) return "it is not a postgres URL";
-  if (u.searchParams.has("host") || u.searchParams.has("hostaddr")) return "it names its host twice (?host=)";
+  // Each of these can send the connection somewhere other than the host in the URL (options carries Neon's endpoint=).
+  if (["host", "hostaddr", "options"].some((p) => u.searchParams.has(p))) return "it names a second destination (?host=, ?hostaddr= or ?options=)";
+  if (!endpoint(url)) return "its host cannot be read";
   let sources;
   try { sources = [env, ...[...envFilesAbove(root), env.FFC_ENV_FILE].filter(Boolean).map(readEnvFile)]; } catch { return "a .env file cannot be read, so the production host is unknown"; }
   for (const source of sources) for (const name of PRODUCTION) {

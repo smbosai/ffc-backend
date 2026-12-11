@@ -68,7 +68,7 @@ test("email is off in every mode, whether the settings come from a .env file or 
 });
 
 test("a production host is refused, pooled or direct, and nothing is printed or started", () => {
-  const bad = [prod, "postgresql://a:PRODSECRET@EP-PROD.neon.tech./other_qa", "postgres://a:PRODSECRET@ep-back-pooler.neon.tech/ffc_qa", "postgres://a:PRODSECRET@ep-qa.neon.tech/ffc_qa?host=ep-prod.neon.tech", "https://ep-qa.neon.tech/x", "nonsense"];
+  const bad = [prod, "postgresql://a:PRODSECRET@EP-PROD.neon.tech./other_qa", "postgres://a:PRODSECRET@ep-back-pooler.neon.tech/ffc_qa", "postgres://a:PRODSECRET@ep-qa.neon.tech/ffc_qa?host=ep-prod.neon.tech", "postgres://a:PRODSECRET@ep-qa.neon.tech/ffc_qa?options=endpoint%3Dep-prod", "postgres://a:PRODSECRET@ep-prod.neon.tech%2E/ffc_qa", "postgres://a:PRODSECRET@ep%2Dprod.neon.tech/ffc_qa", "https://ep-qa.neon.tech/x", "nonsense"];
   for (const url of bad) for (const { status, said, given } of [dev({ FFC_DEV_DATABASE_URL: url }), dev({ FFC_LEADS_QA_DATABASE_URL: url }, "--db=qa")]) {
     assert.equal(status, 1, said);
     assert.equal(given, undefined);
