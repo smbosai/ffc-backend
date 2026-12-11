@@ -4,6 +4,7 @@ export interface ReferralState {
   acknowledgedAt: string | null; revokedAt: string | null; confirmedBy?: "phone" | "email";
   autoReassign?: boolean; windowMs?: number; // fixed when the firm is alerted (../alerts/ladder)
   excused?: boolean; // we took it back, not the firm's miss
+  pausedBy?: "ffc" | "firm"; // taken back because the firm was paused, and by whom
 }
 
 /** The ladder's timings. A change applies to referrals made after it. */
