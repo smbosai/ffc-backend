@@ -1,3 +1,4 @@
+import { invoiceById } from "@/lib/billing/invoices";
 import { charges } from "@/lib/billing/ledger";
 import { acceptanceOf, addTerms, billingOn, inForce, noticeReason, parseTerms, signedFeeOn, termsFor, termsOk, termsText } from "@/lib/billing/terms";
 import { forbidden, json, requireStaff, unauthorized } from "@/lib/session";
@@ -17,7 +18,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/attorneys/[id
   if (no) return no;
   const current = inForce(id)?.version ?? 0;
   const versions = termsFor(id).reverse().map((t) => ({ version: t.version, effectiveOn: t.effectiveOn, current: t.version === current, text: termsText(t), acceptedAt: acceptanceOf(id, t.version)?.at ?? null, terms: t }));
-  return json({ ok: true, versions, receivingAllowed: termsOk(id), signedFee: signedFeeOn(), ledger: charges(id) });
+  return json({ ok: true, versions, receivingAllowed: termsOk(id), signedFee: signedFeeOn(), ledger: charges(id).map((c) => ({ ...c, invoiced: Boolean(c.invoiceId && invoiceById(c.invoiceId)?.status !== "draft") })) });
 }
 
 export async function POST(req: Request, ctx: RouteContext<"/api/v1/attorneys/[id]/terms">) {
