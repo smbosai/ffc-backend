@@ -1,3 +1,5 @@
+import { checkSecondFactor, devTotpKey, isEnrolled } from "../src/lib/practice/two-factor";
+import { totpFor } from "./practice-helper";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -57,4 +59,23 @@ test("(f) only mode.ts and this test name the variable", () => {
   const files = [...["src", "scripts", "tests"].flatMap((d) => walk(join(root, d))), join(root, "next.config.ts")];
   const hits = files.filter((f) => readFileSync(f, "utf8").includes(FLAG)).map((f) => f.slice(root.length + 1)).sort();
   assert.deepEqual(hits, ["src/lib/mode.ts", "tests/dev-no-auth.test.cts"]);
+});
+
+test("the fixed dev key exists only on a local development server with the switch on, never in production", async () => {
+  const off = (v: Record<string, string | undefined>) => {
+    set(v);
+    assert.equal(devTotpKey(), "", JSON.stringify(v));
+    assert.equal(isEnrolled("sample-member-owner1"), false);
+  };
+  const quiet = console.error; console.error = () => {};
+  off({ [FLAG]: undefined });
+  off({ NODE_ENV: "production" });
+  off({ NODE_ENV: "test" });
+  off({ VERCEL: "1" });
+  off(database);
+  console.error = quiet;
+  set({});
+  assert.equal(isEnrolled("sample-member-owner2"), true);
+  assert.equal(isEnrolled("a-real-member"), false); // only the fake sample accounts
+  assert.equal(await checkSecondFactor("sample-member-owner2", { code: await totpFor(devTotpKey()) }), "ok");
 });

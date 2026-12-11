@@ -1,4 +1,5 @@
 // Tenant isolation: a practice user reaches ONLY leads referred to their own firm. Written before the code.
+import { firmSignIn } from "./practice-helper";
 import { acceptTerms } from "./terms-helper";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -47,7 +48,7 @@ const world = (async () => {
   const join = async (firmId: string, email: string) => {
     const t = await createFirstOwner(firmId, email, "FAKE Owner", "staff-1");
     assert.equal((await accept(req("", "POST", { token: t, password: PASSWORD }))).status, 201);
-    return (await signIn(email)).body.token as string;
+    return (await firmSignIn(email, PASSWORD))!.token;
   };
   const a = await join(A.id, "owner-a@example.com"), b = await join(B.id, "owner-b@example.com");
   const la = await newLead("FL", "FAKE Alpha Person"), lb = await newLead("GA", "FAKE Bravo Person");
@@ -117,7 +118,7 @@ test("members: only an owner manages them, only their own firm's; invites are si
   assert.equal((await accept(req("", "POST", { token, password: "short" }))).status, 422);
   assert.equal((await accept(req("", "POST", { token, password: PASSWORD }))).status, 201);
   assert.equal((await accept(req("", "POST", { token, password: PASSWORD }))).status, 410);
-  const staffToken = (await signIn("intake-a@example.com")).body.token as string;
+  const staffToken = (await firmSignIn("intake-a@example.com", PASSWORD))!.token;
   assert.deepEqual((await json(await list(req(staffToken)))).body.referrals.map((r: { id: string }) => r.id), [w.ra]); // firm A, not B
   assert.equal((await members(req(staffToken))).status, 403);
   assert.equal((await invite(req(staffToken, "POST", { email: "z@example.com", name: "Z", role: "staff" }))).status, 403);
@@ -156,7 +157,7 @@ test("15 minutes without acknowledging: the firm loses the lead, the next firm g
   for (const [i, f] of firms.entries()) {
     const t = await createFirstOwner(f.id, `sc${i}@example.com`, "FAKE", "staff-1");
     await accept(req("", "POST", { token: t, password: PASSWORD }));
-    tokens.set(f.id, (await signIn(`sc${i}@example.com`)).body.token);
+    tokens.set(f.id, (await firmSignIn(`sc${i}@example.com`, PASSWORD))!.token);
   }
   const lead = await newLead("SC", "FAKE Timeout Person");
   await processLead(lead.id);
@@ -240,7 +241,7 @@ test("every API handler checks who is calling", () => {
   const root = join(__dirname, "..", "src", "app", "api", "v1");
   // Public by nature: they ARE the sign-in or invite step.
   // billing/webhook and webhooks/callrail are called by those services: their signature is the check. health says only up or down.
-  const open = new Set(["auth/login/route.ts", "practice/login/route.ts", "practice/invites/accept/route.ts", "billing/webhook/route.ts", "webhooks/callrail/route.ts", "health/route.ts"]);
+  const open = new Set(["auth/login/route.ts", "practice/login/route.ts", "practice/two-factor/verify/route.ts", "practice/two-factor/enrol/route.ts", "practice/invites/accept/route.ts", "billing/webhook/route.ts", "webhooks/callrail/route.ts", "health/route.ts"]);
   for (const f of walk(root).filter((p) => p.endsWith("route.ts"))) {
     const name = f.slice(root.length + 1);
     if (open.has(name)) continue;

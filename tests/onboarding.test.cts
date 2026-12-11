@@ -8,7 +8,7 @@ import { licencesOf } from "../src/lib/licences";
 import { onboardingOf, status } from "../src/lib/practice/onboarding";
 import { processLead, profileOf, setProfile } from "../src/lib/routing/router";
 import { POST as send } from "../src/app/api/v1/leads/[id]/referrals/route";
-import { POST as login } from "../src/app/api/v1/practice/login/route";
+import { firmSignIn } from "./practice-helper";
 import { POST as join } from "../src/app/api/v1/practice/invites/accept/route";
 import { GET as mine, POST as step } from "../src/app/api/v1/practice/onboarding/route";
 import { GET as billing, POST as accept } from "../src/app/api/v1/practice/billing/route";
@@ -31,7 +31,7 @@ const refer = async (firmId: string, state?: string) => store.refer(await lead(s
 async function signUp(email: string) {
   const made = await (await invite(req("dev-token", { firm: "FAKE Signup Firm", name: "FAKE Owner", email }))).json();
   await join(req("", { token: made.token, password: PASSWORD }));
-  const token = (await (await login(new Request("http://x/", { method: "POST", body: JSON.stringify({ email, password: PASSWORD }) }))).json()).token as string;
+  const token = (await firmSignIn(email, PASSWORD))!.token; // sets up two-step sign-in on the way
   return { id: made.attorneyId as string, token };
 }
 const acceptTermsInPortal = async (f: { id: string; token: string }) => {
@@ -75,7 +75,6 @@ test("no leads until coverage is approved and terms are accepted", async () => {
   assert.equal((await decide(req("dev-token", { profile: true, approve: true, requestedAt: "2000-01-01" }), ctx(f.id))).status, 409);
   assert.equal((await decide(req("dev-token", { profile: true, approve: true, requestedAt: change.requestedAt }), ctx(f.id))).status, 200);
   assert.equal((await store.attorney(f.id))!.firm, "FAKE Other Name");
-  await step(req(f.token, { step: "2fa" }));
   assert.equal(status(onboardingOf(f.id)!).done, true);
 });
 
@@ -127,7 +126,6 @@ test("done means it receives: a signed-up, approved firm gets an automatic lead 
   await step(req(f.token, { step: "coverage", states: ["SC"], languages: ["en"], allAccidentTypes: true }));
   await decide(req("dev-token", { approve: true, requestedAt: onboardingOf(f.id)!.request!.requestedAt, licences: [{ ...LICENCE, state: "SC" }] }), ctx(f.id));
   await acceptTermsInPortal(f);
-  await step(req(f.token, { step: "2fa" }));
   assert.equal(status(onboardingOf(f.id)!).done, true);
   const id = await lead("SC");
   await store.setStatus(id, "new", "t");

@@ -2,19 +2,18 @@
 // Nothing is sent inside withTxDb (it may run its work a second time after a deadlock).
 import { db, withTxDb } from "../../db";
 import { beat } from "../ops/state";
+import { firmRecipients } from "../repo/recipients";
 import { ladderFrom } from "../repo/alerts";
 import type { Db } from "../repo/firm";
-import { cannotSend, flushOutbox, lateAssignments, sweepSteps, waitingDb, type Recipient, type Sender } from "../repo/sweep";
+import { cannotSend, flushOutbox, lateAssignments, sweepSteps, waitingDb, type Sender } from "../repo/sweep";
 import { autoAssignOn, release } from "../routing/router";
 import { store } from "../store";
 import { notifier } from "./notifier";
 
-// Firm accounts in the database arrive with firm sign-in (coderc/db-firm-auth); until then there is nobody to write to.
-const members = async (): Promise<Recipient[]> => [];
 const plain = () => db() as unknown as Db; // single statements
 
 /** `reassign`: only while auto-assign is on. Reminders and staff alerts always run. */
-export async function runDbSweep(now = Date.now(), reassign = autoAssignOn(), sender: Sender = { notifier: notifier(), members, staffEmail: process.env.FFC_OPS_ALERT_EMAIL ?? "" }) {
+export async function runDbSweep(now = Date.now(), reassign = autoAssignOn(), sender: Sender = { notifier: notifier(), members: (id) => firmRecipients(plain(), id), staffEmail: process.env.FFC_OPS_ALERT_EMAIL ?? "" }) {
   const swept = await withTxDb((d) => sweepSteps(d as unknown as Db, now));
   let released = 0;
   for (const r of reassign ? await lateAssignments(plain(), now) : []) {

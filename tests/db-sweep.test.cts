@@ -24,6 +24,7 @@ const { firmRepo } = require("../src/lib/repo/firm") as typeof import("../src/li
 const { firmReferrals, sendReferral } = require("../src/lib/repo/referrals") as typeof import("../src/lib/repo/referrals");
 const { termsRepo } = require("../src/lib/repo/terms") as typeof import("../src/lib/repo/terms");
 const { release } = require("../src/lib/routing/router") as typeof import("../src/lib/routing/router");
+const { firmRecipients } = require("../src/lib/repo/recipients") as typeof import("../src/lib/repo/recipients");
 const { beatState } = require("../src/lib/ops/state") as typeof import("../src/lib/ops/state");
 const { store } = require("../src/lib/store") as typeof import("../src/lib/store");
 const { parseIntake } = require("../src/lib/validate") as typeof import("../src/lib/validate");
@@ -169,4 +170,15 @@ test("the cron endpoint runs the database sweeper and leaves a heartbeat", async
   assert.equal(res.status, 200);
   assert.equal((await res.json()).released, 0);
   assert.equal(await beatState("sweep"), "ok");
+});
+
+test("recipients are that firm's own active accounts, nobody else's", async () => {
+  const a = await firm("FAKE People A"), b = await firm("FAKE People B");
+  const person = (id: string, firmId: string, firmRole: string, active = true) =>
+    env.db.insert(schema.user).values({ id, name: id, email: `${id}@example.test`, role: "firm", firmId, firmRole, active });
+  await person("p-a-owner", a, "owner");
+  await person("p-a-staff", a, "staff");
+  await person("p-a-left", a, "staff", false);
+  await person("p-b-owner", b, "owner");
+  assert.deepEqual((await firmRecipients(db, a)).map((m) => [m.id, m.role]).sort(), [["p-a-owner", "owner"], ["p-a-staff", "staff"]]);
 });
