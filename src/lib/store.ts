@@ -1,4 +1,4 @@
-import { licenceOk } from "./licences";
+import { licenceOk, seedSampleLicences } from "./licences";
 import { canComplete, emptyOnly } from "./intake-complete";
 import type { Answers } from "./validate";
 import { ACTIVITY_ACTIONS } from "./activity";
@@ -126,6 +126,7 @@ export const SAMPLE_ATTORNEYS: Attorney[] = [
   firm(4, "Parish Placeholder Counsel", "Robin Exampleaux", ["LA"], ["car-accidents"], false), // paused, to see that guard
   firm(5, "Mockingdale Workplace Law", "Sam Dummyfield", ["TN"], ["workplace-injuries"]),
 ];
+seedSampleLicences(SAMPLE_ATTORNEYS);
 
 class MemoryStore implements LeadStore {
   private leads = new Map<string, Lead>(seed.map((l) => [l.id, l]));

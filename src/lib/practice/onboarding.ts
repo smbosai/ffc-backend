@@ -2,7 +2,7 @@
 // step and invite their team. It receives nothing until an admin approves the coverage (until then the record covers no
 // state) AND it has accepted terms (termsOk). SAMPLE MODE ONLY: in memory.
 import { acceptanceOf, inForce, termsFor } from "../billing/terms";
-import { licencesOf, requireLicences, saveLicence, type Licence } from "../licences";
+import { licencesOf, saveLicence, type Licence } from "../licences";
 import { profileOf, setProfile } from "../routing/router";
 import { store } from "../store";
 import { parseAttorney, type AttorneyInput } from "../validate";
@@ -30,7 +30,6 @@ export async function startOnboarding(firm: string, email: string, name: string,
   if (emailTaken(email)) return "email_taken";
   const a = await store.createAttorney({ firm, contactName: name, phone: "", email, states: [], cities: [], accidentTypes: [], languages: [], active: true, notes: "Signing up." }, staffId);
   all().set(a.id, { attorneyId: a.id, invitedAt: new Date().toISOString(), profileAt: "", request: null, approvedAt: "", changesNote: "", twoFactorAt: "", profileChange: null });
-  requireLicences(a.id); // no lead from any state until its bar licence is recorded
   return { attorneyId: a.id, token: await createFirstOwner(a.id, email, name, staffId) };
 }
 
@@ -80,19 +79,13 @@ export const pendingRequests = async () => {
   return out.filter((o) => !o.done || o.profileChange || o.unlicensed.length);
 };
 
-async function record(attorneyId: string, licences: Licence[], staffId: string) {
+/** An admin's checked licences: saved, audited, and the firm counts as licence-checked for the router. */
+export async function recordLicences(attorneyId: string, licences: Licence[], staffId: string) {
   for (const l of licences) {
     saveLicence(attorneyId, l);
     await store.record({ leadId: null, actor: staffId, action: "license.verified", detail: { attorneyId, state: l.state, verifiedOn: l.verifiedOn } });
   }
   setProfile(attorneyId, { ...profileOf(attorneyId), licenseVerified: true }); // refer() still checks state by state
-}
-
-/** FFC admin: a licence for a state the firm already covers (added after sign-up). */
-export async function addLicence(attorneyId: string, licence: Licence, staffId: string): Promise<"ok" | "not_found"> {
-  if (!onboardingOf(attorneyId)?.approvedAt) return "not_found";
-  await record(attorneyId, [licence], staffId);
-  return "ok";
 }
 
 /**
@@ -107,7 +100,7 @@ export async function decide(attorneyId: string, approve: boolean, why: string, 
   if (approve) {
     if (!states.every((s) => licences.some((l) => l.state === s))) return "licence_required";
     o.approvedAt = new Date().toISOString(); // claimed before any await
-    await record(attorneyId, licences.filter((l) => states.includes(l.state)), staffId);
+    await recordLicences(attorneyId, licences.filter((l) => states.includes(l.state)), staffId);
     await store.updateAttorney(attorneyId, { states, accidentTypes, languages: languages as AttorneyInput["languages"], notes: "" }, staffId);
   } else { o.changesNote = why; o.request = null; }
   await store.record({ leadId: null, actor: staffId, action: "onboarding.decided", detail: { attorneyId, approved: String(approve) } });
