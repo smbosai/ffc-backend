@@ -1,5 +1,5 @@
 import { isTestLead, TEST_KEY } from "./test-lead";
-import { canComplete, emptyOnly, practiceFor } from "./intake-complete";
+import { canComplete, emptyOnly, practiceFor, windowOpen } from "./intake-complete";
 import type { Answers } from "./validate";
 import { ACTIVITY_ACTIONS } from "./activity";
 import { firmAudit } from "./firm-audit";
@@ -107,10 +107,11 @@ export class DbStore implements LeadStore {
     const fields = [...Object.keys(patch), ...(practice ? ["practice"] : [])].join(",");
     // The update and its audit rows commit together, or not at all. Nothing is sent from in here (it may run twice on a deadlock).
     const r = await withTxDb((d) => d.transaction(async (tx) => {
-      // Look again under the lead's row lock (a referral takes the same lock): a firm that was sent the lead a moment after
-      // the check above must not have the lead changed under it.
-      const [held] = await tx.select({ id: leads.id }).from(leads).where(eq(leads.id, l.id)).for("update");
-      if (!held || (await tx.select({ id: referrals.id }).from(referrals).where(eq(referrals.leadId, l.id)).limit(1)).length) return null;
+      // Look again under the lead's row lock (a referral and an erasure take the same lock): a firm sent the lead, or a
+      // deletion request, a moment after the check above must not have the lead changed or written over.
+      const [held] = await tx.select({ id: leads.id, erasure: leads.erasure, createdAt: leads.createdAt }).from(leads).where(eq(leads.id, l.id)).for("update");
+      if (!held || held.erasure || !windowOpen(held.createdAt)) return null;
+      if ((await tx.select({ id: referrals.id }).from(referrals).where(eq(referrals.leadId, l.id)).limit(1)).length) return null;
       const [row2] = await tx.update(leads).set({ ...set, ...added, ...slug, updatedAt: new Date() }).where(eq(leads.id, l.id)).returning();
       if (proof) await tx.insert(auditEvents).values({ leadId: l.id, actor: "system", action: "consent.recorded", detail: { hash: proof.hash } });
       await tx.insert(auditEvents).values({ leadId: l.id, actor: "intake", action: "lead.updated", detail: { fields } });

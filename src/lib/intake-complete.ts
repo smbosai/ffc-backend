@@ -4,7 +4,8 @@ import type { Lead } from "./types";
 import { PRACTICE_SLUGS, practiceSlug } from "./practices";
 
 const WINDOW_MS = 2 * 3600_000;
-export const canComplete = (l: Lead, referrals: number) => l.source.channel === "website" && !l.erasure && referrals === 0 && Date.now() - Date.parse(l.createdAt) < WINDOW_MS;
+export const windowOpen = (createdAt: string | Date) => Date.now() - new Date(createdAt).getTime() < WINDOW_MS;
+export const canComplete = (l: Lead, referrals: number) => l.source.channel === "website" && !l.erasure && referrals === 0 && windowOpen(l.createdAt);
 /**
  * What step 2 may add. The accident type is dropped when the page the person came from already fixed a practice and the
  * answer names a different one: the page's practice wins (routing, fees and the deadline rules all read it), so the two

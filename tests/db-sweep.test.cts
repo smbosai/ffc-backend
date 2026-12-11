@@ -115,6 +115,22 @@ test("a firm that acknowledged a moment before the take-back keeps the lead", as
   assert.deepEqual([(await row(r.ref)).revokedAt, (await store.get(r.lead))!.status], [null, "sent_to_attorney"]);
 });
 
+test("a lead with no accident type yet: the waiting list and the sent alert say so, and still carry nothing personal", async () => {
+  await outboxClear();
+  const now = Date.now(), phone = String(++phones);
+  const p = parseIntake({ name: `FAKE Sweep ${phone}`, phone, consent: true, consentVersion: "2026-12-v1", lang: "en", description: "FAKE story", source: { state: "FL", lang: "en", url: "/x" } }); // the hero form: no type, no practice
+  assert.ok(p.ok);
+  const lead = await store.create(p.value, "website", { ip: "203.0.113.5", userAgent: "ua" });
+  await env.db.update(schema.leads).set({ status: "qualified" }).where(eq(schema.leads.id, lead.id));
+  const r = await sendReferral(db, lead.id, await firm(`FAKE Sweep Firm ${phone}`), "system:router", { fields: null, method: "portal", note: "" }, now);
+  assert.ok(typeof r === "object", String(r));
+  assert.equal((await waitingDb(db)).find((x) => x.referralId === r.id)!.text, "New lead in FL (accident type not given yet)");
+  const t = sender();
+  await flushOutbox(db, t.s, now);
+  assert.match(t.sent[0].text, /^FaultFreeClaims: New lead in FL \(accident type not given yet\)\. Open: https:\/\/app\.example\.test\/practice#o=/);
+  assert.doesNotMatch(t.sent[0].text, /FAKE Sweep|FAKE story|555|undefined/);
+});
+
 test("sending: after the commit, once per person and channel, retried only where it failed", async () => {
   await outboxClear();
   const now = Date.now(), r = await send("staff-1", 0, now);
