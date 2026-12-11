@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { api } from "@/lib/client";
 import type { Alert, OpsSettings, Problem } from "@/lib/ops/health";
 
-type Data = { problems: Problem[]; alerts: Alert[]; settings: OpsSettings; sweeper: string; checks: string; emailOn: boolean; rejected: number };
+type Data = { problems: Problem[]; alerts: Alert[]; settings: OpsSettings; sweeper: string; checks: string; emailOn: boolean; firmEmail?: string; rejected: number };
 const BEAT: Record<string, string> = { ok: "Running", stalled: "STOPPED", never: "Has not run" };
 const NUMBERS = [["quietHours", "Business hours with no website request"], ["unassignedMinutes", "Minutes a new lead may wait"], ["spamPercent", "Held as spam, % of a day"], ["intakeErrors", "Failed website requests in 10 minutes"]] as const;
 
@@ -36,6 +36,7 @@ export default function Page() {
       {failed && <p role="alert" className="text-sm">Could not load. Admins only.</p>}
       {data && s && <>
         {!data.emailOn && <p role="alert" className="rounded-lg border border-amber-500 p-3 text-sm">Alert email is not set up: alerts are only listed here.</p>}
+        {data.firmEmail && <p role="alert" className="rounded-lg border border-amber-500 p-3 text-sm">Firms are not being emailed about new leads: {data.firmEmail}.</p>}
         <section>
           <h2 className="font-semibold">Now</h2>
           {data.problems.length ? data.problems.map((p) => <Card key={p.condition} size="sm" className="my-2"><CardContent className="text-sm break-words">{p.text}</CardContent></Card>) : <p className="text-sm">No problems found.</p>}

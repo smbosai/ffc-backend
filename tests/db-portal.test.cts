@@ -84,7 +84,7 @@ test("owner reads and accepts the terms, a lead arrives, contact appears only af
   assert.equal((await (await R.one.GET(as(intake), ctx(ref))).json()).referral.contact, null);
   assert.equal((await R.one.GET(as(stranger), ctx(ref))).status, 404);
   assert.equal((await R.one.POST(as(stranger, { action: "acknowledge" }), ctx(ref))).status, 404);
-  assert.equal((await R.one.POST(as(intake, { action: "note", note: "x" }), ctx(ref))).status, 404); // not built here yet
+  assert.equal((await R.one.POST(as(intake, { action: "note", note: "x" }), ctx(ref))).status, 409); // not before acknowledging
 
   assert.equal((await R.one.POST(as(intake, { action: "acknowledge" }), ctx(ref))).status, 200);
   assert.equal((await R.one.POST(as(intake, { action: "acknowledge" }), ctx(ref))).status, 200); // twice is harmless
@@ -104,7 +104,7 @@ test("declining is for owners, and puts the lead back in Qualified; the other fi
   assert.equal(await status(lead), "qualified");
   assert.equal((await R.one.GET(as(owner), ctx(ref))).status, 404);
   assert.equal((await (await R.list.GET(as(owner))).json()).referrals.length, 0);
-  for (const route of [R.alerts, R.members]) assert.ok([401, 404].includes((await route.GET(as(owner))).status));
+  for (const route of [R.alerts]) assert.ok([401, 404].includes((await route.GET(as(owner))).status));
 });
 
 test("a session cookie without the bearer token is not enough", async () => {
@@ -128,12 +128,12 @@ test("an emailed invite verifies the address; a hand-passed link does not; a cha
   // Email on: a stand-in for the mail service takes the message, and only it holds the link.
   const real = globalThis.fetch;
   let mailed = "";
-  Object.assign(process.env, { RESEND_API_KEY: "test-not-a-key", FFC_FIRM_ALERT_FROM: "alerts@example.com" });
+  Object.assign(process.env, { RESEND_API_KEY: "test-not-a-key", FFC_ACCOUNT_EMAIL_FROM: "accounts@example.com" });
   globalThis.fetch = async (_url, init) => { mailed = JSON.parse(String(init!.body)).text; return new Response("{}"); };
   let out;
   try { out = await inviteFirmUser(firm, { email: "post@example.com", name: "FAKE Post", role: "staff" }, "t"); }
   finally { globalThis.fetch = real; delete process.env.RESEND_API_KEY; }
-  assert.deepEqual(out, { emailed: true }); // the admin is not given the link
+  assert.deepEqual(out, { emailed: true, mail: "sent" }); // the admin is not given the link
   const token = /\/practice\/invite#(\S+)/.exec(mailed)![1];
   assert.equal(await verified("post@example.com"), undefined); // nothing exists until they accept
   assert.equal(await acceptFirmInvite(token, PASSWORD), "ok");
@@ -144,4 +144,27 @@ test("an emailed invite verifies the address; a hand-passed link does not; a cha
   await L.db.db().update(L.schema.user).set({ email: "moved@example.com" }).where(eq(L.schema.user.email, "post@example.com"));
   assert.equal(await verified("moved@example.com"), false);
   assert.equal(await acceptFirmInvite("made-up", PASSWORD), "gone");
+});
+
+test("a database two-step reset tells that person, or tells the admin that nobody was told", async () => {
+  const { POST } = require("../src/app/api/v1/attorneys/[id]/members/[memberId]/reset-two-factor/route") as typeof import("../src/app/api/v1/attorneys/[id]/members/[memberId]/reset-two-factor/route");
+  const { firmPeople } = require("../src/lib/practice/db-invites") as typeof import("../src/lib/practice/db-invites");
+  const { eq } = require("drizzle-orm") as typeof import("drizzle-orm");
+  const firm = await newFirm("FAKE Reset Firm");
+  await person(firm, "reset.me@example.com", "owner");
+  const [m] = await firmPeople(firm);
+  const [admin] = await L.db.db().insert(L.schema.user).values({ id: "fake-admin-reset", name: "FAKE Admin", email: "admin.reset@example.com", role: "admin", twoFactorEnabled: true }).returning();
+  const token = "fake-admin-session-token-0123456789";
+  await L.db.db().insert(L.schema.session).values({ id: "fake-admin-session", userId: admin.id, token, expiresAt: new Date(Date.now() + 3600_000) });
+  const call = async () => (await POST(as(token, {}), { params: Promise.resolve({ id: firm, memberId: m.id }) } as never)).json();
+
+  const real = globalThis.fetch;
+  const mails: { to: string; subject: string }[] = [];
+  Object.assign(process.env, { RESEND_API_KEY: "test-not-a-key", FFC_ACCOUNT_EMAIL_FROM: "accounts@example.com" });
+  globalThis.fetch = async (_url, init) => { mails.push(JSON.parse(String(init!.body))); return new Response("{}"); };
+  try { assert.deepEqual(await call(), { ok: true, mail: "sent" }); }
+  finally { globalThis.fetch = real; delete process.env.RESEND_API_KEY; }
+  assert.deepEqual(mails.map((x) => [x.to, x.subject]), [["reset.me@example.com", "Your two-step sign-in was reset"]]);
+  assert.deepEqual(await call(), { ok: true, mail: "off" });
+  assert.ok((await L.db.db().select().from(L.schema.user).where(eq(L.schema.user.id, m.id)))[0].twoFactorEnabled === false);
 });

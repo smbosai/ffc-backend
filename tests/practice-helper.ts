@@ -6,6 +6,8 @@ import { base32 } from "@better-auth/utils/base32";
 import { completeSignIn, enrol, signIn } from "../src/lib/practice/store";
 
 const codes = new Map<string, string[]>();
+/** One of the unused backup codes of someone firmSignIn has set up. */
+export const backup = (email: string, i: number) => codes.get(email.toLowerCase())![i];
 export const totpFor = async (key: string) => createOTP(new TextDecoder().decode(base32.decode(key))).totp();
 const as = (token: string) => new Request("http://x/", { headers: { authorization: `Bearer ${token}` } });
 

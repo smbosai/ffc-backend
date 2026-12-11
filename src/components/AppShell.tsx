@@ -39,7 +39,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [me, setMe] = useState<{ role?: string; name?: string }>({});
   const [fresh, setFresh] = useState(0);
   const [unread, setUnread] = useState(0);
-  const bare = path === "/sign-in" || path.startsWith("/practice"); // firm users never see the staff shell
+  const bare = path === "/sign-in" || path === "/account/reset" || path.startsWith("/practice"); // firm users never see the staff shell
 
   useEffect(() => {
     if (bare || !getToken()) return;

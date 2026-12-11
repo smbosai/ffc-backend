@@ -1,4 +1,6 @@
 "use client";
+import { DECLINE_AFTER_ACK } from "@/lib/messaging/update-rules";
+import { InviteResult, type Mail } from "@/components/MailNote";
 import { useCallback, useEffect, useState, useRef } from "react";
 import { Phone } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -92,7 +94,7 @@ export default function Portal({ samplePassword, devKey, database = false }: { s
         <div className="mb-3 flex flex-wrap items-center gap-x-3 text-sm">
           {me.coverage.states.length === 0 ? <Badge className="bg-amber-100 text-amber-900">Setting up</Badge> : <>
           {me.termsNeeded && me.receiving ? <Badge className="bg-amber-100 text-amber-900">Waiting for terms</Badge> : <ReceivingBadge on={me.receiving} />}
-          {me.role === "owner" && !database && <ReceivingSwitch on={me.receiving} firm={me.firm} locked={me.pausedBy === "ffc"} onChange={async (b) => { await practiceApi("/receiving", { method: "POST", body: JSON.stringify(b) }); await load(); }} />}
+          {me.role === "owner" && <ReceivingSwitch on={me.receiving} firm={me.firm} locked={me.pausedBy === "ffc"} onChange={async (b) => { await practiceApi("/receiving", { method: "POST", body: JSON.stringify(b) }); await load(); }} />}
           {!me.receiving && <span className="text-muted-foreground">{me.pausedBy === "ffc" ? "Paused by FaultFreeClaims. Contact us to change it." : "Paused by your firm."}{me.resumeOn ? ` Resumes ${me.resumeOn}.` : ""}</span>}
           </>}
         </div>
@@ -102,23 +104,23 @@ export default function Portal({ samplePassword, devKey, database = false }: { s
         {me.role === "owner" && !database && <Onboarding onChanged={load} />}
         {linkMsg && <p role="status" className="mb-3 text-sm">{linkMsg}</p>}
         <Tabs defaultValue="leads">
-          <TabsList className="max-w-full justify-start overflow-x-auto"><TabsTrigger value="leads" aria-label={waiting ? `Leads, ${waiting} waiting` : "Leads"}>Leads{waiting ? ` (${waiting})` : ""}{unread ? <Badge className="bg-red-600 text-white" aria-label={`${unread} new messages`}>{unread}</Badge> : null}</TabsTrigger>{me.role === "owner" && <TabsTrigger value="billing">Billing</TabsTrigger>}{me.role === "owner" && <TabsTrigger value="hours">Hours</TabsTrigger>}{!database && <>{me.role === "owner" && <TabsTrigger value="team">Team</TabsTrigger>}<TabsTrigger value="alerts">Alerts</TabsTrigger><TabsTrigger value="devices">Devices</TabsTrigger></>}</TabsList>
-          {!database && <TabsContent value="devices"><Devices /></TabsContent>}
+          <TabsList className="max-w-full justify-start overflow-x-auto"><TabsTrigger value="leads" aria-label={waiting ? `Leads, ${waiting} waiting` : "Leads"}>Leads{waiting ? ` (${waiting})` : ""}{unread ? <Badge className="bg-red-600 text-white" aria-label={`${unread} new messages`}>{unread}</Badge> : null}</TabsTrigger>{me.role === "owner" && <TabsTrigger value="billing">Billing</TabsTrigger>}{me.role === "owner" && <TabsTrigger value="hours">Hours</TabsTrigger>}{me.role === "owner" && <TabsTrigger value="team">Team</TabsTrigger>}{!database && <TabsTrigger value="alerts">Alerts</TabsTrigger>}<TabsTrigger value="devices">Devices</TabsTrigger></TabsList>
+          <TabsContent value="devices"><Devices database={database} /></TabsContent>
           <TabsContent value="leads">
             {me.referrals.length === 0 && <p className="p-2 text-sm text-muted-foreground">No leads have been referred to your firm yet.</p>}
-            <ul className="flex flex-col gap-3">{me.referrals.map((r) => <li key={r.id} id={`ref-${r.id}`} className={focus === r.id ? "rounded-xl ring-2 ring-primary" : ""}><LeadRow row={r} database={database} owner={me.role === "owner"} now={now} reload={load} /></li>)}</ul>
+            <ul className="flex flex-col gap-3">{me.referrals.map((r) => <li key={r.id} id={`ref-${r.id}`} className={focus === r.id ? "rounded-xl ring-2 ring-primary" : ""}><LeadRow row={r} owner={me.role === "owner"} now={now} reload={load} /></li>)}</ul>
           </TabsContent>
           {!database && <TabsContent value="alerts"><AlertSettings /></TabsContent>}
-          {me.role === "owner" && <TabsContent value="billing"><Billing onAccepted={load} noDisputes={database} /></TabsContent>}
+          {me.role === "owner" && <TabsContent value="billing"><Billing onAccepted={load} /></TabsContent>}
           {me.role === "owner" && <TabsContent value="hours"><Hours /></TabsContent>}
-          {me.role === "owner" && !database && <TabsContent value="team"><Team /></TabsContent>}
+          {me.role === "owner" && <TabsContent value="team"><Team database={database} /></TabsContent>}
         </Tabs>
       </main>
     </div>
   );
 }
 
-function LeadRow({ row, database, owner, now, reload }: { row: Row; database: boolean; owner: boolean; now: number; reload: () => Promise<void> }) {
+function LeadRow({ row, owner, now, reload }: { row: Row; owner: boolean; now: number; reload: () => Promise<void> }) {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [note, setNote] = useState("");
   const [msg, setMsg] = useState("");
@@ -149,14 +151,13 @@ function LeadRow({ row, database, owner, now, reload }: { row: Row; database: bo
           </div>
         </>
       ) : !detail?.contact ? (
-        <Button variant="outline" className="min-h-11 self-start" onClick={() => void open().then(reload)}>{database ? "Open: contact details" : "Open: contact and messages"}{row.unread ? ` (${row.unread} new)` : ""}</Button>
+        <Button variant="outline" className="min-h-11 self-start" onClick={() => void open().then(reload)}>Open: contact and messages{row.unread ? ` (${row.unread} new)` : ""}</Button>
       ) : (
         <div className="flex flex-col gap-2 border-t pt-2">
           <p className="text-base font-medium">{detail.contact.name}</p>
           <p className="font-mono">{detail.contact.phone}{detail.contact.email ? ` · ${detail.contact.email}` : ""}</p>
           {detail.contact.otherPartyType && <p className="text-muted-foreground">Other party: {OTHER_PARTY_LABEL[detail.contact.otherPartyType as OtherPartyType]}{detail.contact.otherPartyCompany ? ` (${detail.contact.otherPartyCompany})` : ""}</p>}
           <Button asChild variant="outline" className="min-h-11 self-start"><a href={`tel:${(detail.contact.phone ?? "").replace(/[^\d+]/g, "")}`}><Phone />Call</a></Button>
-          {!database && <>
           <UpdateForm final={row.final} outcome={detail.outcome} onSave={(body) => act({ action: "outcome", ...body })} />
           <h3 className="font-semibold">Messages with FaultFreeClaims</h3>
           <Thread messages={detail.messages} mine="firm" onSend={async (body) => {
@@ -171,7 +172,6 @@ function LeadRow({ row, database, owner, now, reload }: { row: Row; database: bo
             <Input aria-label="Firm note" placeholder="Note for your firm" value={note} onChange={(e) => setNote(e.target.value)} className={control} />
             <Button type="submit" variant="outline" className="min-h-11">Add</Button>
           </form>
-          </>}
         </div>
       )}
       {msg && <p role="status" className="text-sm text-red-700">{msg}</p>}
@@ -179,7 +179,7 @@ function LeadRow({ row, database, owner, now, reload }: { row: Row; database: bo
   );
 }
 
-const UPDATE_ERRORS: Record<string, string> = { bad_date: "Enter a date between the referral and today.", bad_reason: "Choose a reason.", already_signed: "This lead is already marked signed. Message us.", final: "This lead already has a final answer." };
+const UPDATE_ERRORS: Record<string, string> = { already_acknowledged: DECLINE_AFTER_ACK, bad_date: "Enter a date between the referral and today.", bad_reason: "Choose a reason.", already_signed: "This lead is already marked signed. Message us.", final: "This lead already has a final answer." };
 
 function UpdateForm({ final, outcome, onSave }: { final: boolean; outcome: string; onSave: (body: Record<string, string>) => Promise<void> }) {
   const [kind, setKind] = useState("");
@@ -204,19 +204,26 @@ function UpdateForm({ final, outcome, onSave }: { final: boolean; outcome: strin
   );
 }
 
-function Team() {
+const TEAM_ERRORS: Record<string, string> = {
+  email_taken: "That email already has an account.",
+  mail_unavailable: "We could not send the email, so nothing was changed. Ask FaultFreeClaims.",
+  unverified: "Their email address is not confirmed. Ask FaultFreeClaims to reset it.",
+  rate_limited: "Too many tries. Wait an hour.",
+};
+
+function Team({ database }: { database: boolean }) {
   const [list, setList] = useState<Member[]>([]);
   const [f, setF] = useState({ email: "", name: "", role: "staff" });
-  const [link, setLink] = useState("");
+  const [link, setLink] = useState<{ mail: Mail; token?: string } | null>(null);
   const [msg, setMsg] = useState("");
   const load = useCallback(async () => { const r = await practiceApi<{ members: Member[] }>("/members"); if (r.status === 200) setList(r.data.members); }, []);
   useEffect(() => { void load(); }, [load]); // eslint-disable-line react-hooks/set-state-in-effect -- fetch on mount
 
   async function send(e: React.FormEvent) {
-    e.preventDefault(); setLink(""); setMsg("");
-    const r = await practiceApi<{ token?: string; error?: string }>("/members", { method: "POST", body: JSON.stringify(f) });
-    if (r.status === 201) { setLink(`${location.origin}/practice/invite#${r.data.token}`); setF({ email: "", name: "", role: "staff" }); }
-    else setMsg(r.data.error === "email_taken" ? "That email already has an account." : "Check the name and email.");
+    e.preventDefault(); setLink(null); setMsg("");
+    const r = await practiceApi<{ mail?: Mail; token?: string; error?: string }>("/members", { method: "POST", body: JSON.stringify(f) });
+    if (r.status === 201) { setLink({ mail: r.data.mail!, token: r.data.token }); setF({ email: "", name: "", role: "staff" }); }
+    else setMsg(TEAM_ERRORS[r.data.error ?? ""] ?? "Check the name and email.");
   }
   async function toggle(m: Member) {
     const r = await practiceApi<{ error?: string }>(`/members/${m.id}`, { method: "PATCH", body: JSON.stringify({ active: !m.active }) });
@@ -229,6 +236,11 @@ function Team() {
       <ul className="flex flex-col gap-2">{list.map((m) => (
         <li key={m.id} className="flex items-center gap-2 rounded-xl p-3 text-sm ring-1 ring-foreground/10">
           <div className="mr-auto min-w-0"><p className="truncate font-medium">{m.name} {!m.active && <Badge variant="secondary">Deactivated</Badge>}</p><p className="truncate text-muted-foreground">{m.email} · {m.role === "owner" ? "Owner" : "Intake"}</p></div>
+          {database && m.role === "staff" && m.active && <Button variant="outline" className="min-h-11" onClick={async () => {
+            if (!confirm(`Email ${m.name} a link to choose a new password? They are signed out now.`)) return;
+            const r = await practiceApi<{ error?: string }>(`/members/${m.id}/reset-password`, { method: "POST" });
+            setMsg(r.status === 200 ? `Reset link emailed to ${m.email}. It works once, for 1 hour.` : TEAM_ERRORS[r.data.error ?? ""] ?? "That did not work.");
+          }}>Reset password</Button>}
           <Button variant="outline" className="min-h-11" onClick={() => void toggle(m)}>{m.active ? "Deactivate" : "Reactivate"}</Button>
         </li>))}</ul>
       <Card size="sm"><CardContent>
@@ -240,9 +252,9 @@ function Team() {
             <NativeSelectOption value="staff">Intake</NativeSelectOption><NativeSelectOption value="owner">Owner</NativeSelectOption>
           </NativeSelect>
           <Button type="submit" className="min-h-11 self-start px-4">Create invite</Button>
-          {link && <div className="rounded-lg border border-dashed p-2"><p className="text-xs text-muted-foreground">Sample mode sends no email. Copy this one-time link now (valid 48 hours):</p><p className="font-mono text-xs break-all">{link}</p></div>}
+          {link && <InviteResult {...link} />}
         </form>
-        {msg && <p role="status" className="mt-2 text-sm text-red-700">{msg}</p>}
+        {msg && <p role="status" className="mt-2 text-sm">{msg}</p>}
       </CardContent></Card>
     </div>
   );

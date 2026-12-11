@@ -11,7 +11,7 @@ export async function POST(req: Request) {
   if (!(await store.allow(`practice:2fa-ip:${rateKey(clientMeta(req).ip)}`, 60, 900))) return json({ ok: false, error: "rate_limited" }, 429);
   const b = await req.json().catch(() => null);
   const text = (v: unknown) => (typeof v === "string" ? v.slice(0, 100) : undefined);
-  const r = await completeSignIn(text(b?.challenge) ?? "", { code: text(b?.code), backupCode: text(b?.backupCode) }, b?.trust === true ? trustFrom(req) : undefined);
+  const r = await completeSignIn(text(b?.challenge) ?? "", { code: text(b?.code), backupCode: text(b?.backupCode) }, b?.trust === true ? trustFrom(req) : undefined, req.headers.get("user-agent") ?? "");
   if (typeof r === "object") return withCookie(json({ ok: true, token: r.token }), r.cookie);
   return json({ ok: false, error: r === "wrong" ? "wrong_code" : r === "locked" ? "locked" : "sign_in_again" }, r === "locked" ? 429 : 401);
 }

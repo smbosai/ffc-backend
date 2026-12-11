@@ -4,6 +4,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { and, eq, like } from "drizzle-orm";
 import { db } from "@/db";
 import { authBaseUrl } from "./mode";
+import { noteSignIn } from "./new-device";
 import * as schema from "@/db/schema";
 
 // Better Auth: users live in our Postgres; the bearer plugin lets the browser and the
@@ -22,6 +23,8 @@ type TrustCarry = { trustUntil?: Date };
 /** The plugin keeps one row per trusted device: identifier "trust-device-…", value = the user id. */
 export const revokeTrustedDevices = (userId: string) =>
   db().delete(schema.verification).where(and(eq(schema.verification.value, userId), like(schema.verification.identifier, "trust-device-%")));
+export const revokeResetLinks = (userId: string) =>
+  db().delete(schema.verification).where(and(eq(schema.verification.value, userId), like(schema.verification.identifier, "reset-password:%")));
 // First code accepted: record it, and end every session opened with the password alone (a new one follows).
 async function enrolled(userId: string) {
   await revokeTrustedDevices(userId);
@@ -55,7 +58,9 @@ export function makeAuth(opts: AuthOptions = {}) {
     } },
     // Deactivated staff cannot start a new session (existing sessions are deleted when they are deactivated).
     databaseHooks: {
-      session: { create: { before: async (session) => {
+      session: { create: { after: async (session, ctx) => {
+        if (!opts.test) await noteSignIn(String(session.userId), String(session.userAgent ?? ""), ctx?.path ?? "");
+      }, before: async (session) => {
         if (opts.test) return undefined;
         const [u] = await db().select({ active: schema.user.active }).from(schema.user).where(eq(schema.user.id, String(session.userId)));
         return u?.active === false ? false : undefined;
@@ -83,7 +88,18 @@ export function makeAuth(opts: AuthOptions = {}) {
         } },
       },
     },
-    emailAndPassword: { enabled: true, disableSignUp: !opts.allowSignUp, autoSignIn: false, minPasswordLength: 12 },
+    // A reset link is made only by an admin action (src/lib/staff.ts): one use, 1 hour. Using it ends every session.
+    emailAndPassword: { enabled: true, disableSignUp: !opts.allowSignUp, autoSignIn: false, minPasswordLength: 12, revokeSessionsOnPasswordReset: true,
+      onPasswordReset: async ({ user: u }) => {
+        if (opts.test) return;
+        await db().update(schema.user).set({ mustChangePassword: false, updatedAt: new Date() }).where(eq(schema.user.id, u.id));
+        await revokeTrustedDevices(u.id);
+        await revokeResetLinks(u.id);
+        const [who] = await db().select({ role: schema.user.role, firmId: schema.user.firmId }).from(schema.user).where(eq(schema.user.id, u.id));
+        await db().insert(schema.auditEvents).values(who?.role === "firm"
+          ? { leadId: null, actor: `practice:${u.id}`, action: "practice.password_changed", detail: { attorneyId: who.firmId ?? "", memberId: u.id, with: "reset_link" } }
+          : { leadId: null, actor: u.id, action: "staff.password_changed", detail: { userId: u.id, with: "reset_link" } });
+      } },
     // PII app: 1-day sessions (default is 7), re-extended at most hourly.
     session: { expiresIn: 60 * 60 * 24, updateAge: 60 * 60 },
     // Memory storage is per-instance on serverless; store counters in Postgres so brute force is limited globally.
@@ -94,7 +110,7 @@ export function makeAuth(opts: AuthOptions = {}) {
     // Nobody turns two-step sign-in off, reads the secret back or makes new backup codes: recovery is a backup code or
     // an admin reset (audited). The plugin itself refuses /two-factor/enable once an authenticator is verified.
     // /update-user: this app never lets a user edit their own record.
-    disabledPaths: ["/change-password", "/update-user", "/two-factor/generate-backup-codes", "/two-factor/disable", "/two-factor/get-totp-uri", "/two-factor/send-otp", "/two-factor/verify-otp"],
+    disabledPaths: ["/change-password", "/request-password-reset", "/update-user", "/two-factor/generate-backup-codes", "/two-factor/disable", "/two-factor/get-totp-uri", "/two-factor/send-otp", "/two-factor/verify-otp"],
     // "Trust this device" skips the code (7 days staff, 30 firm, see the hook above) from when it was entered (signed httpOnly cookie). The password
     // is still asked. Ended by a password change or reset, a two-step reset or deactivation (revokeTrustedDevices).
     plugins: [bearer(), twoFactor({ issuer: "FFC Leads", trustDeviceMaxAge: FIRM_TRUST_DAYS * 86_400 })],

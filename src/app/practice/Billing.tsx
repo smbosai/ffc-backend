@@ -12,7 +12,7 @@ import { practiceApi } from "./client";
 type Version = { version: number; effectiveOn: string; current: boolean; text: string; hash: string; acceptedAt: string | null };
 
 /** Owners: the terms in force (and any coming), accepting them, and the firm's own charges. */
-export function Billing({ onAccepted, noDisputes = false }: { onAccepted: () => Promise<void>; noDisputes?: boolean }) {
+export function Billing({ onAccepted }: { onAccepted: () => Promise<void> }) {
   const [data, setData] = useState<{ versions: Version[]; ledger: LedgerRow[] } | null>(null);
   const [invoices, setInvoices] = useState<InvoiceView[] | null>(null);
   const [msg, setMsg] = useState("");
@@ -42,7 +42,7 @@ export function Billing({ onAccepted, noDisputes = false }: { onAccepted: () => 
         {!invoices ? <p className="text-sm text-muted-foreground">Loading…</p> : invoices.length === 0 && <p className="text-sm text-muted-foreground">No invoices yet.</p>}
         {invoices?.map((i) => <Link key={i.id} href={`/practice/invoices/${i.id}`} className="flex min-h-11 items-center gap-2 text-sm"><span className="mr-auto"><span className="font-mono">{i.number}</span> · {i.period}</span><Badge variant="secondary">{i.shown}</Badge><span className="font-mono">{dollars(i.totalCents)}</span></Link>)}
       </CardContent></Card>
-      <Card size="sm"><CardContent className="flex flex-col gap-2"><h2 className="font-semibold">Charges</h2><LedgerList rows={data.ledger} action={(r) => (!noDisputes && r.status === "accrued" && !r.dispute && (r.type === "lead_fee" || r.type === "signed_fee") ? <DisputeForm chargeId={r.id} onDone={load} /> : null)} /></CardContent></Card>
+      <Card size="sm"><CardContent className="flex flex-col gap-2"><h2 className="font-semibold">Charges</h2><LedgerList rows={data.ledger} action={(r) => (r.status === "accrued" && !r.dispute && (r.type === "lead_fee" || r.type === "signed_fee") ? <DisputeForm chargeId={r.id} onDone={load} /> : null)} /></CardContent></Card>
     </div>
   );
 }

@@ -1,3 +1,7 @@
+import { db } from "@/db";
+import type { Db } from "@/lib/repo/firm";
+import { pausesInForce } from "@/lib/repo/pause";
+import { usingDatabase } from "@/lib/mode";
 import { termsOk } from "@/lib/billing/terms";
 import { pauseOf } from "@/lib/receiving";
 import { store } from "@/lib/store";
@@ -10,7 +14,7 @@ export async function GET(req: Request) {
   const down = unavailable(); if (down) return down;
   if (!(await requireStaff(req))) return unauthorized(req);
   const attorneys = await store.attorneys();
-  const paused = Object.fromEntries(attorneys.map((a) => [a.id, pauseOf(a.id)]).filter(([, p]) => p));
+  const paused = usingDatabase() ? await pausesInForce(db() as unknown as Db) : Object.fromEntries(attorneys.map((a) => [a.id, pauseOf(a.id)]).filter(([, p]) => p));
   return json({ ok: true, attorneys, paused, noTerms: attorneys.filter((a) => !termsOk(a.id)).map((a) => a.id) });
 }
 

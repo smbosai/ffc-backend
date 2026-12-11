@@ -1,13 +1,14 @@
+import { db } from "@/db";
+import type { Db } from "@/lib/repo/firm";
+import { unreadCounts } from "@/lib/repo/threads";
+import { usingDatabase } from "@/lib/mode";
 import { alertAssigned } from "@/lib/alerts/ladder";
 import { ALSO_REASONS } from "@/lib/types";
 import { billingStatus } from "@/lib/billing/ledger";
 import { isFinal } from "@/lib/messaging/followups";
 import { unread } from "@/lib/messaging/threads";
 import { practicesOn } from "@/lib/practice/store";
-import { usingDatabase } from "@/lib/mode";
-import { db } from "@/db";
 import { statusOf } from "@/lib/billing/rows";
-import type { Db } from "@/lib/repo/firm";
 import { chargesByReferral } from "@/lib/repo/ledger";
 import { endHoldIfTaken, manualWarnings, startSweeper } from "@/lib/routing/router";
 import { BLOCKER_LABEL } from "@/lib/routing/router-labels";
@@ -25,12 +26,13 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/re
   const open = (practicesOn() || usingDatabase()) && actor.role === "admin" && (lead.status === "sent_to_attorney" || lead.status === "signed");
   const trail = await store.referralTrail(id);
   const list = await store.referrals(id);
+  const seen = usingDatabase() ? await unreadCounts(db() as unknown as Db, actor.id, list.map((r) => r.id), "staff") : null;
   const rows = usingDatabase() ? await chargesByReferral(db() as unknown as Db, list.map((r) => r.id)) : null;
   const referrals = list.map((r) => {
     const st = trail.get(r.id) ?? { acknowledgedAt: null, revokedAt: null, confirmedBy: "" };
     return {
       ...r, acknowledgedAt: st.acknowledgedAt, confirmedBy: st.confirmedBy, canConfirm: open && !st.acknowledgedAt && !st.revokedAt,
-      thread: practicesOn(), revoked: Boolean(st.revokedAt), unread: unread(actor.id, r.id, "staff"), billing: rows ? statusOf(rows.get(r.id) ?? [], isFinal(r)) : practicesOn() ? billingStatus(r.id, isFinal(r)) : null,
+      thread: practicesOn() || usingDatabase(), revoked: Boolean(st.revokedAt), unread: seen ? (st.revokedAt ? 0 : seen.get(r.id) ?? 0) : unread(actor.id, r.id, "staff"), billing: rows ? statusOf(rows.get(r.id) ?? [], isFinal(r)) : practicesOn() ? billingStatus(r.id, isFinal(r)) : null,
     };
   });
   return json({ ok: true, referrals });

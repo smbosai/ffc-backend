@@ -15,6 +15,7 @@ type Data = {
   waiting: { referralId: string; leadId: string; firm: string; text: string; sentAt: string; autoReassign: boolean; staffAlertedAt: string }[];
   settings: Settings; smsOn: boolean; canEdit: boolean;
   outbox: { at: string; channel: string; to: string; text: string; audience: string }[];
+  notSending?: string; // database only: "" when firm emails go out
 };
 
 export default function Alerts() {
@@ -48,6 +49,7 @@ export default function Alerts() {
       </header>
       <main className="pb-safe flex max-w-2xl flex-col gap-3 p-3 pb-8">
         {msg && <p role="status" className="text-sm">{msg}</p>}
+        {data?.notSending && <p role="alert" className="rounded-lg border border-amber-500 p-3 text-sm">Firms are not being emailed: {data.notSending}. Call them.</p>}
         <Card size="sm"><CardContent className="flex flex-col gap-1"><h2 className="font-semibold">Waiting on firms</h2>
           {data?.waiting.length === 0 && <p className="text-sm text-muted-foreground">Nobody is waiting.</p>}
           {data?.waiting.map((w) => (
@@ -67,7 +69,7 @@ export default function Alerts() {
             <p className="text-xs text-muted-foreground">Texts to firms are {data.smsOn ? "on" : "off until counsel approves them"}.</p>
           </CardContent></Card>
         )}
-        {data?.canEdit && (
+        {data?.canEdit && data.notSending === undefined && (
           <Card size="sm"><CardContent className="flex flex-col gap-2"><h2 className="font-semibold">Outbox (nothing is really sent)</h2>
             {data.outbox.length === 0 && <p className="text-sm text-muted-foreground">No messages yet.</p>}
             {data.outbox.map((m, i) => (

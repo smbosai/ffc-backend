@@ -1,5 +1,6 @@
 // "No lost leads": checks that run every minute and tell staff when something has stopped. Alerts carry lead ids and
 // counts only, never a name, number or anything a person told us. One alert per condition per hour.
+import { sendMail } from "../mail";
 import { deliver } from "../alerts/notifier";
 import { routingRecords } from "../routing/router";
 import { localTime } from "../routing/schedule";
@@ -80,13 +81,8 @@ async function firstThisHour(condition: string) {
   }
 }
 
-/** A real email, only when all three are set. Everything else about alerts works without them. */
-async function email(text: string) {
-  const key = process.env.RESEND_API_KEY, to = process.env.FFC_OPS_ALERT_EMAIL, from = process.env.FFC_OPS_ALERT_FROM;
-  if (!key || !to || !from) return;
-  const res = await fetch("https://api.resend.com/emails", { method: "POST", signal: AbortSignal.timeout(5000), headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ from, to, subject: "FaultFreeClaims alert", text }) });
-  if (!res.ok) console.error("!!! ops: the alert email was refused", res.status);
-}
+/** A real email, only when all three settings are there. Everything else about alerts works without them. */
+const email = (text: string) => sendMail({ from: process.env.FFC_OPS_ALERT_FROM, to: process.env.FFC_OPS_ALERT_EMAIL ?? "", subject: "FaultFreeClaims alert", text });
 
 export interface Alert extends Problem { at: string }
 export const recentAlerts = async () => (await opsGet<Alert[]>("alerts")) ?? [];

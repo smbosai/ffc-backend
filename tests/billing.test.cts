@@ -1,5 +1,7 @@
 // Firm terms and charges: no charge without an acknowledge, one per acknowledge, price pinned at send, each firm sees
 // only its own, and the signed-case fee cannot exist outside sample mode.
+import { DECLINE_AFTER_ACK } from "../src/lib/messaging/outcomes";
+import { referralState } from "../src/lib/practice/referral-state";
 import { firmSignIn } from "./practice-helper";
 import { acceptTerms } from "./terms-helper";
 import { test } from "node:test";
@@ -59,7 +61,19 @@ test("a lead fee only on acknowledge, once, at the price pinned when sent", asyn
   assert.deepEqual(owed(f.id), [["lead_fee", 10000, "accrued"]]);
   assert.equal(charges(f.id)[0].termsVersion, 1);
   const declined = await act(req(f.token, "POST", { action: "decline" }), ctx(s.ref));
-  assert.deepEqual([declined.status, (await declined.json()).error], [409, "already_charged"]);
+  assert.deepEqual([declined.status, (await declined.json()).error], [409, "already_acknowledged"]);
+});
+
+test("accepted with no fee charged: declining is refused, says why, and the firm keeps the lead", async () => {
+  const f = await firm("FAKE Money Free");
+  const s = await send(f.id);
+  referralState(s.ref).acknowledgedAt = new Date().toISOString(); // accepted, and nothing charged
+  assert.deepEqual(owed(f.id), []);
+  const res = await act(req(f.token, "POST", { action: "decline" }), ctx(s.ref));
+  const body = await res.json();
+  assert.deepEqual([res.status, body.error, body.message], [409, "already_acknowledged", DECLINE_AFTER_ACK]);
+  assert.equal(referralState(s.ref).revokedAt, null);
+  assert.ok(!(await store.audit(s.lead.id)).some((e) => e.action === "practice.declined"));
 });
 
 test("no accepted terms in force = no leads; the owner accepts exactly what they saw; staff and other firms cannot", async () => {

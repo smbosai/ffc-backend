@@ -1,3 +1,6 @@
+import { firmNotifier } from "@/lib/alerts/notifier";
+import { cannotSend } from "@/lib/repo/sweep";
+import { usingDatabase } from "@/lib/mode";
 import { opsSettings, problems, recentAlerts, rejectedThisHour, saveOpsSettings } from "@/lib/ops/health";
 import { beatState } from "@/lib/ops/state";
 import { forbidden, json, requireStaff, unauthorized, unavailable } from "@/lib/session";
@@ -13,6 +16,7 @@ export async function GET(req: Request) {
     ok: true, problems: await problems(), alerts: await recentAlerts(), settings: await opsSettings(), rejected: await rejectedThisHour(),
     sweeper: await beatState("sweep"), checks: await beatState("ops"),
     emailOn: Boolean(process.env.RESEND_API_KEY && process.env.FFC_OPS_ALERT_EMAIL && process.env.FFC_OPS_ALERT_FROM),
+    firmEmail: usingDatabase() ? cannotSend(firmNotifier()) : "",
   });
 }
 

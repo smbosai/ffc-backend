@@ -1,4 +1,5 @@
 "use client";
+import { InviteResult, type Mail } from "@/components/MailNote";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { EMPTY_LICENCE, LicenceFields, type LicenceDraft } from "@/components/LicenceFields";
@@ -14,7 +15,7 @@ type Firm = { unlicensed: string[]; current: Profile; profileChange: (Profile & 
 export function OnboardingAdmin({ onChanged }: { onChanged: () => Promise<void> }) {
   const [firms, setFirms] = useState<Firm[] | null>(null);
   const [f, setF] = useState({ firm: "", name: "", email: "" });
-  const [link, setLink] = useState("");
+  const [link, setLink] = useState<{ mail: Mail; token?: string } | null>(null);
   const [why, setWhy] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState("");
   const [lic, setLic] = useState<Record<string, LicenceDraft>>({});
@@ -23,9 +24,9 @@ export function OnboardingAdmin({ onChanged }: { onChanged: () => Promise<void> 
   if (!firms) return null; // not an admin, or not on sample data
 
   async function invite(e: React.FormEvent) {
-    e.preventDefault(); setMsg(""); setLink("");
-    const r = await api<{ token?: string; error?: string }>("/api/v1/onboarding", { method: "POST", body: JSON.stringify(f) });
-    if (r.status === 201) { setLink(`${location.origin}/practice/invite#${r.data.token}`); setF({ firm: "", name: "", email: "" }); await load(); await onChanged(); }
+    e.preventDefault(); setMsg(""); setLink(null);
+    const r = await api<{ mail?: Mail; token?: string; error?: string }>("/api/v1/onboarding", { method: "POST", body: JSON.stringify(f) });
+    if (r.status === 201) { setLink({ mail: r.data.mail!, token: r.data.token }); setF({ firm: "", name: "", email: "" }); await load(); await onChanged(); }
     else setMsg(r.data.error === "email_taken" ? "That email already has an account." : "Check the firm name, the person's name and the email.");
   }
   const key = (x: Firm, s: string) => `${x.attorneyId}:${s}`;
@@ -44,7 +45,7 @@ export function OnboardingAdmin({ onChanged }: { onChanged: () => Promise<void> 
           <Input key={k} aria-label={label} placeholder={label} type={type} required value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} className="min-h-11 text-base" />))}
         <Button type="submit" className="min-h-11 self-start px-4">Create invite</Button>
       </form>
-      {link && <div className="rounded-lg border border-dashed p-2"><p className="text-xs text-muted-foreground">Sample mode sends no email. Copy this one-time link now (valid 48 hours):</p><p className="font-mono text-xs break-all">{link}</p></div>}
+      {link && <InviteResult {...link} />}
       {firms.map((x) => (
         <div key={x.attorneyId} className="flex flex-col gap-2 border-t pt-2 text-sm">
           <p className="font-medium">{x.firm}</p>

@@ -172,8 +172,13 @@ Vercel sends `Authorization: Bearer $CRON_SECRET` by itself when the variable is
 - **Outside monitor:** point an uptime service at `/api/v1/health` (503 = database down or a cron stopped). It is the only
   thing that notices if the whole app or all crons stop: nothing inside the app can.
 - **Retention (daily):** removes ad click ids older than 90 days.
-- **Sweeper (`/api/v1/cron/sweep`, every minute): do not schedule yet.** With a database it answers 404. Add
-  `{ "path": "/api/v1/cron/sweep", "schedule": "* * * * *" }` with the slice that turns it on (needs Pro).
+- **Sweeper (`/api/v1/cron/sweep`, every minute, needs Pro): schedule** once the alert tables' migration is applied:
+  `{ "path": "/api/v1/cron/sweep", "schedule": "* * * * *" }`. It reminds at 5 minutes, flags staff at 10, and (only
+  while auto-assign is on, which it is not with a database) takes an unanswered router assignment back at 15. Safe to run
+  twice. Firm emails go out only when `RESEND_API_KEY`, `FFC_FIRM_ALERT_FROM` (a verified sender), `FFC_ALERT_LINK_SECRET`
+  (long, random) and an https `FFC_APP_URL` are all set; until then `/alerts` and `/ops` say firms are not being emailed.
+  The 10-minute staff email goes to `FFC_OPS_ALERT_EMAIL`. Only members with a **verified** email address are written to.
+  Turn click and open tracking **off** for the sending domain in Resend, so the one-tap link is not rewritten. No texts.
 
 ## 7. The website
 **Check first, today:** the website's pushed `origin/main` (as last fetched) has an `/api/lead` that **logs the whole
@@ -241,6 +246,7 @@ Once `coderb/db-slices` is deployed to a Neon test branch, with fake data, QA ch
 4. No "connection" or "pool" errors in the logs after a burst of these.
 5. Database slice 2: **two sends of the same lead at the same moment** (two firms) → exactly one referral; the other is
    refused. The locks have never run on Neon.
+6. Sweeper: call `/api/v1/cron/sweep` twice at the same moment with one referral past 5 minutes → one reminder row.
 
 ## 9. Rollback
 - **Code:** Vercel → Deployments → promote the last good one. This does not undo variables or migrations, and does not
