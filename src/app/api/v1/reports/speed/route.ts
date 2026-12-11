@@ -1,0 +1,16 @@
+import { usingDatabase } from "@/lib/mode";
+import { speedCases, speedReport } from "@/lib/reports/speed";
+import { forbidden, json, requireStaff, unauthorized, unavailable } from "@/lib/session";
+
+// Admin only. Counts, times and lead ids: no claimant details. ?days=7|30|90
+export async function GET(req: Request) {
+  const down = unavailable(); if (down) return down;
+  const actor = await requireStaff(req);
+  if (!actor) return unauthorized(req);
+  if (actor.role !== "admin") return forbidden();
+  if (usingDatabase()) return json({ ok: false, error: "not_available" }, 404); // acknowledgements are in memory until the database step
+  const asked = Number(new URL(req.url).searchParams.get("days"));
+  const days = [7, 30, 90].includes(asked) ? asked : 30;
+  const report = speedReport(await speedCases(), days);
+  return json({ ok: true, days, ...report, missed: report.missed.slice(0, 100), missedTotal: report.missed.length });
+}
