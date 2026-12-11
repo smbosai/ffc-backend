@@ -11,7 +11,7 @@ import { eraseCalls } from "./phone/store";
 import { eraseFirmNotes } from "./practice/store";
 import { eraseChat } from "./qualifier/chat-session";
 import { cancelHold, withdraw } from "./routing/router";
-import { isLiveReferral, store } from "./store";
+import { store } from "./store";
 import { isLive, type DeletionRequest, type Lead, type Referral } from "./types";
 
 export type DeletionResult = "not_found" | "already" | "no_key" | "note_has_details" | { erased: number; firms: string[]; toCheck: string[] };
@@ -36,8 +36,9 @@ export async function deleteOnRequest(leadId: string, actor: string, request: De
   const firms = new Set<string>();
   for (const m of todo) {
     const referrals = await store.referrals(m.id);
+    const trail = await store.referralTrail(m.id);
     // A firm that has opened the lead has the details. One that has not saw none, so its referral is simply taken back.
-    const opened = (r: Referral) => Boolean(referralState(r.id).acknowledgedAt) || r.outcome === "accepted" || r.outcome === "signed";
+    const opened = (r: Referral) => Boolean(trail.get(r.id)?.acknowledgedAt) || r.outcome === "accepted" || r.outcome === "signed";
     await cancelHold(m.id, actor, "do_not_contact");
     eraseThreads(referrals.map((r) => r.id));
     eraseFirmNotes(referrals.map((r) => r.id));
@@ -48,12 +49,15 @@ export async function deleteOnRequest(leadId: string, actor: string, request: De
     for (const r of referrals) referralState(r.id).autoReassign = false;
     // Judged as each one is claimed, so a firm that opens it meanwhile keeps it and gets the urgent note.
     const taken: string[] = [];
-    await withdraw(m.id, actor, { reason: "deletion_request" }, (r) => {
+    await withdraw(m.id, actor, { reason: "deletion_request" }, { only: (r) => {
       const take = isLive(r.outcome) && !opened(r);
       if (take) taken.push(r.firm);
       return take;
-    });
-    const holding = (await store.referrals(m.id)).filter(isLiveReferral).map((r) => r.firm); // what is left was opened
+    }, unopened: true });
+    const after = await store.referralTrail(m.id);
+    const left = (await store.referrals(m.id)).filter((r) => isLive(r.outcome) && !after.get(r.id)?.revokedAt); // what is left was opened
+    const holding = left.map((r) => r.firm);
+    for (const f of holding) if (taken.includes(f)) taken.splice(taken.indexOf(f), 1); // opened as we reached for it
     holding.forEach((f) => firms.add(f));
     await tellFirmsOfDeletion(m.id, actor);
     if (taken.length) {

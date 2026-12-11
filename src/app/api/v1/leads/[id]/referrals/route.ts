@@ -3,7 +3,6 @@ import { ALSO_REASONS } from "@/lib/types";
 import { billingStatus } from "@/lib/billing/ledger";
 import { isFinal } from "@/lib/messaging/followups";
 import { unread } from "@/lib/messaging/threads";
-import { referralState } from "@/lib/practice/referral-state";
 import { practicesOn } from "@/lib/practice/store";
 import { endHoldIfTaken, manualWarnings, startSweeper } from "@/lib/routing/router";
 import { BLOCKER_LABEL } from "@/lib/routing/router-labels";
@@ -19,10 +18,11 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/re
   const lead = await store.get(id);
   if (!lead) return json({ ok: false, error: "not_found" }, 404);
   const open = practicesOn() && actor.role === "admin" && (lead.status === "sent_to_attorney" || lead.status === "signed");
+  const trail = await store.referralTrail(id);
   const referrals = (await store.referrals(id)).map((r) => {
-    const st = referralState(r.id);
+    const st = trail.get(r.id) ?? { acknowledgedAt: null, revokedAt: null, confirmedBy: "" };
     return {
-      ...r, acknowledgedAt: st.acknowledgedAt, confirmedBy: st.confirmedBy ?? "", canConfirm: open && !st.acknowledgedAt && !st.revokedAt,
+      ...r, acknowledgedAt: st.acknowledgedAt, confirmedBy: st.confirmedBy, canConfirm: open && !st.acknowledgedAt && !st.revokedAt,
       thread: practicesOn(), revoked: Boolean(st.revokedAt), unread: unread(actor.id, r.id, "staff"), billing: practicesOn() ? billingStatus(r.id, isFinal(r)) : null,
     };
   });

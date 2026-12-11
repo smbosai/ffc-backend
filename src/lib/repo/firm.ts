@@ -1,11 +1,13 @@
 // One firm's licenses, settings and sign-up state in Postgres. TENANT ISOLATION: everything here is reached through
 // firmRepo(db, attorneyId), and every statement filters on that id. The rules are the sample-data ones (../licences).
 // Writes that need more than one statement run in a transaction that locks the firm row first, the same lock sending a
-// lead will take, so a revocation and a send cannot pass each other. Nothing in the app calls this yet.
+// lead will take, so a revocation and a send cannot pass each other. The app must use withFirmRepo(): the plain HTTP
+// db() has no transactions and its writes would throw. Nothing in the app calls this yet.
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+import { withTxDb } from "../../db";
 import * as schema from "../../db/schema";
-import { licenceState, pullsBack, type Licence, type RevokeReason } from "../licences";
+import { licenceState, REVOKE_REASONS, severity, type Licence, type RevokeReason } from "../licences";
 import { resumeDue, type Pause } from "../receiving";
 import { DEFAULT_SCHEDULE, scheduleChanges, type Schedule } from "../routing/schedule";
 import type { AuditAction } from "../types";
@@ -48,10 +50,11 @@ export function firmRepo(db: Db, attorneyId: string) {
         await tx.insert(firmLicenses).values({ attorneyId, state: l.state, ...row }).onConflictDoUpdate({ target: [firmLicenses.attorneyId, firmLicenses.state], set: row });
         await audit(tx, l.by, "license.verified", { state: l.state, verifiedOn: l.verifiedOn });
       }),
-    /** False if there is nothing to revoke. A lapsed/other revocation can be raised, never lowered. */
+    /** False if there is nothing to revoke. A revocation can be made more serious, never less. */
     revokeLicence: (state: string, reason: RevokeReason, note: string, by: string) =>
       locked(async (tx) => {
-        const lower = pullsBack(reason) ? inArray(firmLicenses.revokedReason, ["lapsed", "other"]) : undefined;
+        const milder = (Object.keys(REVOKE_REASONS) as RevokeReason[]).filter((r) => severity(r) < severity(reason));
+        const lower = milder.length ? inArray(firmLicenses.revokedReason, milder) : undefined;
         const done = await tx.update(firmLicenses).set({ revokedReason: reason, revokedNote: note.trim().slice(0, 300), revokedBy: by, revokedAt: new Date() })
           .where(and(mine, eq(firmLicenses.state, state), or(isNull(firmLicenses.revokedAt), lower))).returning({ state: firmLicenses.state });
         if (done.length) await audit(tx, by, "license.revoked", { state, reason });
@@ -90,3 +93,7 @@ export function firmRepo(db: Db, attorneyId: string) {
       db.insert(firmOnboarding).values({ attorneyId, ...v }).onConflictDoUpdate({ target: firmOnboarding.attorneyId, set: { ...v, attorneyId } }),
   };
 }
+
+/** What app code calls: the repository on a pooled connection, which can lock and roll back. */
+export const withFirmRepo = <T>(attorneyId: string, run: (repo: ReturnType<typeof firmRepo>) => Promise<T>) =>
+  withTxDb((d) => run(firmRepo(d as unknown as Db, attorneyId)));

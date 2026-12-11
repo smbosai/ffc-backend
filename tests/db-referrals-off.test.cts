@@ -4,8 +4,9 @@ import { POST } from "../src/app/api/v1/leads/[id]/referrals/route";
 import { store } from "../src/lib/store";
 import { DB_REFERRAL_GUARDS_MISSING, DbStore } from "../src/lib/store-db";
 
-test("with a database, nothing is sent to a firm while a guard is missing there", async () => {
-  assert.ok(DB_REFERRAL_GUARDS_MISSING.length);
+test("with a database, nothing is sent to a firm while a guard is listed as missing", async (t) => {
+  DB_REFERRAL_GUARDS_MISSING.push("a guard");
+  t.after(() => void DB_REFERRAL_GUARDS_MISSING.pop());
   // No database is configured here: refusing has to happen before the first query.
   const out = await new DbStore().refer("00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002", "t", { fields: null, method: "portal", note: "" });
   assert.equal(out, "referrals_off");

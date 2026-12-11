@@ -17,6 +17,7 @@ export interface AuthOptions {
   test?: { database: Parameters<typeof betterAuth>[0]["database"]; onEnrolled?: (userId: string) => void };
 }
 export const STAFF_TRUST_DAYS = 7;
+export const FIRM_TRUST_DAYS = 30;
 type TrustCarry = { trustUntil?: Date };
 /** The plugin keeps one row per trusted device: identifier "trust-device-…", value = the user id. */
 export const revokeTrustedDevices = (userId: string) =>
@@ -25,7 +26,10 @@ export const revokeTrustedDevices = (userId: string) =>
 async function enrolled(userId: string) {
   await revokeTrustedDevices(userId);
   await db().delete(schema.session).where(eq(schema.session.userId, userId));
-  await db().insert(schema.auditEvents).values({ leadId: null, actor: userId, action: "staff.two_factor_enrolled", detail: { userId } });
+  const [u] = await db().select({ role: schema.user.role, firmId: schema.user.firmId }).from(schema.user).where(eq(schema.user.id, userId));
+  await db().insert(schema.auditEvents).values(u?.role === "firm"
+    ? { leadId: null, actor: `practice:${userId}`, action: "practice.two_factor_enrolled", detail: { attorneyId: u.firmId ?? "", memberId: userId } }
+    : { leadId: null, actor: userId, action: "staff.two_factor_enrolled", detail: { userId } });
 }
 export function makeAuth(opts: AuthOptions = {}) {
   const secret = process.env.FFC_LEADS_AUTH_SECRET;
@@ -43,7 +47,9 @@ export function makeAuth(opts: AuthOptions = {}) {
     ],
     // App role. input:false = a client can never set it, not even at sign-up; only our scripts/admin routes write it.
     user: { additionalFields: {
-      role: { type: "string", required: false, defaultValue: "agent", input: false },
+      role: { type: "string", required: false, defaultValue: "none", input: false },
+      firmId: { type: "string", required: false, input: false },
+      firmRole: { type: "string", required: false, input: false },
       active: { type: "boolean", required: false, defaultValue: true, input: false },
       mustChangePassword: { type: "boolean", required: false, defaultValue: false, input: false },
     } },
@@ -60,15 +66,20 @@ export function makeAuth(opts: AuthOptions = {}) {
         if (ctx?.path === "/two-factor/verify-totp" && was && !was.twoFactorEnabled && (u as { twoFactorEnabled?: boolean }).twoFactorEnabled)
           await (opts.test ? opts.test.onEnrolled?.(u.id) : enrolled(u.id));
       } } },
-      // A trusted device lasts a FIXED time from when the code was entered. The plugin replaces the record at each
-      // trusted sign-in with a fresh 7 days, so carry the old end date over to the new one.
+      // A trusted device lasts a FIXED time from when the code was entered: 30 days for a firm's person, 7 for anyone
+      // else (an unknown role gets the short one). The plugin is set to the longer time and replaces the record at each
+      // trusted sign-in, so cap a new one by role and carry the old end date over to its replacement.
       verification: {
         delete: { before: async (v, ctx) => {
           if (ctx?.path === "/sign-in/email" && String(v.identifier).startsWith("trust-device-")) (ctx.context as TrustCarry).trustUntil = v.expiresAt;
         } },
         create: { before: async (v, ctx) => {
+          if (!String(v.identifier).startsWith("trust-device-")) return undefined;
           const until = (ctx?.context as TrustCarry | undefined)?.trustUntil;
-          return until && String(v.identifier).startsWith("trust-device-") ? { data: { ...v, expiresAt: until } } : undefined;
+          if (until) return { data: { ...v, expiresAt: until } };
+          const who = (await ctx?.context.internalAdapter.findUserById(String(v.value))) as { role?: string } | null | undefined;
+          if (who?.role === "firm") return undefined;
+          return { data: { ...v, expiresAt: new Date(Math.min(new Date(v.expiresAt).getTime(), Date.now() + STAFF_TRUST_DAYS * 86_400_000)) } };
         } },
       },
     },
@@ -84,9 +95,9 @@ export function makeAuth(opts: AuthOptions = {}) {
     // an admin reset (audited). The plugin itself refuses /two-factor/enable once an authenticator is verified.
     // /update-user: this app never lets a user edit their own record.
     disabledPaths: ["/change-password", "/update-user", "/two-factor/generate-backup-codes", "/two-factor/disable", "/two-factor/get-totp-uri", "/two-factor/send-otp", "/two-factor/verify-otp"],
-    // "Trust this device" skips the code for 7 days from when it was entered (signed httpOnly cookie). The password
+    // "Trust this device" skips the code (7 days staff, 30 firm, see the hook above) from when it was entered (signed httpOnly cookie). The password
     // is still asked. Ended by a password change or reset, a two-step reset or deactivation (revokeTrustedDevices).
-    plugins: [bearer(), twoFactor({ issuer: "FFC Leads", trustDeviceMaxAge: STAFF_TRUST_DAYS * 86_400 })],
+    plugins: [bearer(), twoFactor({ issuer: "FFC Leads", trustDeviceMaxAge: FIRM_TRUST_DAYS * 86_400 })],
   });
 }
 export const getAuth = () => (_auth ??= makeAuth());

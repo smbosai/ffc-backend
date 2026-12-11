@@ -265,14 +265,12 @@ async function assign(r: Routing, now: number = Date.now()): Promise<Routing> {
  * Take a referral away from a firm (no answer in time, or declined). The firm loses access at once. An automatic
  * assignment moves on to the next firm; otherwise, or after MAX_REASSIGNMENTS, the lead goes back to staff.
  */
-export async function release(referralId: string, leadId: string, why: "expired" | "declined", cause: string = why): Promise<boolean> {
-  const st = referralState(referralId);
-  if (st.revokedAt) return false;
-  st.revokedAt = new Date(Date.now()).toISOString(); // claimed before any await
-  if (cause === "firm_paused") st.excused = true;
-  const taken = await store.setReferralOutcome(referralId, why, "system:router");
+export async function release(referralId: string, leadId: string, why: "expired" | "declined", cause: string = why, pausedBy?: "ffc" | "firm"): Promise<boolean> {
+  if (!(await store.revokeReferral(referralId, "system:router", { outcome: why, reason: cause, excused: cause === "firm_paused", pausedBy }))) return false;
+  const taken = await store.referral(referralId);
   await store.record({ leadId, actor: "system:router", action: "practice.revoked", detail: { referralId, attorneyId: taken?.attorneyId ?? "", why: cause } });
-  const others = (await store.referrals(leadId)).some((x) => x.id !== referralId && !referralState(x.id).revokedAt);
+  const trail = await store.referralTrail(leadId);
+  const others = (await store.referrals(leadId)).some((x) => x.id !== referralId && !trail.get(x.id)?.revokedAt);
   if (others) return true; // staff also sent it elsewhere
   const r = state().records.get(leadId);
   if (r) {
@@ -288,21 +286,31 @@ export async function release(referralId: string, leadId: string, why: "expired"
   return true;
 }
 
-/** Staff moved the lead out of Sent/Signed: every firm holding it loses access for good. No automatic reassignment. */
-export async function withdraw(leadId: string, actor: string, detail: Record<string, string>, only: (ref: Referral) => boolean = () => true): Promise<number> {
-  let n = 0;
-  for (const ref of await store.referrals(leadId)) {
-    const st = referralState(ref.id);
-    if (st.revokedAt || !only(ref)) continue;
-    st.revokedAt = new Date(Date.now()).toISOString(); // claimed before any await
-    await store.setReferralOutcome(ref.id, "withdrawn", actor);
-    await creditOnWithdraw(ref, detail.reason ?? "", actor);
-    await store.record({ leadId, actor, action: "practice.revoked", detail: { ...detail, referralId: ref.id, attorneyId: ref.attorneyId } });
-    n++;
+/**
+ * THE way a lead is taken from a firm by our or staff's decision: status move, "has a lawyer" / "stop" (staff or chat),
+ * deletion request, license revoked. Each referral taken back meets the credit rules here and nowhere else. Access ends
+ * for good, with no automatic reassignment. `move`: a status change that releases the firm happens in the same step
+ * ("conflict" if the lead had already moved, and then nothing happens). (An unanswered or declined referral is
+ * release() above: it was never acknowledged, so there is nothing to credit.)
+ */
+export async function withdraw(leadId: string, actor: string, detail: Record<string, string>,
+  o: { only?: (ref: Referral) => boolean; unopened?: boolean; move?: { from: Lead["status"]; to: Lead["status"] }; keepRouting?: boolean } = {}): Promise<number | "conflict"> {
+  let taken: Referral[] = [];
+  if (o.move) {
+    const out = await store.moveAndRelease(leadId, o.move, actor, detail); // writes the audit rows in the same step
+    if (out === "conflict") return out;
+    taken = out;
+  } else {
+    for (const ref of await store.referrals(leadId)) {
+      if ((o.only && !o.only(ref)) || !(await store.revokeReferral(ref.id, actor, { outcome: "withdrawn", reason: detail.reason, unopened: o.unopened }))) continue;
+      await store.record({ leadId, actor, action: "practice.revoked", detail: { ...detail, referralId: ref.id, attorneyId: ref.attorneyId } });
+      taken.push(ref);
+    }
   }
-  const r = state().records.get(leadId);
+  for (const ref of taken) await creditOnWithdraw(ref, detail.reason ?? "", actor);
+  const r = o.keepRouting ? undefined : state().records.get(leadId);
   if (r) Object.assign(r, { attorneyId: "", firm: "", acknowledgedAt: null, reasons: [], queue: "released_by_staff" });
-  return n;
+  return taken.length;
 }
 
 /**
@@ -311,12 +319,7 @@ export async function withdraw(leadId: string, actor: string, detail: Record<str
  * The reassignment limit is not used up.
  */
 export async function reassignUnlicensed(ref: Referral, actor: string): Promise<"rerouted" | "to_staff" | "held_elsewhere" | null> {
-  const st = referralState(ref.id);
-  if (st.revokedAt) return null;
-  st.revokedAt = new Date(Date.now()).toISOString(); // claimed before any await
-  await store.setReferralOutcome(ref.id, "withdrawn", actor);
-  await creditOnWithdraw(ref, "license_revoked", actor);
-  await store.record({ leadId: ref.leadId, actor, action: "practice.revoked", detail: { reason: "license_revoked", referralId: ref.id, attorneyId: ref.attorneyId } });
+  if (!(await withdraw(ref.leadId, actor, { reason: "license_revoked" }, { only: (x) => x.id === ref.id, keepRouting: true }))) return null;
   if ((await store.referrals(ref.leadId)).some(isLiveReferral)) return "held_elsewhere";
   let r = state().records.get(ref.leadId);
   if (!r) { // sent by hand, so the router has no record of it yet
@@ -342,8 +345,7 @@ export async function pauseFirm(attorneyId: string, pause: Omit<Pause, "at">, ac
   for (const l of await store.list({ status: "sent_to_attorney" }))
     for (const ref of await store.referrals(l.id))
       if (ref.attorneyId === attorneyId && ref.outcome === "pending" && !referralState(ref.id).acknowledgedAt) {
-        referralState(ref.id).pausedBy = pause.by;
-        if (await release(ref.id, l.id, "expired", "firm_paused")) released++;
+        if (await release(ref.id, l.id, "expired", "firm_paused", pause.by)) released++;
       }
   return released;
 }

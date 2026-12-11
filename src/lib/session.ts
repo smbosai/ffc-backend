@@ -24,6 +24,9 @@ export const staffRole = (r: unknown): Role | null => (r === "admin" || r === "a
 // Why a request was refused although it carried a valid token (read by unauthorized()).
 const blocked = new WeakMap<Request, "password_change_required" | "two_factor_required">();
 
+/** A valid sign-in that still has setting up to do: unauthorized(req) will say which. */
+export const refuseUntilSetUp = (req: Request, why: "password_change_required" | "two_factor_required") => { blocked.set(req, why); };
+
 /** What an account still has to do before it may use the app, or null. All staff see lead PII, so all need two steps. */
 export function staffSetupNeeded(u: { mustChangePassword?: boolean; twoFactorEnabled?: boolean | null }) {
   if (u.mustChangePassword) return "password_change_required" as const;
@@ -51,7 +54,7 @@ export async function requireStaff(req: Request, opts: { allowSetup?: boolean } 
       const role = staffRole(u?.role);
       // Setup not finished (one-time password, or no two-step sign-in yet): nothing works except /me,
       // change-password, sign-out and the sign-in endpoints themselves.
-      const setup = u && u.active !== false && !opts.allowSetup ? staffSetupNeeded(u) : null;
+      const setup = u && role && u.active !== false && !opts.allowSetup ? staffSetupNeeded(u) : null;
       if (setup) { blocked.set(req, setup); return null; }
       return u && role && u.active !== false ? { kind: "staff", id: u.id, role } : null;
     } catch {

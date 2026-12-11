@@ -201,6 +201,16 @@ test("staff (Better Auth): password gives no session once enrolled; code or one-
   db.verification = db.verification.filter((v) => !String(v.identifier).startsWith("trust-device-"));
   assert.equal((await post("/sign-in/email", { email, password })).body.twoFactorRedirect, true); // revoked
 
+  // A firm's person gets 30 days, fixed the same way.
+  db.user[0].role = "firm";
+  await passwordOnly();
+  assert.equal((await post("/two-factor/verify-totp", { code: await createOTP(secret).totp(), trustDevice: true })).status, 200);
+  const firmEnd = new Date(trustRows()[0].expiresAt as string).getTime();
+  assert.ok(firmEnd - Date.now() > 29 * 86_400_000 && firmEnd - Date.now() <= 30 * 86_400_000);
+  assert.notEqual((await post("/sign-in/email", { email, password })).body.twoFactorRedirect, true);
+  assert.deepEqual(trustRows().map((v) => new Date(v.expiresAt as string).getTime()), [firmEnd]);
+  db.verification = db.verification.filter((v) => !String(v.identifier).startsWith("trust-device-"));
+
   await passwordOnly();
   assert.equal((await post("/two-factor/verify-backup-code", { code: backup[0] })).status, 200);
   await passwordOnly();

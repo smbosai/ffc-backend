@@ -8,7 +8,7 @@ import { dbChats } from "../src/lib/qualifier/chat-store";
 import { chatDays, purgeExpired } from "../src/lib/retention";
 import { dncHash, verifyProofs } from "../src/lib/consent-proof";
 import { backfillDnc, numberStopped } from "../src/lib/repo/do-not-contact";
-import { DB_REFERRAL_GUARDS_MISSING, DbStore } from "../src/lib/store-db";
+import { DbStore } from "../src/lib/store-db";
 import type { Db } from "../src/lib/repo/firm";
 import { parseIntake } from "../src/lib/validate";
 import { testDb } from "./pg-helper";
@@ -53,10 +53,7 @@ test("a stop is kept by number, applies to another request, and a recorded lift 
   assert.deepEqual([(await row("5550166002")).liftedBy, (await row("5550166002")).liftedHow], ["staff-2", "inbound_call"]);
 });
 
-test("sending a lead refuses a stopped number, even one stopped on another request", async (t) => {
-  const missing = DB_REFERRAL_GUARDS_MISSING.splice(0); // the other guards are not built yet
-  t.after(() => void DB_REFERRAL_GUARDS_MISSING.push(...missing));
-  assert.ok(!missing.includes("do not contact"));
+test("sending a lead refuses a stopped number, even one stopped on another request", async () => {
   const [firm] = await db.insert(schema.attorneys).values({ firm: "FAKE Firm", states: ["SC"], languages: ["en"] }).returning();
   const send = (id: string) => store.refer(id, firm.id, "t", { fields: null, method: "portal", note: "" });
   const other = await make("5550166003"), asked = await make("5550166004");

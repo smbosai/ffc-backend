@@ -1,4 +1,5 @@
 import { isTestLead } from "./test-lead";
+import { DUPLICATE_DAYS, sameName, sharedContact } from "./duplicates";
 import { forgetCaller } from "./calls";
 import { licenceOk, seedSampleLicences } from "./licences";
 import { canComplete, emptyOnly } from "./intake-complete";
@@ -10,7 +11,7 @@ import { isReceiving } from "./receiving";
 import { pinTerms, termsOk } from "./billing/terms";
 // Repository interface + in-memory implementation with FAKE sample data.
 // Nothing outside this file knows where leads live.
-import { isLive, liveBlock, auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralOutcome, type ReferralMethod, type ShareableField } from "./types";
+import { isLive, liveBlock, auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralOutcome, type ReferralMethod, type ShareableField, type ReferralTrail, type Revoke } from "./types";
 import { clickIdCutoff, type ClickIds } from "./click-ids";
 import { answersProof, consentProof, dncHash } from "./consent-proof";
 import { isNewAfterStop, STOP_ACTIONS, stoppedAt, type StopEvent } from "./dnc";
@@ -30,6 +31,15 @@ export interface LeadStore {
   create(input: IntakeInput, channel: Lead["source"]["channel"], meta: IntakeMeta): Promise<Lead & { duplicate?: boolean }>;
   /** With `expected`, writes only if the status is still that (else "conflict"). */
   setStatus(id: string, status: LeadStatus, actor: string, expected?: LeadStatus): Promise<Lead | "conflict" | null>;
+  /**
+   * A status move that takes the lead from its firm(s), as one step. Returns the referrals taken back. ONLY withdraw()
+   * (routing/router) calls this, so that every take-back meets the credit rules.
+   */
+  moveAndRelease(id: string, move: { from: LeadStatus; to: LeadStatus }, actor: string, detail: Record<string, string>): Promise<Referral[] | "conflict">;
+  /** What each referral of the lead has been through. */
+  referralTrail(leadId: string): Promise<Map<string, ReferralTrail>>;
+  /** Takes a referral back for good. False if it already was (or, with `unopened`, was opened). */
+  revokeReferral(referralId: string, actor: string, o: Revoke): Promise<boolean>;
   notes(leadId: string): Promise<Note[]>;
   addNote(leadId: string, author: string, body: string): Promise<Note | null>;
   audit(leadId: string): Promise<AuditEvent[]>;
@@ -87,19 +97,8 @@ const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
 // US numbers: "+1 864..." and "(864)..." are the same line.
 const dncNumber = (phone: string) => phone.replace(/\D/g, "").slice(-10);
-export const DUPLICATE_DAYS = 30;
+export { DUPLICATE_DAYS };
 export const isLiveReferral = (r: Referral) => !referralState(r.id).revokedAt && isLive(r.outcome);
-/** What the two leads share, or "". */
-const sharedContact = (a: Pick<Lead, "phone" | "email">, b: Pick<Lead, "phone" | "email">) => {
-  if (dncNumber(a.phone).length === 10 && dncNumber(a.phone) === dncNumber(b.phone)) return "phone";
-  return a.email && a.email.trim().toLowerCase() === b.email.trim().toLowerCase() ? "email" : "";
-};
-const nameWords = (n: string) => n.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-/** Same name, one name inside the other ("Ana" / "Ana Ruiz"), or one missing. Anything else is another person. */
-const sameName = (a: string, b: string) => {
-  const [x, y] = [nameWords(a), nameWords(b)].sort((p, q) => p.length - q.length);
-  return x.every((w) => y.includes(w));
-};
 // Taken from a second request only where the first one has nothing. Picked answers only: no free text and no contact
 // details, which could reach a firm unread.
 const FILLABLE = ["injured", "treatment", "represented", "fault", "accidentDate", "accidentWhen", "state", "accidentType", "bestTime", "policeReport", "otherPartyType"] as const;
@@ -440,6 +439,30 @@ class MemoryStore implements LeadStore {
     r.outcome = outcome; r.outcomeAt = now(); if (note) r.note = note;
     await this.record({ leadId: r.leadId, actor, action: "referral.outcome", detail: { referralId: id, outcome } });
     return r;
+  }
+  async moveAndRelease(id: string, move: { from: LeadStatus; to: LeadStatus }, actor: string, detail: Record<string, string>) {
+    const out = await this.setStatus(id, move.to, actor, move.from);
+    if (!out || out === "conflict") return "conflict" as const;
+    const taken: Referral[] = [];
+    for (const r of await this.referrals(id)) {
+      if (!(await this.revokeReferral(r.id, actor, { outcome: "withdrawn", reason: detail.reason }))) continue;
+      await this.record({ leadId: id, actor, action: "practice.revoked", detail: { ...detail, referralId: r.id, attorneyId: r.attorneyId } });
+      taken.push(r);
+    }
+    return taken;
+  }
+  async referralTrail(leadId: string) {
+    return new Map(this._referrals.filter((r) => r.leadId === leadId).map((r) => { const t = referralState(r.id); return [r.id, { acknowledgedAt: t.acknowledgedAt, revokedAt: t.revokedAt, confirmedBy: t.confirmedBy ?? "" }]; }));
+  }
+  async revokeReferral(referralId: string, actor: string, o: Revoke) {
+    const r = this._referrals.find((x) => x.id === referralId);
+    const t = referralState(referralId);
+    if (!r || t.revokedAt || (o.unopened && (t.acknowledgedAt || r.outcome === "accepted" || r.outcome === "signed"))) return false;
+    t.revokedAt = new Date(Date.now()).toISOString(); // claimed before any await
+    if (o.excused) t.excused = true;
+    if (o.pausedBy) t.pausedBy = o.pausedBy;
+    await this.setReferralOutcome(referralId, o.outcome, actor);
+    return true;
   }
   private _suggestions: AiSuggestion[] = [];
   async addSuggestion(leadId: string, s: { source: string; fields: QualifierPatch; unmapped: Record<string, string>; transcript: AiSuggestion["transcript"] }) {
