@@ -1,4 +1,5 @@
 import { billedCents } from "@/lib/billing/ledger";
+import { allCalls, CALL_CHANNELS, callIsFrom } from "@/lib/calls";
 import { referralState } from "@/lib/practice/referral-state";
 import { usingDatabase } from "@/lib/mode";
 import { sourceReport } from "@/lib/reports/sources";
@@ -17,6 +18,11 @@ export async function GET(req: Request) {
   })));
   const money = actor.role === "admin";
   // Spend is kept in memory until the database step, so with a database there is no cost table at all (not a $0 one).
-  const ads = money && !usingDatabase() ? { costs: costReport(rows, spendEntries()), spend: spendEntries() } : {};
-  return json({ ok: true, money, tables: sourceReport(rows, money), ...ads });
+  const calls = usingDatabase() ? [] : allCalls();
+  const ads = money && !usingDatabase() ? { costs: costReport(rows, spendEntries(), calls), spend: spendEntries() } : {};
+  const callCounts = CALL_CHANNELS.map((channel) => {
+    const of = calls.filter((c) => c.channel === channel), matched = of.filter((c) => rows.some((r) => callIsFrom(c, r.lead))).length;
+    return { channel, calls: of.length, matched };
+  }).filter((c) => c.calls);
+  return json({ ok: true, money, tables: sourceReport(rows, money, calls), calls: callCounts, ...ads });
 }

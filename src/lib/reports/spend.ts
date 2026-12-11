@@ -1,6 +1,7 @@
 // What advertising cost, entered by an admin per month and channel, set against the cases it brought. Missing spend is
 // null all the way to the screen: it is never shown, or divided, as $0.
 import { randomUUID } from "node:crypto";
+import type { Call, CallChannel } from "../calls";
 import type { Lead } from "../types";
 import { caseFacts, type CaseRow } from "./sources";
 
@@ -47,6 +48,7 @@ const monthOf = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "A
 
 export interface CostRow {
   month: string; channel: AdChannel;
+  calls: number; // tracked calls on this channel that month, matched to a lead or not
   leads: number; qualified: number; acknowledged: number; signed: number; revenueCents: number;
   spendCents: number | null; // null = no spend entered
   perLeadCents: number | null; perQualifiedCents: number | null; perAcknowledgedCents: number | null; perSignedCents: number | null;
@@ -54,18 +56,21 @@ export interface CostRow {
 }
 
 /** By the month the person arrived: this month's spend against the cases it brought, however long they took. */
-export function costReport(rows: CaseRow[], spend: Spend[]): CostRow[] {
+const fromCall = (c: CallChannel): AdChannel | null => (c === "lsa" || c === "google_ads" || c === "meta" ? c : null); // "other" is not known to be paid
+
+export function costReport(rows: CaseRow[], spend: Spend[], calls: Call[] = []): CostRow[] {
   const table = new Map<string, CostRow>();
   const row = (month: string, channel: AdChannel) => {
     const key = `${month}|${channel}`;
     let r = table.get(key);
-    if (!r) table.set(key, (r = { month, channel, leads: 0, qualified: 0, acknowledged: 0, signed: 0, revenueCents: 0, spendCents: null, perLeadCents: null, perQualifiedCents: null, perAcknowledgedCents: null, perSignedCents: null, netCents: null }));
+    if (!r) table.set(key, (r = { month, channel, calls: 0, leads: 0, qualified: 0, acknowledged: 0, signed: 0, revenueCents: 0, spendCents: null, perLeadCents: null, perQualifiedCents: null, perAcknowledgedCents: null, perSignedCents: null, netCents: null }));
     return r;
   };
-  for (const c of caseFacts(rows)) {
-    const channel = adChannel(c.head);
+  for (const c of calls) { const channel = fromCall(c.channel); if (channel) row(monthOf(c.at), channel).calls++; }
+  for (const c of caseFacts(rows, calls)) {
+    const channel = c.call ? fromCall(c.call.channel) : adChannel(c.head);
     if (!channel) continue;
-    const r = row(monthOf(c.head.createdAt), channel);
+    const r = row(monthOf(c.call?.at ?? c.head.createdAt), channel);
     r.leads++; r.qualified += Number(c.qualified); r.acknowledged += Number(c.acknowledged); r.signed += Number(c.signed); r.revenueCents += c.billedCents;
   }
   for (const s of spend) { const r = row(s.month, s.channel); r.spendCents = (r.spendCents ?? 0) + s.cents; }

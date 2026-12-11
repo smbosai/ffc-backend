@@ -34,12 +34,13 @@ export function AdCosts({ costs, spend, onChange }: { costs: CostRow[]; spend: S
   return (
     <section className="flex flex-col gap-3">
       <h2 className="font-semibold">Ad cost per case</h2>
-      <p className="text-sm text-muted-foreground">By the month the person first arrived, so recent months still change. Website requests only: calls and staff entries cannot be tied to an ad. “Billed” is fees charged to firms less credits.</p>
+      <p className="text-sm text-muted-foreground">By the month the person first arrived (their first request or tracked call), so recent months still change. Calls count only if CallRail reported them; Local Services is mostly calls, so without that its cost per case reads too high. “Billed” is fees charged to firms less credits.</p>
       {!costs.length && <p className="text-sm">No ad leads and no spend yet.</p>}
       {costs.map((r) => (
         <Card key={`${r.month}|${r.channel}`} size="sm"><CardContent className="flex flex-col gap-1 text-sm">
           <div className="flex flex-wrap justify-between gap-2 font-medium"><span>{month(r.month)} · {LABEL[r.channel]}</span>
             <span>{r.spendCents === null ? <span className="text-amber-700 dark:text-amber-400">No spend entered</span> : `Spent ${usd(r.spendCents)}`}</span></div>
+          {r.calls > 0 && <p>Calls: <span className="tabular-nums">{r.calls}</span></p>}
           <dl>
             {line("Leads", r.leads, r.perLeadCents, r.spendCents)}
             {line("Qualified", r.qualified, r.perQualifiedCents, r.spendCents)}

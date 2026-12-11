@@ -7,7 +7,9 @@ import type { SourceRow } from "@/lib/reports/sources";
 import type { CostRow, Spend } from "@/lib/reports/spend";
 import { AdCosts } from "./AdCosts";
 
-type Data = { money: boolean; tables: Record<string, SourceRow[]>; costs?: CostRow[]; spend?: Spend[] };
+type Data = { money: boolean; tables: Record<string, SourceRow[]>; costs?: CostRow[]; spend?: Spend[]; calls: { channel: string; calls: number; matched: number }[] };
+
+const CALL_LABEL: Record<string, string> = { lsa: "Local Services (LSA)", google_ads: "Google Ads", meta: "Meta", organic: "Organic search", gbp: "Google Business Profile", other: "Other" };
 
 export default function Page() {
   const [data, setData] = useState<Data | null>(null);
@@ -21,6 +23,13 @@ export default function Page() {
       <p className="text-sm text-muted-foreground">One row per person, counted where they first arrived. {data?.money && "Billed is fees charged to firms less credits, not money received."}</p>
       {failed && <p className="text-sm">Could not load the report. Sign in again.</p>}
       {data?.costs && <AdCosts costs={data.costs} spend={data.spend ?? []} onChange={() => void load()} />}
+      {data && data.calls.length > 0 && (
+        <section>
+          <h2 className="font-semibold">Tracked calls</h2>
+          <ul className="text-sm">{data.calls.map((c) => <li key={c.channel} className="flex justify-between gap-2 border-b py-2"><span>{CALL_LABEL[c.channel]}</span><span className="tabular-nums">{c.calls} calls · {c.matched} matched to a lead</span></li>)}</ul>
+          <Link href="/calls" className="flex min-h-11 items-center text-sm underline">Calls without a lead</Link>
+        </section>
+      )}
       {data && Object.entries(data.tables).map(([name, rows]) => (
         <section key={name}>
           <h2 className="font-semibold">{name}</h2>
