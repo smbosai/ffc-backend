@@ -13,7 +13,7 @@ import { isLive } from "../types";
 import { ACK_WINDOW_MS, referralState } from "../practice/referral-state";
 import { qualify, RULES_VERSION, type Outcome } from "./qualify";
 import { BLOCKER_LABEL, type Blocker } from "./router-labels";
-import { closedNow, localTime, opensAt, scheduleOf } from "./schedule";
+import { closedNow, localTime, MAX_HOLD_MS, opensAt, scheduleOf } from "./schedule";
 import { scoreOf, type Score } from "./score";
 
 export const MAX_ASSIGNMENTS_PER_HOUR = 60; // a flood goes to the staff queue, not to firms
@@ -24,6 +24,7 @@ export interface Routing {
   outcome: Outcome | "error"; reasons: string[]; attorneyId: string; firm: string; queue: string; // queue "" = not waiting for staff
   reassigned: number;
   queuedAt?: string; retryAt?: string; // retryAt: when a lead waiting for firms to open is tried again
+  heldSince?: string; // first time it was held: the hold limit counts from here, however often it is retried
 }
 
 const DEFAULT_PROFILE: Profile = { capacity: 20, licenseVerified: false }; // an unverified firm never gets auto-assigned
@@ -203,7 +204,9 @@ async function assign(r: Routing, now: number = Date.now()): Promise<Routing> {
     return r;
   }
   const opens = await nextOpening((await store.get(r.leadId))!, tried, now);
-  return opens ? toQueue(r, WAITING, opens) : toQueue(r, "no_eligible_firm");
+  if (!opens || Date.parse(opens) > Date.parse(r.heldSince ?? new Date(now).toISOString()) + MAX_HOLD_MS) return toQueue(r, "no_eligible_firm");
+  r.heldSince ??= new Date(now).toISOString();
+  return toQueue(r, WAITING, opens);
 }
 
 /**

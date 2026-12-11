@@ -255,6 +255,21 @@ test("no firm covers it, or the only one is shut AND paused: the staff queue at 
   assert.equal((await route("AL")).queue, "no_eligible_firm");
 });
 
+test("holds do not chain: the limit counts from the first time the lead was held", async (t) => {
+  const f = await newFirm("TN", { alone: true });
+  setSchedule(f.id, shutToday());
+  const r = await route("TN");
+  assert.equal(r.queue, WAITING);
+  // The firm is still shut when the time comes, and would open the next day, but the lead has waited its limit.
+  const opens = Date.parse(r.retryAt!), day = (ms: number) => localTime(ms, "America/New_York").date;
+  r.heldSince = new Date(opens - 4 * 86_400_000).toISOString();
+  setSchedule(f.id, { ...DEFAULT_SCHEDULE, vacations: [{ from: day(Date.now()), to: day(opens + 3_600_000) }] });
+  t.mock.timers.enable({ apis: ["Date"], now: opens });
+  await sweep(opens);
+  assert.equal(r.queue, "no_eligible_firm");
+  assert.equal(r.retryAt, undefined);
+});
+
 test("sending by hand to a closed or capped firm warns first, then is recorded", async () => {
   const f = await newFirm("GA");
   setSchedule(f.id, shutToday());
