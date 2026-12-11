@@ -6,8 +6,8 @@ import { and, asc, desc, eq, ne, sql, inArray, gte, isNotNull, lt } from "drizzl
 import { db, withTxDb } from "@/db";
 import { chatSessions, aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
 import { auditChanges, type AiSuggestion, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
-import { liftStop, stopNumber } from "./repo/do-not-contact";
-import { isNewAfterStop, STOP_ACTIONS, stoppedAt, type StopEvent } from "./dnc";
+import { activeStops, liftStop, numberStopped, stopNumber } from "./repo/do-not-contact";
+import { isNewAfterStop, STOP_ACTIONS, type StopEvent } from "./dnc";
 import type { AuditAction } from "./types";
 import { ERASED_NAME, ERASED_TEXT, PERSONAL_FIELDS, type DeletionRequest } from "./types";
 import { clickIdCutoff } from "./click-ids";
@@ -42,13 +42,13 @@ export class DbStore implements LeadStore {
       f.practice && eq(leads.sourcePractice, f.practice), f.language && eq(leads.language, f.language),
     ].filter(Boolean) as ReturnType<typeof eq>[];
     const rows = await db().select().from(leads).where(c.length ? and(...c) : undefined).orderBy(desc(leads.createdAt)).limit(500);
-    const events = await this.stops();
-    return rows.map((r) => this.marked(toLead(r), events));
+    const [events, stops] = await Promise.all([this.stops(), activeStops(db())]);
+    return rows.map((r) => this.marked(toLead(r), events, stops));
   }
   async get(id: string) {
     if (!uuidRe.test(id)) return null;
     const [r] = await db().select().from(leads).where(eq(leads.id, id));
-    return r ? this.marked(toLead(r), await this.stops()) : null;
+    return r ? this.marked(toLead(r), await this.stops(), await activeStops(db())) : null;
   }
   async completeIntake(key: string, answers: Answers, formId = "get-started-step2") {
     const [row] = await db().select().from(leads).where(eq(leads.intakeKey, key));
@@ -158,12 +158,15 @@ export class DbStore implements LeadStore {
       .where(inArray(auditEvents.action, [...STOP_ACTIONS])).orderBy(asc(auditEvents.at));
     return rows.map(({ e, phone }) => ({ action: e.action, at: iso(e.at), leadId: e.leadId ?? "", number: dncNumber(phone ?? ""), hash: (e.detail as Record<string, string>).phone ?? "" }));
   }
+  // The by-number list is the one source of "stopped"; the audit events only say which request carried the stop.
   async isDoNotContact(phone: string): Promise<boolean> {
-    return stoppedAt(await this.stops(), dncNumber(phone), dncHash(phone)) !== null;
+    return numberStopped(db(), phone);
   }
-  private marked(l: Lead, events: StopEvent[]): Lead {
-    const stop = stoppedAt(events, dncNumber(l.phone), dncHash(l.phone));
-    return { ...l, doNotContact: Boolean(l.erasure) || stop !== null, newAfterStop: stop !== null && isNewAfterStop(l, stop, events) ? stop : undefined };
+  private marked(l: Lead, events: StopEvent[], stops: Map<string, string>): Lead {
+    const hash = dncHash(l.phone);
+    const stop = stops.get(hash) ?? null;
+    const unknown = !hash && /\d/.test(l.phone); // no key: we cannot know, so do not contact
+    return { ...l, doNotContact: Boolean(l.erasure) || unknown || stop !== null, newAfterStop: stop !== null && isNewAfterStop(l, stop, events) ? stop : undefined };
   }
   async clearStop(leadId: string, actor: string, verification: string) {
     const l = await this.get(leadId);
