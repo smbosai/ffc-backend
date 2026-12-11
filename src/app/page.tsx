@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Kanban, LayoutGrid, Link2, List, PhoneCall, SlidersHorizontal, X } from "lucide-react";
 import { FilterPanel } from "@/components/FilterPanel";
 import { LeadBoard } from "@/components/LeadBoard";
+import { callbackOrder } from "@/lib/value/lead-value";
 import { LeadGrid, LeadTable } from "@/components/LeadViews";
 import { RoutingContext } from "@/components/Sla";
 import { Toaster } from "@/components/ui/sonner";
@@ -70,7 +71,7 @@ function Inbox() {
   }, [load, router]);
 
   const shown = applyFilters(leads ?? [], filters, search);
-  const nextNew = shown.filter((l) => l.status === "new").at(-1); // the list is newest first: this one has waited longest
+  const nextNew = callbackOrder(shown, new Date(now))[0]; // value and deadline sort the queue; a long wait beats both
   const go = (f: Filters, v: string) => { const q = new URLSearchParams(toQuery(f)); q.set("view", v); router.replace(`/?${q}`, { scroll: false }); };
   const apply = (f: Filters) => { go(f, view); setSheet(false); };
   const panel = <FilterPanel key={query} value={filters} search={search} onSearch={setSearch} onApply={apply} sources={(leads ?? []).map(sourcePage).filter(Boolean)} />;
