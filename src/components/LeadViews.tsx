@@ -39,7 +39,7 @@ export function Age({ l, now }: { l: Lead; now: number }) {
 function Actions({ l, compact = false }: { l: Lead; compact?: boolean }) {
   const text = compact ? "sr-only" : "";
   const size = compact ? "size-9 p-0" : "h-9";
-  const noRefer = l.doNotContact ? "Do not contact" : l.spamSuspect ? "Possible spam: clear the flag first" : l.represented === "yes" ? "Already has a lawyer" : "";
+  const noRefer = isTestLead(l) ? "Test lead: never sent to a firm" : l.doNotContact ? "Do not contact" : l.spamSuspect ? "Possible spam: clear the flag first" : l.represented === "yes" ? "Already has a lawyer" : "";
   return (
     <div className={`flex gap-2 ${compact ? "" : "flex-wrap"}`}>
       {l.doNotContact
