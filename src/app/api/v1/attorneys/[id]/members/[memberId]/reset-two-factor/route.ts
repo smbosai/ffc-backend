@@ -1,3 +1,5 @@
+import { usingDatabase } from "@/lib/mode";
+import { resetFirmTwoFactor } from "@/lib/practice/db-invites";
 import { practicesOn, resetMemberTwoFactor } from "@/lib/practice/store";
 import { forbidden, json, requireStaff, unauthorized, unavailable } from "@/lib/session";
 
@@ -8,6 +10,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/attorneys/[i
   if (!actor) return unauthorized(req);
   if (actor.role !== "admin") return forbidden();
   const { id, memberId } = await ctx.params;
-  if (!practicesOn() || !(await resetMemberTwoFactor(id, memberId, actor.id))) return json({ ok: false, error: "not_found" }, 404);
+  const done = usingDatabase() ? /^[0-9a-f-]{36}$/i.test(id) && (await resetFirmTwoFactor(id, memberId, actor.id)) : practicesOn() && (await resetMemberTwoFactor(id, memberId, actor.id));
+  if (!done) return json({ ok: false, error: "not_found" }, 404);
   return json({ ok: true });
 }

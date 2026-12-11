@@ -128,10 +128,16 @@ export function firmReferrals(db: Db, attorneyId: string) {
       }),
     /** Before acknowledging only: after that, a charge is disputed, not declined away. */
     decline: (referralId: string, actor: string): Promise<"ok" | "not_found" | "already_acknowledged"> =>
-      locked(referralId, async (tx, r) => {
-        if (r.acknowledgedAt) return "already_acknowledged" as const;
+      locked(referralId, async (tx, r, lead) => {
+        if (r.acknowledgedAt || r.outcome === "accepted" || r.outcome === "signed") return "already_acknowledged" as const;
         await revokeIn(tx, referralId, actor, { outcome: "declined" });
         await record(tx, r.leadId, actor, "practice.declined", { referralId, attorneyId });
+        // Nobody else holds it: back to Qualified in the same step, so it is not left looking sent to a firm.
+        const [other] = await tx.select({ id: referrals.id }).from(referrals).where(and(eq(referrals.leadId, r.leadId), isNull(referrals.revokedAt))).limit(1);
+        if (!other && lead.status === "sent_to_attorney") {
+          await tx.update(leads).set({ status: "qualified", updatedAt: new Date() }).where(eq(leads.id, r.leadId));
+          await record(tx, r.leadId, "system:router", "lead.status_changed", { from: lead.status, to: "qualified" });
+        }
         return "ok" as const;
       }),
   };

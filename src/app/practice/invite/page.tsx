@@ -16,8 +16,11 @@ export default function Invite() {
     e.preventDefault();
     const res = await fetch("/api/v1/practice/invites/accept", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: location.hash.slice(1), password }) });
     if (res.status === 201) {
-      localStorage.setItem(PRACTICE_KEY, ((await res.json()) as { token: string }).token); // can only set up two-step sign-in
-      setDone(true); history.replaceState(null, "", location.pathname); return;
+      const { token } = (await res.json()) as { token?: string };
+      history.replaceState(null, "", location.pathname);
+      if (!token) { router.push("/practice"); return; } // with a database: sign in, which sets up two-step sign-in
+      localStorage.setItem(PRACTICE_KEY, token); // can only set up two-step sign-in
+      setDone(true); return;
     }
     setMsg(res.status === 410 ? "This invite has expired or was already used. Ask for a new one." : res.status === 422 ? "Use at least 12 characters." : "That did not work. Try again later.");
   }

@@ -20,6 +20,7 @@ import { Billing } from "./Billing";
 import { Onboarding } from "./Onboarding";
 import { PRACTICE_KEY, practiceApi } from "./client";
 import { Devices } from "./Devices";
+import { DbSignIn } from "./DbSignIn";
 import { Enrol, Verify } from "./TwoStep";
 
 type Row = { id: string; ref: string; final: boolean; unread: number; billing: string | null; assignedAt: string; acknowledgeBy: string | null; acknowledgedAt: string | null; outcome: string; summary: Record<string, string> };
@@ -31,7 +32,7 @@ const control = "min-h-11 text-base";
 const LINK_KEY = "ffc-alert-link";
 const yes = (v: string) => (v === "yes" ? "yes" : v === "no" ? "no" : v === "notyet" ? "not yet" : "unknown");
 
-export default function Portal({ samplePassword, devKey }: { samplePassword: string; devKey: string }) {
+export default function Portal({ samplePassword, devKey, database = false }: { samplePassword: string; devKey: string; database?: boolean }) {
   const [me, setMe] = useState<Me | null>(null);
   const [signedOut, setSignedOut] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -43,7 +44,7 @@ export default function Portal({ samplePassword, devKey }: { samplePassword: str
     const t = /^#o=([\w.-]+)$/.exec(location.hash)?.[1];
     if (t) { sessionStorage.setItem(LINK_KEY, t); history.replaceState(null, "", location.pathname); }
   }, []);
-  const signedIn = Boolean(me);
+  const signedIn = Boolean(me) && !database; // alert links are not built with a database yet
   useEffect(() => {
     const token = signedIn ? sessionStorage.getItem(LINK_KEY) : null;
     if (!token) return;
@@ -68,7 +69,13 @@ export default function Portal({ samplePassword, devKey }: { samplePassword: str
     return () => clearInterval(t);
   }, [load]);
 
-  if (signedOut) return <SignIn samplePassword={samplePassword} devKey={devKey} onDone={load} />;
+  const signOut = () => {
+    // With a database the session also ends on the server.
+    if (database) void fetch("/api/auth/sign-out", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${localStorage.getItem(PRACTICE_KEY) ?? ""}` }, body: "{}" });
+    localStorage.removeItem(PRACTICE_KEY); setMe(null); setSignedOut(true);
+  };
+
+  if (signedOut) return database ? <DbSignIn onDone={load} /> : <SignIn samplePassword={samplePassword} devKey={devKey} onDone={load} />;
   if (!me) return <main className="p-6 text-sm text-muted-foreground">Loading…</main>;
   const waiting = me.referrals.filter((r) => !r.acknowledgedAt).length;
   const unread = me.referrals.reduce((n, r) => n + r.unread, 0);
@@ -78,38 +85,39 @@ export default function Portal({ samplePassword, devKey }: { samplePassword: str
       <header className="pt-safe sticky top-0 z-10 border-b bg-background">
         <div className="mx-auto flex min-h-14 w-full max-w-3xl items-center gap-2 px-3">
           <div className="mr-auto min-w-0"><h1 className="truncate font-semibold">{me.firm}</h1><p className="text-xs text-muted-foreground">{me.name} · {me.role === "owner" ? "Owner" : "Intake"}</p></div>
-          <Button variant="outline" className="h-9" onClick={() => { localStorage.removeItem(PRACTICE_KEY); setMe(null); setSignedOut(true); }}>Sign out</Button>
+          <Button variant="outline" className="h-9" onClick={signOut}>Sign out</Button>
         </div>
       </header>
       <main className="mx-auto w-full max-w-3xl p-3 pb-16">
         <div className="mb-3 flex flex-wrap items-center gap-x-3 text-sm">
           {me.coverage.states.length === 0 ? <Badge className="bg-amber-100 text-amber-900">Setting up</Badge> : <>
           {me.termsNeeded && me.receiving ? <Badge className="bg-amber-100 text-amber-900">Waiting for terms</Badge> : <ReceivingBadge on={me.receiving} />}
-          {me.role === "owner" && <ReceivingSwitch on={me.receiving} firm={me.firm} locked={me.pausedBy === "ffc"} onChange={async (b) => { await practiceApi("/receiving", { method: "POST", body: JSON.stringify(b) }); await load(); }} />}
+          {me.role === "owner" && !database && <ReceivingSwitch on={me.receiving} firm={me.firm} locked={me.pausedBy === "ffc"} onChange={async (b) => { await practiceApi("/receiving", { method: "POST", body: JSON.stringify(b) }); await load(); }} />}
           {!me.receiving && <span className="text-muted-foreground">{me.pausedBy === "ffc" ? "Paused by FaultFreeClaims. Contact us to change it." : "Paused by your firm."}{me.resumeOn ? ` Resumes ${me.resumeOn}.` : ""}</span>}
           </>}
         </div>
         {me.coverage.states.length === 0 ? <p className="mb-3 text-sm text-muted-foreground">No coverage has been approved for your firm yet.</p> : <p className="mb-3 text-sm text-muted-foreground">You receive leads from <StateBadges states={me.coverage.states} /> · {me.coverage.accidentTypes.length ? me.coverage.accidentTypes.map((t) => PRACTICES.find((p) => p.slug === t)?.name ?? t).join(", ") : "all accident types"} · {me.coverage.languages.map((l) => (l === "es" ? "Spanish" : "English")).join(" and ")}. To change this, contact FaultFreeClaims.</p>}
         {me.termsNeeded && me.coverage.states.length > 0 && <p role="alert" className="mb-3 rounded-lg bg-amber-100 p-2 text-sm text-amber-900">You will not receive new leads until {me.role === "owner" ? "you accept your terms from FaultFreeClaims, under Billing." : "an owner accepts your firm's current terms."}</p>}
         {me.termsDue && <p role="alert" className="mb-3 rounded-lg bg-amber-100 p-2 text-sm text-amber-900">Accept terms version {me.termsDue.version} before {me.termsDue.effectiveOn}, under Billing, or your firm stops receiving new leads that day.</p>}
-        {me.role === "owner" && <Onboarding onChanged={load} />}
+        {me.role === "owner" && !database && <Onboarding onChanged={load} />}
         {linkMsg && <p role="status" className="mb-3 text-sm">{linkMsg}</p>}
         <Tabs defaultValue="leads">
-          <TabsList className="max-w-full justify-start overflow-x-auto"><TabsTrigger value="leads" aria-label={waiting ? `Leads, ${waiting} waiting` : "Leads"}>Leads{waiting ? ` (${waiting})` : ""}{unread ? <Badge className="bg-red-600 text-white" aria-label={`${unread} new messages`}>{unread}</Badge> : null}</TabsTrigger>{me.role === "owner" && <><TabsTrigger value="billing">Billing</TabsTrigger><TabsTrigger value="hours">Hours</TabsTrigger><TabsTrigger value="team">Team</TabsTrigger></>}<TabsTrigger value="alerts">Alerts</TabsTrigger><TabsTrigger value="devices">Devices</TabsTrigger></TabsList>
-          <TabsContent value="devices"><Devices /></TabsContent>
+          <TabsList className="max-w-full justify-start overflow-x-auto"><TabsTrigger value="leads" aria-label={waiting ? `Leads, ${waiting} waiting` : "Leads"}>Leads{waiting ? ` (${waiting})` : ""}{unread ? <Badge className="bg-red-600 text-white" aria-label={`${unread} new messages`}>{unread}</Badge> : null}</TabsTrigger>{me.role === "owner" && <TabsTrigger value="billing">Billing</TabsTrigger>}{!database && <>{me.role === "owner" && <><TabsTrigger value="hours">Hours</TabsTrigger><TabsTrigger value="team">Team</TabsTrigger></>}<TabsTrigger value="alerts">Alerts</TabsTrigger><TabsTrigger value="devices">Devices</TabsTrigger></>}</TabsList>
+          {!database && <TabsContent value="devices"><Devices /></TabsContent>}
           <TabsContent value="leads">
             {me.referrals.length === 0 && <p className="p-2 text-sm text-muted-foreground">No leads have been referred to your firm yet.</p>}
-            <ul className="flex flex-col gap-3">{me.referrals.map((r) => <li key={r.id} id={`ref-${r.id}`} className={focus === r.id ? "rounded-xl ring-2 ring-primary" : ""}><LeadRow row={r} owner={me.role === "owner"} now={now} reload={load} /></li>)}</ul>
+            <ul className="flex flex-col gap-3">{me.referrals.map((r) => <li key={r.id} id={`ref-${r.id}`} className={focus === r.id ? "rounded-xl ring-2 ring-primary" : ""}><LeadRow row={r} database={database} owner={me.role === "owner"} now={now} reload={load} /></li>)}</ul>
           </TabsContent>
-          <TabsContent value="alerts"><AlertSettings /></TabsContent>
-          {me.role === "owner" && <><TabsContent value="billing"><Billing onAccepted={load} /></TabsContent><TabsContent value="hours"><Hours /></TabsContent><TabsContent value="team"><Team /></TabsContent></>}
+          {!database && <TabsContent value="alerts"><AlertSettings /></TabsContent>}
+          {me.role === "owner" && <TabsContent value="billing"><Billing onAccepted={load} termsOnly={database} /></TabsContent>}
+          {me.role === "owner" && !database && <><TabsContent value="hours"><Hours /></TabsContent><TabsContent value="team"><Team /></TabsContent></>}
         </Tabs>
       </main>
     </div>
   );
 }
 
-function LeadRow({ row, owner, now, reload }: { row: Row; owner: boolean; now: number; reload: () => Promise<void> }) {
+function LeadRow({ row, database, owner, now, reload }: { row: Row; database: boolean; owner: boolean; now: number; reload: () => Promise<void> }) {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [note, setNote] = useState("");
   const [msg, setMsg] = useState("");
@@ -140,13 +148,14 @@ function LeadRow({ row, owner, now, reload }: { row: Row; owner: boolean; now: n
           </div>
         </>
       ) : !detail?.contact ? (
-        <Button variant="outline" className="min-h-11 self-start" onClick={() => void open().then(reload)}>Open: contact and messages{row.unread ? ` (${row.unread} new)` : ""}</Button>
+        <Button variant="outline" className="min-h-11 self-start" onClick={() => void open().then(reload)}>{database ? "Open: contact details" : "Open: contact and messages"}{row.unread ? ` (${row.unread} new)` : ""}</Button>
       ) : (
         <div className="flex flex-col gap-2 border-t pt-2">
           <p className="text-base font-medium">{detail.contact.name}</p>
           <p className="font-mono">{detail.contact.phone}{detail.contact.email ? ` · ${detail.contact.email}` : ""}</p>
           {detail.contact.otherPartyType && <p className="text-muted-foreground">Other party: {OTHER_PARTY_LABEL[detail.contact.otherPartyType as OtherPartyType]}{detail.contact.otherPartyCompany ? ` (${detail.contact.otherPartyCompany})` : ""}</p>}
           <Button asChild variant="outline" className="min-h-11 self-start"><a href={`tel:${(detail.contact.phone ?? "").replace(/[^\d+]/g, "")}`}><Phone />Call</a></Button>
+          {!database && <>
           <UpdateForm final={row.final} outcome={detail.outcome} onSave={(body) => act({ action: "outcome", ...body })} />
           <h3 className="font-semibold">Messages with FaultFreeClaims</h3>
           <Thread messages={detail.messages} mine="firm" onSend={async (body) => {
@@ -161,6 +170,7 @@ function LeadRow({ row, owner, now, reload }: { row: Row; owner: boolean; now: n
             <Input aria-label="Firm note" placeholder="Note for your firm" value={note} onChange={(e) => setNote(e.target.value)} className={control} />
             <Button type="submit" variant="outline" className="min-h-11">Add</Button>
           </form>
+          </>}
         </div>
       )}
       {msg && <p role="status" className="text-sm text-red-700">{msg}</p>}
