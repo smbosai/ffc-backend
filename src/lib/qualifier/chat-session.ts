@@ -1,11 +1,9 @@
 // Server side of the web chat: one conversation per website submission, answers written through the same
-// fill-empty-only path as form step 2, then rules + router. SAMPLE MODE ONLY. Conversations have a database home
-// (./chat-store), but the chat stays off with a database until what it drives (routing, firms) is there too.
+// fill-empty-only path as form step 2, then rules + router. Works with sample data and with a database. NEVER in
+// production: the model is still the built-in mock, and which real one to use is Carlos's decision.
 import { tellFirmsOfStop, tellStaffAboutLinked } from "../messaging/stop-notice";
 import type { CreditReason } from "../billing/reasons";
 import { canComplete } from "../intake-complete";
-import { usingDatabase } from "../mode";
-import { referralState } from "../practice/referral-state";
 import { autoAssignOn, reprocess, withdraw } from "../routing/router";
 import { store } from "../store";
 import type { Lang } from "../types";
@@ -17,7 +15,7 @@ import { render } from "./templates";
 import { mockModel } from "./mock-model"; // the real model provider is Carlos's open decision
 
 export const CHAT_ACTOR = "ai:chat-v1";
-export const chatOn = () => !usingDatabase() && process.env.NODE_ENV !== "production";
+export const chatOn = () => process.env.NODE_ENV !== "production";
 
 export const eraseChat = (leadId: string) => chats().erase(leadId);
 export const transcriptFor = async (leadId: string) => (await chats().states(leadId)).map((s) => ({ end: s.end, lang: s.lang, transcript: s.transcript }));
@@ -51,10 +49,11 @@ const HELD_TASK = {
 };
 async function heldByFirm(leadId: string) {
   if ((await store.get(leadId))?.status === "signed") return true;
+  const trail = await store.referralTrail(leadId); // both stores
   return (await store.referrals(leadId)).some((r) => {
-    const st = referralState(r.id);
-    if (st.revokedAt || ["declined", "expired", "withdrawn"].includes(r.outcome)) return false;
-    return !!st.acknowledgedAt || r.outcome === "accepted" || r.outcome === "signed";
+    const st = trail.get(r.id);
+    if (st?.revokedAt || ["declined", "expired", "withdrawn"].includes(r.outcome)) return false;
+    return !!st?.acknowledgedAt || r.outcome === "accepted" || r.outcome === "signed";
   });
 }
 
