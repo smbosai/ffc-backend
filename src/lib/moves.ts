@@ -26,11 +26,12 @@ export type MoveReason = keyof typeof MOVE_REASONS;
 /**
  * Why `lead` cannot move to `to` with a plain status change, or null.
  * `system` is the server's rules qualifier and router, and the API never passes it. It may only: take a New lead
- * to Qualified (auditing the rule results), and hand a Sent lead back to Qualified when no firm holds it.
+ * to Qualified (auditing the rule results), hand a Sent lead back to Qualified when no firm holds it, and move a
+ * Contacted lead back to Qualified to assign it when it was held for a firm to open.
  */
 export function moveError(lead: Pick<Lead, "status">, to: LeadStatus, by: "staff" | "system" = "staff"): string | null {
   if (lead.status === to) return null;
-  if (by === "system") return to === "qualified" && (lead.status === "new" || lead.status === "sent_to_attorney") ? null : "The system can only move a lead to Qualified.";
+  if (by === "system") return to === "qualified" && (lead.status === "new" || lead.status === "sent_to_attorney" || lead.status === "contacted") ? null : "The system can only move a lead to Qualified.";
   if (MOVES[lead.status].includes(to)) return null;
   if (to === "sent_to_attorney") return "Use Refer: a lead is only marked sent when a referral is recorded.";
   return `A ${STATUS_LABEL[lead.status]} lead cannot move to ${STATUS_LABEL[to]}.${to === "signed" ? " It must be sent to an attorney first." : ""}`;

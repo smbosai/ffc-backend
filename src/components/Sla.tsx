@@ -16,7 +16,9 @@ export function Sla({ id, now }: { id: string; now: number }) {
   const sec = ((r.assignedAt ? Date.parse(r.assignedAt) : now) - Date.parse(r.submittedAt)) / 1000;
   const why = r.reasons.length ? r.reasons.map(words).join(", ") : words(r.queue);
   const moved = r.reassigned ? ` · reassigned ${r.reassigned}×` : "";
-  const text = r.queue ? `Staff queue ${span(sec)} · ${why}${moved}`
+  const opens = r.retryAt && new Date(r.retryAt).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+  const text = opens ? `Waiting for firms to open – auto at ${opens}`
+    : r.queue ? `Staff queue ${span(sec)} · ${why}${moved}`
     : r.assignedAt ? `Assigned in ${span(sec)} · ${r.firm}${r.acknowledgedAt ? " · acknowledged" : ""}${moved}` : `Routing ${span(sec)}`;
-  return <span className={`mt-1 block w-fit max-w-full rounded-md px-1.5 py-0.5 text-xs font-medium ${tone(sec)}`}>{text}</span>;
+  return <span className={`mt-1 block w-fit max-w-full rounded-md px-1.5 py-0.5 text-xs font-medium ${opens ? TONE.amber : tone(sec)}`}>{text}</span>;
 }
