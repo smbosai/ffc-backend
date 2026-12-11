@@ -138,6 +138,8 @@ export const isLive = (outcome: ReferralOutcome) => !["declined", "expired", "wi
  */
 /** Why a second firm too. A fixed list: it goes into the permanent audit log. */
 export const ALSO_REASONS = { person_asked: "The person asked for another firm", separate_claim: "A separate kind of claim", co_counsel: "The firms work together", first_unresponsive: "The first firm is not responding" } as const;
+/** The only ways a stop is lifted. A web form or chat is deliberately not one. */
+export const STOP_LIFT_VERIFICATIONS = { inbound_call: "Inbound call from that number", inbound_text: "Inbound text from that number", spoke_confirmed: "Spoke with the person, identity confirmed" } as const;
 export const liveBlock = (existing: { attorneyId: string; outcome: ReferralOutcome }[], attorneyId: string, alsoReason?: string) => {
   const live = existing.filter((r) => isLive(r.outcome));
   return live.some((r) => r.attorneyId === attorneyId) ? ("already_referred" as const) : live.length && !alsoReason ? ("other_firm" as const) : null;

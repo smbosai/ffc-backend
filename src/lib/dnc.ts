@@ -1,5 +1,5 @@
 // Do-not-contact, by number. A person who asked us to stop and later sends a NEW request is saved and held, not
-// silently blocked: staff see it and may lift the stop, citing the new consent. Shared by both stores.
+// silently blocked: staff see it and may lift the stop once the person is confirmed. Shared by both stores.
 import type { Lead } from "./types";
 
 export const STOP_ACTIONS = ["sms.opt_out", "dnc.hashed", "dnc.cleared"] as const;
@@ -16,7 +16,7 @@ export function stoppedAt(events: StopEvent[], number: string, hash: string): st
   return at;
 }
 
-/** A request that arrived after the stop. Never one that carried its own stop, or possible spam. Who may lift it
- *  depends on whether it has the person's own consent (see the dnc route). */
+/** A request that arrived after the stop. Never one that carried its own stop, or possible spam. It stays held until
+ *  staff have confirmed the person (see the dnc route). */
 export const isNewAfterStop = (l: Lead, stop: string, events: StopEvent[]) =>
   !l.spamSuspect && !l.erasure && l.createdAt >= stop && !events.some((e) => e.leadId === l.id && e.action !== "dnc.cleared");

@@ -22,7 +22,7 @@ async function make(phone: string, o: Record<string, unknown> = {}, channel: Lea
 }
 const stop = async (l: Lead) => { await wait(); await store.record({ leadId: l.id, actor: "t", action: "sms.opt_out", detail: { channel: "chat" } }); };
 const post = (id: string, body: unknown, token = "dev-token") => lift(new Request("http://x/", { method: "POST", headers: token ? { authorization: `Bearer ${token}` } : {}, body: JSON.stringify(body) }), { params: Promise.resolve({ id }) });
-const GOOD = { reason: "new_consent", confirm: true };
+const GOOD = { verification: "inbound_call", confirm: true };
 
 test("a new request after a stop is saved and held, and routes once staff lift the stop", async () => {
   const f = await acceptTerms(await store.createAttorney({ firm: "FAKE Again Firm", contactName: "", phone: "", email: "", states: ["SC"], cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t"));
@@ -38,35 +38,33 @@ test("a new request after a stop is saved and held, and routes once staff lift t
   assert.equal((await processLead(again.id))!.queue, "asked_to_stop_before");
   assert.equal((await store.referrals(again.id)).length, 0);
   assert.equal((await post(again.id, GOOD, "")).status, 401);
-  assert.equal((await post(again.id, { reason: "because", confirm: true })).status, 422);
+  // A fresh form with its own consent record is not enough by itself.
+  assert.equal((await post(again.id, { reason: "new_consent", confirm: true })).status, 422);
+  assert.equal((await post(again.id, { verification: "web_form", confirm: true })).status, 422);
+  assert.equal((await post(again.id, { verification: "spoke_confirmed", confirm: true })).status, 422, "that one needs a note");
+  assert.equal(await store.isDoNotContact("5550177001"), true);
 
   assert.equal((await post(again.id, GOOD)).status, 200);
   const cleared = (await store.get(again.id))!;
   assert.deepEqual([cleared.doNotContact, cleared.newAfterStop, cleared.duplicateOf], [false, undefined, undefined]);
-  assert.ok((await store.audit(again.id)).some((e) => e.action === "dnc.cleared" && e.detail.reason === "new_consent"));
+  assert.ok((await store.audit(again.id)).some((e) => e.action === "dnc.cleared" && e.detail.verification === "inbound_call"));
   const { reprocess } = await import("../src/lib/routing/router");
   assert.equal((await reprocess(again.id))!.attorneyId, f.id);
   await stop(cleared); // a later stop stands again
   assert.equal(await store.isDoNotContact("5550177001"), true);
 });
 
-test("the same after a deletion request; a staff-typed request needs an admin; spam cannot lift a stop", async () => {
+test("the same after a deletion request; a staff-typed request is held too; spam cannot lift a stop", async () => {
   const gone = await make("5550177002");
   await deleteOnRequest(gone.id, "admin-1", { requestedBy: "person", channel: "phone", verification: "callback", note: "", neverContact: true });
   assert.ok((await store.get((await make("5550177002")).id))!.newAfterStop);
   const typed = await make("5550177002", {}, "manual");
   assert.ok((await store.get(typed.id))!.newAfterStop);
-  assert.deepEqual([(await post(typed.id, GOOD, "dev-agent-token")).status, await store.isDoNotContact("5550177002")], [403, true]);
-  assert.equal((await post(typed.id, GOOD)).status, 200);
-  assert.ok((await store.audit(typed.id)).some((e) => e.action === "dnc.cleared" && e.detail.consent === "none"));
+  assert.equal((await post(typed.id, { verification: "spoke_confirmed", note: "FAKE answered our questions", confirm: true }, "dev-agent-token")).status, 200);
+  assert.ok((await store.audit(typed.id)).some((e) => e.action === "dnc.cleared" && e.detail.verification === "spoke_confirmed"));
+  assert.doesNotMatch(JSON.stringify(await store.audit(typed.id)), /answered our questions/);
+  assert.ok((await store.notes(typed.id)).some((n) => n.body.includes("answered our questions")));
   assert.equal((await store.get((await make("5550177002", { spam_suspect: true })).id))!.newAfterStop, undefined);
-});
-
-test("an agent may lift a stop when the new request has its own consent record", async () => {
-  await stop(await make("5550177003"));
-  const again = await make("5550177003");
-  assert.equal((await post(again.id, GOOD, "dev-agent-token")).status, 200);
-  assert.ok((await store.audit(again.id)).some((e) => e.action === "dnc.cleared" && e.detail.consent === again.consentProofs![0].hash));
 });
 
 test("rate-limit keys never hold an address, with or without the server key", (t) => {

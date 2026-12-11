@@ -1,5 +1,5 @@
 {
-  "id": "e725a750-5549-4018-ac4c-763bbc092180",
+  "id": "3dd5a4a7-ae95-4bbe-a68a-b0e3ff3eb02d",
   "prevId": "fc69faf9-f58d-4965-99f8-74a406e77154",
   "version": "7",
   "dialect": "postgresql",
@@ -255,6 +255,21 @@
           "columns": [
             {
               "expression": "lead_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "audit_action_idx": {
+          "name": "audit_action_idx",
+          "columns": [
+            {
+              "expression": "action",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

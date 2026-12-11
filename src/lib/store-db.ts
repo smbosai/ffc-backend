@@ -187,10 +187,10 @@ export class DbStore implements LeadStore {
     const stop = stoppedAt(events, dncNumber(l.phone), dncHash(l.phone));
     return { ...l, doNotContact: Boolean(l.erasure) || stop !== null, newAfterStop: stop !== null && isNewAfterStop(l, stop, events) ? stop : undefined };
   }
-  async clearStop(leadId: string, actor: string, consent: string) {
+  async clearStop(leadId: string, actor: string, verification: string) {
     const l = await this.get(leadId);
     if (!l?.newAfterStop) return false;
-    await this.record({ leadId, actor, action: "dnc.cleared", detail: { reason: "new_consent", consent, phone: dncHash(l.phone) } });
+    await this.record({ leadId, actor, action: "dnc.cleared", detail: { verification, phone: dncHash(l.phone) } });
     return true;
   }
   // One transaction (neon-http runs a batch as one), the "erased" marker last: a failure changes nothing, and a retry works.
@@ -203,6 +203,7 @@ export class DbStore implements LeadStore {
     const { utm_term: _term, utm_content: _content, ...utm } = l.source.utm; // eslint-disable-line @typescript-eslint/no-unused-vars
     const { note: _note, ...codes } = request; // eslint-disable-line @typescript-eslint/no-unused-vars
     await db().batch([
+      log("consent.pii_erased", {}),
       log("lead.erased", { requestedBy: request.requestedBy, channel: request.channel, verification: request.verification }),
       ...(hash ? [log("dnc.hashed", { phone: hash })] : []),
       db().update(notes).set({ body: ERASED_TEXT }).where(eq(notes.leadId, leadId)),

@@ -77,7 +77,7 @@ export const auditEvents = pgTable(
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   },
   // The second index serves the admin Activity view of one firm.
-  (t) => [index("audit_lead_idx").on(t.leadId), index("audit_firm_idx").on(sql`(${t.detail}->>'attorneyId')`)],
+  (t) => [index("audit_lead_idx").on(t.leadId), index("audit_action_idx").on(t.action), index("audit_firm_idx").on(sql`(${t.detail}->>'attorneyId')`)],
 );
 
 // Fixed-window counters for intake rate limiting (serverless-safe: state lives in Postgres).

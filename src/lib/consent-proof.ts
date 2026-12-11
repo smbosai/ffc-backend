@@ -18,12 +18,6 @@ const processKey = randomBytes(32);
 /** An address as a rate-limit key: never the address itself. Without the server key it only holds within this process. */
 export const ipKey = (ip: string) => (ip ? ipHash(ip) || createHmac("sha256", processKey).update(ip).digest("hex") : "unknown").slice(0, 32);
 
-/** Their own consent on this very request (web or spoken), recorded and intact. */
-export const hasOwnConsent = (lead: Lead, audit: AuditEvent[]) => {
-  const r = lead.consentProofs?.[0]?.record;
-  return !!r && r.kind === "consent" && (r.channel === "website" || r.channel === "phone_agent") && verifyProofs(lead, audit) === "ok";
-};
-
 /** The do-not-contact record that outlives an erasure. "" without the key. */
 export const dncHash = (phone: string) => { const n = phone.replace(/\D/g, "").slice(-10); return n ? digest(`dnc|${n}`) : ""; };
 
