@@ -4,6 +4,7 @@ import { and, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import * as schema from "../../db/schema";
 import { referBlock } from "../moves";
 import { covers, snapshotOf } from "../referrals";
+import { isTestLead } from "../test-lead";
 import { DEFAULT_SHARED, isLive, liveBlock, type ReferralMethod, type ReferralOutcome, type Revoke, type ShareableField } from "../types";
 import { startAlerts } from "./alerts";
 import { numberStopped } from "./do-not-contact";
@@ -42,6 +43,7 @@ export function sendReferral(db: Db, leadId: string, attorneyId: string, actor: 
     const [firm] = await tx.select().from(attorneys).where(eq(attorneys.id, attorneyId)).for("update"); // as license and pause changes do
     if (!firm) return "no_attorney" as const;
     const lead = toLead(locked.row), a = toAttorney(firm);
+    if (isTestLead(lead)) return "test_lead" as const; // the go-live check's fake person goes to no firm
     if (!lead.consent.given) return "no_consent" as const;
     if (lead.erasure) return "erased" as const;
     const [optOut] = await tx.select({ id: auditEvents.id }).from(auditEvents).where(and(eq(auditEvents.leadId, leadId), eq(auditEvents.action, "sms.opt_out"))).limit(1);

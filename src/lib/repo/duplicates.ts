@@ -3,6 +3,8 @@
 import { and, asc, eq, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import * as schema from "../../db/schema";
 import { DUPLICATE_DAYS, sameName, sharedContact } from "../duplicates";
+import { isTestLead, TEST_KEY } from "../test-lead";
+import { toLead } from "./rows";
 import { isLive, type ReferralOutcome } from "../types";
 import { numberStopped } from "./do-not-contact";
 import type { Db } from "./firm";
@@ -23,7 +25,7 @@ export function contactMatches(db: Db, l: Pick<Row, "id" | "phone" | "email">, s
     number.length === 10 ? sql`right(regexp_replace(${leads.phone}, '\\D', '', 'g'), 10) = ${number}` : undefined,
     email ? sql`lower(trim(${leads.email})) = ${email}` : undefined,
   ].filter(Boolean);
-  return same.length ? db.select().from(leads).where(and(ne(leads.id, l.id), or(...same), since ? gte(leads.createdAt, since) : undefined)).orderBy(sql`${leads.createdAt} desc`) : Promise.resolve([] as Row[]);
+  return same.length ? db.select().from(leads).where(and(ne(leads.id, l.id), or(...same), sql`(${leads.utm} ->> ${TEST_KEY}) is distinct from 'yes'`, since ? gte(leads.createdAt, since) : undefined)).orderBy(sql`${leads.createdAt} desc`) : Promise.resolve([] as Row[]);
 }
 /** Locks the cases of these leads, always in the same order. */
 async function lockCases(tx: Db, ids: string[]) {
@@ -57,7 +59,7 @@ export function linkNewLead(db: Db, leadId: string, now = Date.now()) {
   return db.transaction(async (t) => {
     const tx = t as unknown as Db;
     const seen = await get(tx, leadId);
-    if (!seen) return;
+    if (!seen || isTestLead(toLead(seen))) return; // a test lead is never linked to a real person
     // Two requests from one person at the same moment: the second waits here and then sees the first.
     for (const key of [`phone:${seen.phone.replace(/\D/g, "").slice(-10)}`, `email:${seen.email.trim().toLowerCase()}`].filter((k) => !k.endsWith(":"))) await lockKey(tx, key);
     const matches = await contactMatches(tx, seen, new Date(now - DUPLICATE_DAYS * 86_400_000));

@@ -2,7 +2,7 @@ import { rateKey } from "@/lib/consent-proof";
 import { after } from "next/server";
 import { store } from "@/lib/store";
 import { autoAssignOn, reprocess, startSweeper } from "@/lib/routing/router";
-import { clientMeta, requireStaff, idempotencyKey, isIntake, json, unauthorized, unavailable } from "@/lib/session";
+import { clientMeta, requireStaff, idempotencyKey, isIntake, isSmoke, json, unauthorized, unavailable } from "@/lib/session";
 import { parseAnswers, parseStatus } from "@/lib/validate";
 import { intake } from "@/lib/intake";
 import { noteIntakeError, noteUnauthenticated } from "@/lib/ops/health";
@@ -21,6 +21,7 @@ export async function GET(req: Request) {
     state: q.get("state")?.toUpperCase() || undefined,
     practice: q.get("practice") || undefined,
     language: lang && (LANGS as readonly string[]).includes(lang) ? (lang as Lang) : undefined,
+    includeTest: true, // the inbox shows test leads, with their badge
   });
   // Audit who listed what (counts and filter names only, never lead data).
   await store.record({ leadId: null, actor: actor.id, action: "lead.listed", detail: { count: String(leads.length), filters: [...q.keys()].join(",") } });
@@ -65,7 +66,9 @@ export async function POST(req: Request) {
       if (autoAssignOn()) { startSweeper(); after(() => reprocess(out.id)); }
       return json({ ok: true, id: out.id }, 200);
     }
-    const r = await intake(body, actor ? "manual" : "website", { ...clientMeta(req, !actor && isIntake(req)), key: idempotencyKey(req) });
+    // A test lead only when the website passes the smoke token BOTH ways; anything less is a real lead.
+    const test = !actor && isSmoke(req.headers.get("x-ffc-smoke")) && isSmoke((body as { smoke?: unknown } | null)?.smoke);
+    const r = await intake(body, actor ? "manual" : "website", { ...clientMeta(req, !actor && isIntake(req)), key: idempotencyKey(req) }, test);
     if (!r.ok) return failed(json({ ok: false, error: r.error }, 422));
     const { lead } = r;
     // A retried submission (same Idempotency-Key) returns the lead already saved: 200, not a second row.

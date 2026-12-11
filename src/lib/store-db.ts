@@ -1,3 +1,4 @@
+import { isTestLead, TEST_KEY } from "./test-lead";
 import { canComplete, emptyOnly } from "./intake-complete";
 import type { Answers } from "./validate";
 import { ACTIVITY_ACTIONS } from "./activity";
@@ -47,6 +48,7 @@ export class DbStore implements LeadStore {
       f.status && eq(leads.status, f.status), f.state && eq(leads.state, f.state),
       f.practice && eq(leads.sourcePractice, f.practice), f.language && eq(leads.language, f.language),
     ].filter(Boolean) as ReturnType<typeof eq>[];
+    if (!f.includeTest) c.push(sql`(${leads.utm} ->> ${TEST_KEY}) is distinct from 'yes'` as ReturnType<typeof eq>);
     const rows = await db().select().from(leads).where(c.length ? and(...c) : undefined).orderBy(desc(leads.createdAt)).limit(500);
     const [events, stops] = await Promise.all([this.stops(), activeStops(db())]);
     return rows.map((r) => this.marked(toLead(r), events, stops));
@@ -97,6 +99,11 @@ export class DbStore implements LeadStore {
   async purgeClickIds(now: number = Date.now()) {
     const gone = await db().update(leads).set({ clickIds: null }).where(and(isNotNull(leads.clickIds), lt(leads.createdAt, clickIdCutoff(now)))).returning({ id: leads.id });
     return gone.length;
+  }
+  async testLead(key: string) {
+    const [r] = await db().select().from(leads).where(eq(leads.intakeKey, key));
+    const l = r ? toLead(r) : null;
+    return l && isTestLead(l) ? l : null;
   }
   async create(input: IntakeInput, channel: Lead["source"]["channel"], meta: IntakeMeta) {
     const t = new Date();

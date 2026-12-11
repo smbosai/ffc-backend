@@ -249,6 +249,6 @@ test("every API handler checks who is calling", () => {
     assert.equal(/export (const|\{) *(GET|POST|PATCH|PUT|DELETE)/.test(src), false, `${name}: use "export async function"`);
     const handlers = src.split(/export async function /).slice(1);
     assert.ok(handlers.length, name);
-    for (const h of handlers) assert.match(h, name.startsWith("practice/") ? /requirePractice\(/ : name.startsWith("cron/") ? /isCron\(/ : name === "leads/chat/route.ts" || name === "intake/fallback-ping/route.ts" ? /isIntake\(/ : /requireStaff\(/, `${name}: ${h.slice(0, 20)}`);
+    for (const h of handlers) assert.match(h, name.startsWith("practice/") ? /requirePractice\(/ : name.startsWith("cron/") ? /isCron\(/ : name === "leads/chat/route.ts" || name === "intake/fallback-ping/route.ts" ? /isIntake\(/ : name === "smoke/route.ts" ? /isSmoke\(/ : /requireStaff\(/, `${name}: ${h.slice(0, 20)}`);
   }
 });

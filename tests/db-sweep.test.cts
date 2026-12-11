@@ -24,6 +24,7 @@ const { firmRepo } = require("../src/lib/repo/firm") as typeof import("../src/li
 const { firmReferrals, sendReferral } = require("../src/lib/repo/referrals") as typeof import("../src/lib/repo/referrals");
 const { termsRepo } = require("../src/lib/repo/terms") as typeof import("../src/lib/repo/terms");
 const { release } = require("../src/lib/routing/router") as typeof import("../src/lib/routing/router");
+const { contactMatches, linkNewLead } = require("../src/lib/repo/duplicates") as typeof import("../src/lib/repo/duplicates");
 const { firmRecipients } = require("../src/lib/repo/recipients") as typeof import("../src/lib/repo/recipients");
 const { beatState } = require("../src/lib/ops/state") as typeof import("../src/lib/ops/state");
 const { store } = require("../src/lib/store") as typeof import("../src/lib/store");
@@ -247,4 +248,18 @@ test("nobody to write to does not use up the attempts: the alert goes once there
   await flushOutbox(db, t.s, now + 30 * MIN);
   assert.deepEqual(t.sent.map((m) => m.to), ["owner@example.test", "staff@example.test"]);
   assert.deepEqual(await queued(r.ref), ["new"]);
+});
+
+test("the go-live test lead goes to no firm, is never linked to a person, and so is never alerted", async () => {
+  const phone = "5550195555";
+  const p = parseIntake({ name: "FAKE Smoke Twin", phone, consent: true, consentVersion: "2026-12-v1", lang: "en", accidentType: "Car Accidents", source: { state: "FL", lang: "en", url: "/x" } });
+  assert.ok(p.ok);
+  const meta = { ip: "203.0.113.5", userAgent: "ua" };
+  const real = await store.create(p.value, "website", meta);
+  const fake = await store.create(p.value, "website", meta);
+  await env.db.update(schema.leads).set({ status: "qualified", utm: { ffc_test: "yes" }, caseCheckedAt: null, duplicateOf: null }).where(eq(schema.leads.id, fake.id));
+  assert.equal(await sendReferral(db, fake.id, await firm("FAKE Smoke Firm"), "staff-1", { fields: null, method: "portal", note: "" }), "test_lead");
+  await linkNewLead(db, fake.id);
+  assert.deepEqual((await env.db.select().from(schema.leads).where(eq(schema.leads.id, fake.id)))[0].duplicateOf, null);
+  assert.deepEqual((await contactMatches(db, (await env.db.select().from(schema.leads).where(eq(schema.leads.id, real.id)))[0])).map((x) => x.id), []);
 });
