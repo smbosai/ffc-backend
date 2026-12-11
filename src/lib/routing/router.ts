@@ -308,7 +308,8 @@ export async function reassignUnlicensed(ref: Referral, actor: string): Promise<
   if (!(await store.revokeReferral(ref.id, actor, { outcome: "withdrawn", reason: "license_revoked" }))) return null;
   await creditOnWithdraw(ref, "license_revoked", actor);
   await store.record({ leadId: ref.leadId, actor, action: "practice.revoked", detail: { reason: "license_revoked", referralId: ref.id, attorneyId: ref.attorneyId } });
-  if ((await store.referrals(ref.leadId)).some(isLiveReferral)) return "held_elsewhere";
+  const trail = await store.referralTrail(ref.leadId);
+  if ((await store.referrals(ref.leadId)).some((x) => isLive(x.outcome) && !trail.get(x.id)?.revokedAt)) return "held_elsewhere";
   let r = state().records.get(ref.leadId);
   if (!r) { // sent by hand, so the router has no record of it yet
     const at = new Date(Date.now()).toISOString();

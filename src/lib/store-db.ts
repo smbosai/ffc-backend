@@ -2,10 +2,10 @@ import { canComplete, emptyOnly } from "./intake-complete";
 import type { Answers } from "./validate";
 import { ACTIVITY_ACTIONS } from "./activity";
 import { firmAudit } from "./firm-audit";
-import { and, asc, desc, eq, ne, or, sql, inArray, gte, isNotNull, lt } from "drizzle-orm";
+import { and, asc, desc, eq, ne, or, sql, inArray, notInArray, gte, isNotNull, isNull, lt } from "drizzle-orm";
 import { db, withTxDb } from "@/db";
 import { chatSessions, aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
-import { auditChanges, type AiSuggestion, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type ReferralMethod, type ReferralOutcome, type ReferralTrail, type Revoke, type ShareableField } from "./types";
+import { auditChanges, type AiSuggestion, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralMethod, type ReferralOutcome, type ReferralTrail, type Revoke, type ShareableField } from "./types";
 import { activeStops, liftStop, numberStopped, stopNumber } from "./repo/do-not-contact";
 import { isNewAfterStop, STOP_ACTIONS, type StopEvent } from "./dnc";
 import type { AuditAction } from "./types";
@@ -380,6 +380,18 @@ export class DbStore implements LeadStore {
     const rows = await db().select({ r: referrals, firm: attorneys.firm }).from(referrals).innerJoin(attorneys, eq(attorneys.id, referrals.attorneyId))
       .where(eq(referrals.leadId, leadId)).orderBy(asc(referrals.sentAt));
     return rows.map((x) => toReferral(x.r, x.firm));
+  }
+  async heldReferrals(attorneyId?: string) {
+    if (attorneyId && !uuidRe.test(attorneyId)) return [];
+    const held = (await db().select({ leadId: referrals.leadId, id: referrals.id }).from(referrals)
+      .where(and(isNull(referrals.revokedAt), notInArray(referrals.outcome, ["declined", "expired", "withdrawn"]), attorneyId ? eq(referrals.attorneyId, attorneyId) : undefined)));
+    const out: { lead: Lead; referral: Referral; all: Referral[] }[] = [];
+    for (const h of held) {
+      const lead = await this.get(h.leadId), all = await this.referrals(h.leadId);
+      const referral = all.find((x) => x.id === h.id);
+      if (lead && referral) out.push({ lead, referral, all });
+    }
+    return out;
   }
   async referralTrail(leadId: string) {
     if (!uuidRe.test(leadId)) return new Map<string, ReferralTrail>();

@@ -32,6 +32,8 @@ export interface LeadStore {
   setStatus(id: string, status: LeadStatus, actor: string, expected?: LeadStatus, release?: Record<string, string>): Promise<Lead | "conflict" | null>;
   /** What each referral of the lead has been through. */
   referralTrail(leadId: string): Promise<Map<string, ReferralTrail>>;
+  /** Every referral a firm still holds (not taken back, not declined or expired), with its lead. Staff use only. */
+  heldReferrals(attorneyId?: string): Promise<{ lead: Lead; referral: Referral; all: Referral[] }[]>;
   /** Takes a referral back for good. False if it already was (or, with `unopened`, was opened). */
   revokeReferral(referralId: string, actor: string, o: Revoke): Promise<boolean>;
   notes(leadId: string): Promise<Note[]>;
@@ -425,6 +427,10 @@ class MemoryStore implements LeadStore {
     r.outcome = outcome; r.outcomeAt = now(); if (note) r.note = note;
     await this.record({ leadId: r.leadId, actor, action: "referral.outcome", detail: { referralId: id, outcome } });
     return r;
+  }
+  async heldReferrals(attorneyId?: string) {
+    return this._referrals.filter((r) => isLiveReferral(r) && (!attorneyId || r.attorneyId === attorneyId))
+      .flatMap((r) => { const lead = this.leads.get(r.leadId); return lead ? [{ lead, referral: r, all: this._referrals.filter((x) => x.leadId === r.leadId) }] : []; });
   }
   async referralTrail(leadId: string) {
     return new Map(this._referrals.filter((r) => r.leadId === leadId).map((r) => { const t = referralState(r.id); return [r.id, { acknowledgedAt: t.acknowledgedAt, revokedAt: t.revokedAt, confirmedBy: t.confirmedBy ?? "" }]; }));

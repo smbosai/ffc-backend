@@ -1,9 +1,11 @@
 // One firm's licenses, settings and sign-up state in Postgres. TENANT ISOLATION: everything here is reached through
 // firmRepo(db, attorneyId), and every statement filters on that id. The rules are the sample-data ones (../licences).
 // Writes that need more than one statement run in a transaction that locks the firm row first, the same lock sending a
-// lead will take, so a revocation and a send cannot pass each other. Nothing in the app calls this yet.
+// lead will take, so a revocation and a send cannot pass each other. The app must use withFirmRepo(): the plain HTTP
+// db() has no transactions and its writes would throw.
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+import { withTxDb } from "../../db";
 import * as schema from "../../db/schema";
 import { licenceState, REVOKE_REASONS, severity, type Licence, type RevokeReason } from "../licences";
 import { resumeDue, type Pause } from "../receiving";
@@ -14,7 +16,7 @@ export type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
 const { attorneys, auditEvents, firmLicenses, firmOnboarding, firmSettings } = schema;
 export type OnboardingRow = typeof firmOnboarding.$inferSelect;
 
-const toLicence = (r: typeof firmLicenses.$inferSelect): Licence => ({
+export const toLicence = (r: typeof firmLicenses.$inferSelect): Licence => ({
   state: r.state, holder: r.holder, number: r.number, verifiedOn: r.verifiedOn, via: r.via, by: r.verifiedBy, reverifyBy: r.reverifyBy ?? "",
   ...(r.revokedAt ? { revoked: { reason: r.revokedReason as RevokeReason, note: r.revokedNote, by: r.revokedBy, at: r.revokedAt.toISOString() } } : {}),
 });
@@ -91,3 +93,7 @@ export function firmRepo(db: Db, attorneyId: string) {
       db.insert(firmOnboarding).values({ attorneyId, ...v }).onConflictDoUpdate({ target: firmOnboarding.attorneyId, set: { ...v, attorneyId } }),
   };
 }
+
+/** What app code calls: the repository on a pooled connection, which can lock and roll back. */
+export const withFirmRepo = <T>(attorneyId: string, run: (repo: ReturnType<typeof firmRepo>) => Promise<T>) =>
+  withTxDb((d) => run(firmRepo(d as unknown as Db, attorneyId)));
