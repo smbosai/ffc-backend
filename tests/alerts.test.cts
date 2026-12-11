@@ -34,8 +34,10 @@ async function firm() {
   const token = (await (await login(new Request("http://x/", { method: "POST", body: JSON.stringify({ email, password: PASSWORD }) }))).json()).token as string;
   return { id: a.id, token, email };
 }
+let people = 0; // a different fake person each time: one person goes to one firm at a time
 async function lead() {
-  const l = await store.create({ name: "FAKE Alerted Person", phone: "5550100190", email: "alerted-person@example.com", bestTime: "", accidentType: "Car Accidents", date: "", where: "FAKE Road", description: "FAKE private words", policeReport: "", injured: "yes", treatment: "", fault: "no", represented: "no", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state: "SC", city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
+  const p = String(++people).padStart(2, "0");
+  const l = await store.create({ name: `FAKE Alerted Person ${p}`, phone: `55502001${p}`, email: `alerted-person${p}@example.com`, bestTime: "", accidentType: "Car Accidents", date: "", where: "FAKE Road", description: "FAKE private words", policeReport: "", injured: "yes", treatment: "", fault: "no", represented: "no", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state: "SC", city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
   await store.setStatus(l.id, "qualified", "t");
   return l.id;
 }
@@ -49,7 +51,7 @@ test("an alert names only the type and state, and its link works once, for one m
   const [m] = toFirm(f.id);
   assert.equal(m.to, f.email);
   assert.match(m.text, /New Car Accidents lead in SC\. Open: /);
-  assert.equal(m.text.match(/Alerted|5550100190|alerted-person|private words|FAKE Road/), null);
+  assert.equal(m.text.match(/Alerted|55502001|alerted-person|private words|FAKE Road/), null);
   const token = tokenIn(m.text);
   assert.equal((await open(req("", { token }))).status, 401);
   assert.equal((await open(req(other.token, { token }))).status, 410); // someone else's link
