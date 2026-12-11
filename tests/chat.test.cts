@@ -256,6 +256,7 @@ test("acknowledged or signed: nothing withdrawn, closed or billed; urgent note; 
     assert.deepEqual(snapshot(f.id), before, tag);
     assert.equal(lead.represented, how === "lawyer" ? "yes" : "no", tag);
     assert.equal(!!lead.doNotContact, how === "stop", tag);
+    assert.equal((await store.audit(l.id)).some((e) => e.action === "firm.notified_stop"), how === "stop", tag); // the firm keeps it, so it is told
     assert.ok(!(await store.audit(l.id)).some((e) => e.action === "practice.revoked"), tag);
     assert.match((await store.notes(l.id)).at(-1)!.body, how === "stop" ? /^URGENT: Client asked not to be contacted/ : /^URGENT: Client said they have a lawyer/);
 

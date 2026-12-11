@@ -1,6 +1,7 @@
 // Server side of the web chat: one conversation per website submission, answers written through the same
 // fill-empty-only path as form step 2, then rules + router. SAMPLE MODE ONLY: conversations live in memory, so no
 // database migration happens before the design is reviewed. With a database or in production the chat is off.
+import { tellFirmsOfStop } from "../messaging/stop-notice";
 import type { CreditReason } from "../billing/reasons";
 import { canComplete } from "../intake-complete";
 import { usingDatabase } from "../mode";
@@ -81,7 +82,7 @@ async function honour(leadId: string, how: "lawyer" | "stop"): Promise<string> {
   if (how === "lawyer" && (await store.get(leadId))?.represented !== "yes") await store.updateQualifier(leadId, { represented: "yes" }, "ai");
   // Same event the text-message flow records; refer() refuses a lead (or phone number) that has it.
   if (how === "stop") await store.record({ leadId, actor: CHAT_ACTOR, action: "sms.opt_out", detail: { channel: "chat" } });
-  if (held) return HELD_TASK[how];
+  if (held) { if (how === "stop") await tellFirmsOfStop(leadId, CHAT_ACTOR); return HELD_TASK[how]; }
   await takeBack(leadId, how);
   return TASK[how]!;
 }

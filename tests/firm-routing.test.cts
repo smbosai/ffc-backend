@@ -19,6 +19,8 @@ import { PATCH as patchLead } from "../src/app/api/v1/leads/[id]/route";
 import { POST as referRoute } from "../src/app/api/v1/leads/[id]/referrals/route";
 import { POST as ownerSave } from "../src/app/api/v1/practice/schedule/route";
 import type { Referral } from "../src/lib/types";
+import { thread } from "../src/lib/messaging/threads";
+import { STOP_NOTICE } from "../src/lib/messaging/stop-notice";
 import { acceptTerms } from "./terms-helper";
 
 const at = (iso: string) => Date.parse(iso);
@@ -365,6 +367,10 @@ test("one tap on a lead a firm has: taken back for that reason; a signed case st
   }
   assert.notEqual((await store.get(lawyer.leadId))!.represented, "yes");
   assert.equal(await store.isDoNotContact((await store.get(r.leadId))!.phone), true);
+  const notices = (id: string) => store.referrals(id).then(([x]) => thread(x.id).filter((m) => m.from === "system" && m.body === STOP_NOTICE).length);
+  assert.equal(await notices(r.leadId), 1); // told as soon as the stop is recorded
+  assert.equal(await notices(lawyer.leadId), 0);
+  assert.ok((await actions(r.leadId)).includes("firm.notified_stop" as never));
   const logged = async () => (await actions(r.leadId)).filter((a) => a === "lead.outcome_recorded").length;
   assert.equal(await logged(), 1); // even if staff leave it with the firm
   assert.equal((await tap(r.leadId, "asked_to_stop", undefined, true)).status, 200);
@@ -379,6 +385,7 @@ test("one tap on a lead a firm has: taken back for that reason; a signed case st
   assert.equal((await tap(signed.leadId, "asked_to_stop")).status, 200);
   assert.equal((await store.get(signed.leadId))!.status, "signed");
   assert.notEqual((await store.referrals(signed.leadId))[0].outcome, "withdrawn");
+  assert.deepEqual(thread((await store.referrals(signed.leadId))[0].id).filter((m) => m.from === "system").map((m) => m.body), [STOP_NOTICE]);
 });
 
 test("closing or sending a held lead ends the hold at once, not at the next sweep", async () => {

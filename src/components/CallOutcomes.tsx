@@ -22,13 +22,13 @@ export function CallOutcomes({ leadId, status, represented, doNotContact, onDone
   async function record(outcome: Outcome, takeBack = false) {
     const r = await api<{ error?: string; firms?: string[] }>(`/api/v1/leads/${leadId}/outcome`, { method: "POST", body: JSON.stringify({ outcome, takeBack }) });
     if (r.data.error === "firm_has_it") { setFirms(r.data.firms ?? []); return; }
-    close(r.status === 200 ? "" : "Could not record that. Reload and try again.");
+    close(r.status !== 200 ? "Could not record that. Reload and try again." : status === "signed" ? "Do-not-contact recorded. Firm notified." : "");
     await onDone();
   }
   const close = (message: string) => { setAsking(null); setFirms(null); setMsg(message); };
   async function keepWithFirm() {
     const stopped = asking === "asked_to_stop"; // already recorded
-    close(stopped ? `Do-not-contact recorded. ${firms!.join(", ")} still has the lead.` : "");
+    close(stopped ? `Do-not-contact recorded. ${firms!.join(", ")} still has the lead. Firm notified.` : "");
     if (stopped) await onDone();
   }
   if (!offer.length && !msg) return null;
