@@ -71,17 +71,5 @@ export function leadValue(l: ValueInput, now: Date = new Date(), carrier: Carrie
   return out(tier, flag, drivers);
 }
 
-/** Nobody waits longer than this because of a tier: after it, longest-waiting goes first. [CARLOS] */
+/** Nobody waits longer than this because of a score or tier: after it, longest-waiting goes first. [CARLOS] */
 export const MAX_WAIT_MIN = Number(process.env.NEXT_PUBLIC_FFC_CALLBACK_MAX_WAIT_MIN) || 30;
-const RANK = { high: 0, medium: 1, low: 2 };
-
-/** New leads in the order to call them. Do not contact and possible-spam leads are held out; the tier only changes order. */
-export function callbackOrder(leads: Lead[], now: Date = new Date()): Lead[] {
-  const key = (l: Lead) => {
-    const waited = now.getTime() - Date.parse(l.createdAt);
-    const v = leadValue(valueInput(l), now);
-    return waited > MAX_WAIT_MIN * 60_000 ? [0, 0, -waited] : [1, v.urgent ? -1 : v.tier ? RANK[v.tier] : RANK.low, -waited];
-  };
-  return leads.filter((l) => l.status === "new" && !l.doNotContact && !l.spamSuspect).map((l) => ({ l, k: key(l) }))
-    .sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.k[2] - b.k[2]).map((x) => x.l);
-}

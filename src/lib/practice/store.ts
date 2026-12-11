@@ -183,7 +183,7 @@ export function practiceBilling(actor: PracticeActor) {
         const a = acceptanceOf(firm, t.version);
         return { version: t.version, effectiveOn: t.effectiveOn, current: t.version === current?.version, text: termsText(t), hash: textHash(t), acceptedAt: a?.at ?? null };
       });
-      const ledger = charges(firm).map(({ id, ref, type, amountCents, termsVersion, status, at, dispute, invoiceId }) => ({ id, ref, type, amountCents, termsVersion, status, at, invoiced: Boolean(invoiceId && invoiceById(invoiceId)?.status !== "draft"), dispute: dispute ? { note: dispute.note, resolution: dispute.resolution, resolutionNote: dispute.resolutionNote } : null }));
+      const ledger = charges(firm).map(({ id, ref, type, amountCents, termsVersion, status, at, policy, dispute, invoiceId }) => ({ id, ref, type, amountCents, termsVersion, status, at, policy, invoiced: Boolean(invoiceId && invoiceById(invoiceId)?.status !== "draft"), dispute: dispute ? { note: dispute.note, resolution: dispute.resolution, resolutionNote: dispute.resolutionNote } : null }));
       return { versions, ledger };
     },
     // Invoices: only ones that were issued (they have a number; never drafts or discarded drafts), and only this firm's.

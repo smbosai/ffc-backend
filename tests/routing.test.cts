@@ -9,8 +9,10 @@ import { assignStats, candidates, processLead, setProfile } from "../src/lib/rou
 import type { IntakeInput } from "../src/lib/validate";
 
 const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+// Each fake person gets their own number and email: the same ones would link them into one case.
+let people = 0;
 const input = (o: Partial<IntakeInput> = {}, state = "FL", lang: "en" | "es" = "en"): IntakeInput => ({
-  name: "FAKE Route", phone: "5550100180", email: "", bestTime: "", accidentType: "Car Accidents", date: day(10), where: "", description: "",
+  name: "FAKE Route", phone: `555018${2000 + ++people}`, email: "", bestTime: "", accidentType: "Car Accidents", date: day(10), where: "", description: "",
   policeReport: "", injured: "yes", treatment: "yes", fault: "no", represented: "no", consentVersion: "2026-12-v1", consentText: "FAKE",
   source: { url: "", state, city: "", practice: "car-accidents", lang, utm: {} }, ...o,
 });

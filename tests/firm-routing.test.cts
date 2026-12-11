@@ -29,7 +29,7 @@ async function newFirm(state: string, over: { terms?: boolean; name?: string; al
   return over.terms === false ? a : acceptTerms(a);
 }
 async function newLead(state: string, extra: object = {}) {
-  const r = await intake({ name: "FAKE Person", phone: `555010${String(1000 + ++n)}`, email: "person@example.com", consent: true, consentVersion: "2026-12-v1", lang: "en", accidentType: "Car Accidents", date: new Date().toISOString().slice(0, 10), injured: "yes", represented: "no", fault: "no", description: "SECRET-STORY", source: { url: "https://x.test/", state, practice: "car-accidents" }, ...extra }, "manual", { ip: "", userAgent: "", key: "" });
+  const r = await intake({ name: "FAKE Person", phone: `555010${String(1000 + ++n)}`, email: `person${n}@example.com`, consent: true, consentVersion: "2026-12-v1", lang: "en", accidentType: "Car Accidents", date: new Date().toISOString().slice(0, 10), injured: "yes", represented: "no", fault: "no", description: "SECRET-STORY", source: { url: "https://x.test/", state, practice: "car-accidents" }, ...extra }, "manual", { ip: "", userAgent: "", key: "" });
   assert.ok(r.ok);
   return r.lead;
 }
@@ -139,7 +139,7 @@ test("coverage gaps: grouped, with trend and near misses, admin only, and no cla
   assert.equal((await get("prc_x")).status, 401);
   assert.equal((await get("dev-agent-token")).status, 403);
   const body = await (await get("dev-token")).text();
-  assert.doesNotMatch(body, /FAKE Person|555010|person@example|SECRET-STORY/);
+  assert.doesNotMatch(body, /FAKE Person|555010|person\d*@example|SECRET-STORY/);
   await resumeFirm(paused.id, "t");
   assert.ok(!(await gapReport()).groups.some((x) => x.state === "AL")); // covered again
 });
