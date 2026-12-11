@@ -84,6 +84,9 @@ A new database applies everything from 0000, in order. Since 0009:
 
 All are additive. Run migrations **before** deploying the code that needs them.
 
+**Firm sign-in (`coderc/db-firm-auth`) changes the user table: apply the user-table migration (firm auth) before
+deploying that code, or nobody can sign in.**
+
 ## 4. Database roles (the audit log is insert-only)
 The consent seals are only tamper-evident if the app cannot change the audit table. Migrations run as the owner; the app
 runs as `ffc_app`. Create the role **in SQL** (psql or the SQL editor), not in the Neon console: console-made roles join
