@@ -26,8 +26,9 @@ chat and the phone console are **never on in a production build**, previews incl
 
 **Rehearse first** (fake people only; PASS or FAIL per step): `node scripts/rehearse-deploy.mjs` runs sections 3, 4, 5
 and 8 on an in-memory database. For Neon, set `FFC_LEADS_QA_DATABASE_URL` (owner role, direct URL, database name with
-`qa` in it) in a **separate Neon project or a branch emptied for this, never the production branch**: roles are shared
-by a whole branch. Keep its output with the go-live record.
+`qa` in it). **Rehearse on a SEPARATE throwaway branch (or project) and delete it afterwards**, never on the production
+branch: roles are shared by a whole branch. The script refuses a database that is on the same host as
+`FFC_LEADS_DATABASE_URL` when that is set. Keep its output with the go-live record.
 
 ## 1. Accounts
 - [ ] **GitHub:** a new private repository for the leads app (it has no remote today). Add it the same way as the
