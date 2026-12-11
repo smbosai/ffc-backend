@@ -6,7 +6,7 @@ import { CALL_US } from "../qualifier/templates";
 import { store } from "../store";
 import type { Lead } from "../types";
 import { callbackOrder } from "../value/lead-score";
-import { routingRecords, WAITING } from "./router";
+import { HELD_STATUSES, routingRecords, WAITING } from "./router";
 
 /**
  * What staff say, in the person's language. No firm is named, and no contact is promised: the firm can still decline.
@@ -24,18 +24,18 @@ export function warmScript(l: Lead, opensAt: string, tz: string): string {
     : `We've received your request. FaultFreeClaims is not a law firm. We'll pass it to an independent attorney's office that handles ${type ? `${type} ` : ""}cases${place ? ` in ${place}` : ""}. They open ${midnight ? "" : `at ${time} `}on ${day} and should contact you after that. If you don't hear from them, call us at ${CALL_US}.`;
 }
 
-export interface WarmCall { leadId: string; name: string; phone: string; language: Lead["language"]; opensAt: string; script: string; calledAt: string | null }
+export interface WarmCall { leadId: string; name: string; phone: string; language: Lead["language"]; opensAt: string; script: string; calledAt: string | null; status: Lead["status"] }
 
 export async function warmCalls(now: number = Date.now()): Promise<WarmCall[]> {
   const waiting = new Map(routingRecords().filter((r) => r.queue === WAITING).map((r) => [r.leadId, r]));
   const found = (await Promise.all([...waiting.keys()].map((id) => store.get(id)))).filter((l): l is Lead => Boolean(l));
   // Asked, not read off the lead: the database store does not put do-not-contact on the lead it returns.
   const dnc = await Promise.all(found.map((l) => store.isDoNotContact(l.phone)));
-  const leads = found.filter((_, i) => !dnc[i]);
+  const leads = found.filter((l, i) => !dnc[i] && HELD_STATUSES.includes(l.status));
   // The same order as every other call list (it also leaves out do-not-contact). It ranks "new" leads, so say so here.
   const items = callbackOrder(leads.map((l) => ({ ...l, status: "new" as const })), new Date(now)).map((l) => {
     const r = waiting.get(l.id)!;
-    return { leadId: l.id, name: l.name, phone: l.phone, language: l.language, opensAt: r.retryAt!, script: warmScript(l, r.retryAt!, r.retryTz!), calledAt: r.warmCallAt ?? null };
+    return { leadId: l.id, name: l.name, phone: l.phone, language: l.language, opensAt: r.retryAt!, script: warmScript(l, r.retryAt!, r.retryTz!), calledAt: r.warmCallAt ?? null, status: found.find((x) => x.id === l.id)!.status };
   });
   return items.sort((a, b) => Number(Boolean(a.calledAt)) - Number(Boolean(b.calledAt))); // still to call first
 }

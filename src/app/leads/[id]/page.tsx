@@ -9,6 +9,7 @@ import { FAULT_LABEL, OTHER_PARTY_LABEL, STATUSES, STATUS_LABEL, WHEN_LABEL, typ
 import { StatusBadge } from "@/components/StatusBadge";
 import { DuplicateCard } from "@/components/DuplicateCard";
 import { ValueCard } from "@/components/LeadValue";
+import { CallOutcomes } from "@/components/CallOutcomes";
 import { AiReviewCard } from "@/components/AiReviewCard";
 import { ChatCard } from "@/components/ChatCard";
 import { ActivityCard } from "@/components/ActivityCard";
@@ -81,6 +82,7 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
             <a href={`sms:${tel}`} className="flex min-h-12 items-center justify-center rounded-lg bg-slate-800 font-semibold text-white">Text</a>
           </div>
         )}
+        <CallOutcomes key={`out-${l.updatedAt}`} leadId={l.id} status={l.status} represented={l.represented} doNotContact={l.doNotContact} onDone={load} />
         <DuplicateCard leadId={l.id} onChanged={load} />
         <ValueCard l={l} />
         <section className="rounded-xl bg-white p-3 shadow-sm">

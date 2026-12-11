@@ -62,6 +62,7 @@ test("Warm calls use the same order: the stronger lead of the same age is called
   // Put both on hold the way a closed firm would.
   for (const l of [weak, strong]) {
     await processLead(l.id);
+    await store.setStatus(l.id, "qualified", "dev"); // only a Qualified or Contacted lead is ever held
     Object.assign(routingRecords().find((r) => r.leadId === l.id)!, { queue: WAITING, retryAt: new Date(Date.now() + 3600_000).toISOString(), retryTz: "America/New_York" });
   }
   const order = (await warmCalls()).map((x) => x.leadId).filter((id) => id === weak.id || id === strong.id);
