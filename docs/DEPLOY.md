@@ -91,6 +91,15 @@ All are additive. Run migrations **before** deploying the code that needs them.
 **Firm sign-in (`coderc/db-firm-auth`) changes the user table: apply the user-table migration (firm auth) before
 deploying that code, or nobody can sign in.**
 
+**Do-not-contact backfill (once, right after the migration that creates `do_not_contact`, before the new code takes
+requests):** the app reads stops only from that table. This copies earlier stops from the audit log into it. In the
+temporary env file put `FFC_LEADS_DATABASE_URL` and the **same** `FFC_IP_HASH_SALT` as the app, then:
+```bash
+node --env-file=<temp env file> node_modules/tsx/dist/cli.mjs scripts/backfill-dnc.cts
+```
+It prints counts only, adds nothing already listed, and is safe to run again (on an empty database it reports 0). Without
+the key it writes nothing. Delete the file.
+
 ## 4. Database roles (the audit log is insert-only)
 The consent seals are only tamper-evident if the app cannot change the audit table. Migrations run as the owner; the app
 runs as `ffc_app`. Create the role **in SQL** (psql or the SQL editor), not in the Neon console: console-made roles join
