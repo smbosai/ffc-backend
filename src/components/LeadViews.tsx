@@ -1,4 +1,5 @@
 "use client";
+import { isTestLead } from "@/lib/test-lead";
 import Link from "next/link";
 import { ListPlus, Phone, Send, Scale } from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -17,6 +18,7 @@ const tel = (l: Lead) => `tel:${l.phone.replace(/[^\d+]/g, "")}`;
 const Flags = ({ l }: { l: Lead }) => (
   <>
     {l.represented === "yes" && <Badge className="h-auto bg-amber-100 py-0.5 text-amber-900"><Scale />Has a lawyer</Badge>}
+    {isTestLead(l) && <Badge className="h-auto bg-violet-100 py-0.5 text-violet-900">TEST</Badge>}
     {l.spamSuspect && <Badge className="h-auto bg-amber-100 py-0.5 text-amber-900">Possible spam</Badge>}
     {l.doNotContact && <Badge className="h-auto bg-red-100 py-0.5 text-red-900">Do not contact</Badge>}
     {l.duplicateOf && <Badge className="h-auto bg-slate-200 py-0.5 text-slate-800">Duplicate</Badge>}
