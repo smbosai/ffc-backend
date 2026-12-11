@@ -35,7 +35,7 @@ export interface LeadStore {
   caseOf(leadId: string): Promise<Lead[]>;
   /** Same phone or email, not yet in this case: what staff may merge. */
   duplicateCandidates(leadId: string): Promise<Lead[]>;
-  mergeLeads(leadId: string, otherId: string, actor: string, reason: string): Promise<MergeResult>;
+  mergeLeads(leadId: string, otherId: string, actor: string, reason: string, nameDiffers?: boolean): Promise<MergeResult>;
   unmergeLead(leadId: string, actor: string, reason: string): Promise<boolean>;
   /** Leads that share contact details under another name (either direction). */
   relatedLeads(leadId: string): Promise<Lead[]>;
@@ -249,16 +249,16 @@ class MemoryStore implements LeadStore {
     const mine = new Set(this.members(l).map((x) => x.id));
     return [...this.leads.values()].filter((x) => !mine.has(x.id) && ((!!x.relatedTo && mine.has(x.relatedTo)) || this.members(x).some((m) => m.id === l.relatedTo)));
   }
-  async mergeLeads(leadId: string, otherId: string, actor: string, reason: string): Promise<MergeResult> {
+  async mergeLeads(leadId: string, otherId: string, actor: string, reason: string, nameDiffers = false): Promise<MergeResult> {
     const a = this.leads.get(leadId), b = this.leads.get(otherId);
     if (!a || !b || this.members(a).includes(b)) return "nothing";
-    if (!sharedContact(a, b) || !sameName(a.name, b.name)) return "not_same_person";
+    if (!sharedContact(a, b) || (!nameDiffers && !sameName(a.name, b.name))) return "not_same_person";
     const held = (l: Lead) => this.members(l).some((m) => this._referrals.some((r) => r.leadId === m.id && isLiveReferral(r)));
     if (held(a) && held(b)) return "both_referred";
     const all = [...this.members(a), ...this.members(b)];
     for (const x of all) x.relatedTo = undefined;
     const head = await this.setHead(all);
-    await this.record({ leadId, actor, action: "lead.merged", detail: { with: otherId, primary: head.id, reason } });
+    await this.record({ leadId, actor, action: "lead.merged", detail: { with: otherId, primary: head.id, reason, ...(nameDiffers ? { nameDiffers: "yes" } : {}) } });
     return "ok";
   }
   async unmergeLead(leadId: string, actor: string, reason: string) {

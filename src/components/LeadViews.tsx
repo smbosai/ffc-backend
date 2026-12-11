@@ -20,7 +20,7 @@ const Flags = ({ l }: { l: Lead }) => (
     {l.spamSuspect && <Badge className="h-auto bg-amber-100 py-0.5 text-amber-900">Possible spam</Badge>}
     {l.doNotContact && <Badge className="h-auto bg-red-100 py-0.5 text-red-900">Do not contact</Badge>}
     {l.duplicateOf && <Badge className="h-auto bg-slate-200 py-0.5 text-slate-800">Duplicate</Badge>}
-    {l.relatedTo && <Badge className="h-auto bg-slate-100 py-0.5 text-slate-700">Related lead</Badge>}
+    {l.relatedTo && <Badge className="h-auto whitespace-normal bg-amber-100 py-0.5 text-amber-900">Related lead: check if same person</Badge>}
   </>
 );
 

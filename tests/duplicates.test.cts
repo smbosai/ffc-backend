@@ -162,3 +162,25 @@ test("merge is only for one person, and never joins two live referrals", async (
   await chargeLeadFee(one, "t");
   assert.deepEqual([charges(f.id).length, charges(g.id).length], [1, 0], "the live referral and its one fee stay");
 });
+
+test("a related pair: an admin may say it is one person; a fee billed twice to a firm is credited as a duplicate", async () => {
+  const f = await firm(), g = await firm();
+  const a = await named("(864) 555-0290", "William Ford"), b = await named("(864) 555-0290", "Bill Ford");
+  assert.equal(b.relatedTo, a.id);
+  const one = (await send(a, f.id)) as Referral, two = (await send(b, f.id)) as Referral;
+  await chargeLeadFee(one, "t");
+  await chargeLeadFee(two, "t");
+  assert.equal(charges(f.id).length, 2, "two people as far as we knew");
+  const same = (reason: string) => POST(req({ action: "merge", otherId: b.id, reason, nameDiffers: true }), ctx(a.id));
+  assert.deepEqual(await error(await merge(a.id, b.id)), [409, "not_same_person"]);
+  assert.deepEqual(await error(await same("")), [422, "reason_required"]);
+  assert.deepEqual(await error(await same("nickname_or_typo")), [409, "both_referred"]);
+  await withdraw(b.id, "t", { reason: "mistake" });
+  assert.equal((await same("nickname_or_typo")).status, 200);
+  assert.deepEqual(charges(f.id).map((c) => [c.type, c.referralId === one.id]).sort(), [["credit", false], ["lead_fee", false], ["lead_fee", true]]);
+  assert.deepEqual([(await store.get(b.id))!.duplicateOf, (await store.get(b.id))!.relatedTo], [a.id, undefined]);
+  assert.ok((await store.audit(a.id)).some((e) => e.action === "lead.merged" && e.detail?.nameDiffers === "yes" && e.detail?.reason === "nickname_or_typo"));
+  assert.equal(await send(b, g.id), "duplicate");
+  const c = await intake("(864) 555-0291");
+  assert.deepEqual(await error(await POST(req({ action: "merge", otherId: c.id, reason: "nickname_or_typo", nameDiffers: true }), ctx(a.id))), [409, "not_same_person"]);
+});

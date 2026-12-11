@@ -193,4 +193,6 @@ export interface AiSuggestion {
 
 // Fixed codes, so a reason can never carry contact details into the audit.
 export const MERGE_REASONS = { confirmed_by_phone: "Confirmed on a call", same_accident: "Same details, same accident" } as const;
+// "Same person (name differs)": an admin overrides the name rule for a related pair.
+export const NAME_DIFFERS_REASONS = { nickname_or_typo: "Nickname or spelling", confirmed_by_phone: "Confirmed on a call" } as const;
 export const UNMERGE_REASONS = { different_person: "A different person", wrong_match: "Linked by mistake" } as const;

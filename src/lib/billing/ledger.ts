@@ -44,6 +44,18 @@ export async function chargeLeadFee(r: Referral, actor: string) {
   if (t && lead && !billed) await add(r, "lead_fee", feeFor(t, "leadFeeCents", lead.state, lead.source.practice), t.version, actor);
 }
 
+/** Two leads turned out to be one person: a firm billed for both keeps one fee (the live referral's, else the first). */
+export async function creditDuplicates(leadIds: string[], actor: string) {
+  const refs = (await Promise.all(leadIds.map((id) => store.referrals(id)))).flat();
+  const fees = refs.filter((r) => chargeOf(r.id, "lead_fee")?.status === "accrued" && !chargeOf(r.id, "credit"))
+    .sort((a, b) => Number(!!referralState(a.id).revokedAt) - Number(!!referralState(b.id).revokedAt) || a.sentAt.localeCompare(b.sentAt));
+  const kept = new Set<string>();
+  for (const r of fees) {
+    if (kept.has(r.attorneyId)) await creditOnWithdraw(r, "duplicate", actor);
+    else kept.add(r.attorneyId);
+  }
+}
+
 /** The lead was taken back. An acknowledged lead stays billable unless the reason code is on the accepted terms' credit list (./reasons). */
 export async function creditOnWithdraw(r: Referral, reason: string, actor: string) {
   const c = chargeOf(r.id, "lead_fee"), t = pinnedTerms(r.id, r.attorneyId);
