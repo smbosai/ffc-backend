@@ -1,5 +1,5 @@
 // Create a staff user. Usage:
-//   node --env-file=<path to .env> node_modules/tsx/dist/cli.mjs scripts/create-staff.cts
+//   node --env-file=<temp env file for that database> node_modules/tsx/dist/cli.mjs scripts/create-staff.cts
 // Reads STAFF_EMAIL / STAFF_NAME / STAFF_PASSWORD (and optional STAFF_ROLE = admin|agent, default agent)
 // from the environment, or prompts. Nothing is hard-coded.
 import { createInterface } from "node:readline/promises";

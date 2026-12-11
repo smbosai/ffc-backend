@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 // Break glass: the only admin lost their authenticator and backup codes. Audited. Usage:
-//   node --env-file=<workspace .env> node_modules/tsx/dist/cli.mjs scripts/reset-2fa.cts <email>
+//   node --env-file=<temp env file for that database> node_modules/tsx/dist/cli.mjs scripts/reset-2fa.cts <email>
 const { eq } = require("drizzle-orm");
 const { db } = require("../src/db");
 const { user } = require("../src/db/schema");
