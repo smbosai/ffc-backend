@@ -22,15 +22,15 @@ const mails: { to: string; subject: string; text: string }[] = [];
 const logs: string[] = [];
 let refuse = false;
 globalThis.fetch = (async (url: string, init: RequestInit) => {
-  assert.equal(String(url), "https://api.resend.com/emails");
+  assert.equal(String(url), "https://api.mailgun.net/v3/send.faultfreeclaims.com/messages");
   if (refuse) return new Response("no", { status: 500 });
-  mails.push(JSON.parse(String(init.body)));
+  mails.push(Object.fromEntries(init.body as URLSearchParams) as (typeof mails)[number]);
   return Response.json({});
 }) as typeof fetch;
 for (const k of ["log", "error", "warn", "info"] as const) console[k] = (...a: unknown[]) => void logs.push(a.map(String).join(" "));
 
 const mailOn = (on: boolean) => {
-  if (on) { process.env.RESEND_API_KEY = "re_fake"; process.env.FFC_ACCOUNT_EMAIL_FROM = "accounts@example.com"; }
+  if (on) { process.env.MAILGUN_API_KEY = "mg_fake"; process.env.FFC_ACCOUNT_EMAIL_FROM = "accounts@example.com"; }
   else delete process.env.FFC_ACCOUNT_EMAIL_FROM;
 };
 const tokenIn = (text: string) => /#(\S+)/.exec(text)![1];

@@ -208,11 +208,11 @@ test("real email: only with both settings, one request per verified member, no l
   const calls: { url: string; auth: string; body: { from: string; to: string; subject: string; text: string } }[] = [];
   let status = 500;
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
-    calls.push({ url, auth: (init.headers as Record<string, string>).authorization, body: JSON.parse(init.body as string) });
+    calls.push({ url, auth: (init.headers as Record<string, string>).authorization, body: Object.fromEntries(init.body as URLSearchParams) as (typeof calls)[number]["body"] });
     return new Response("{}", { status });
   });
-  t.after(() => { delete process.env.RESEND_API_KEY; delete process.env.FFC_FIRM_ALERT_FROM; });
-  process.env.RESEND_API_KEY = "stub-not-a-key";
+  t.after(() => { delete process.env.MAILGUN_API_KEY; delete process.env.FFC_FIRM_ALERT_FROM; });
+  process.env.MAILGUN_API_KEY = "stub-not-a-key";
   assert.equal(firmNotifier().name, "mock"); // no sender address yet
   const now = Date.now(), r = await send("staff-1", 0, now);
   await env.db.insert(schema.user).values([
@@ -227,7 +227,7 @@ test("real email: only with both settings, one request per verified member, no l
   assert.equal((await runDbSweep(now + 3 * MIN, false)).sent, 1);
   assert.equal((await runDbSweep(now + 4 * MIN, false)).sent, 0);
   const m = calls.at(-1)!;
-  assert.deepEqual([m.url, m.auth, m.body.from, m.body.to], ["https://api.resend.com/emails", "Bearer stub-not-a-key", "alerts@example.test", "real@example.test"]);
+  assert.deepEqual([m.url, m.auth, m.body.from, m.body.to], ["https://api.mailgun.net/v3/send.faultfreeclaims.com/messages", `Basic ${Buffer.from("api:stub-not-a-key").toString("base64")}`, "alerts@example.test", "real@example.test"]);
   assert.match(m.body.text, /New Car Accidents lead in FL\. Open: https:\/\/app\.example\.test\/practice#o=/);
   assert.doesNotMatch(JSON.stringify(calls.map((c) => c.body)), /FAKE Sweep|FAKE story|555019|unproven/);
 });

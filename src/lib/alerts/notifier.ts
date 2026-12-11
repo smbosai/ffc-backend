@@ -15,7 +15,7 @@ export const notifier = (): Notifier => mockNotifier;
 export const firmNotifier = (): Notifier => {
   const from = process.env.FFC_FIRM_ALERT_FROM;
   if (!mailOn(from)) return mockNotifier;
-  return { name: "resend", send: async (m) => {
+  return { name: "mailgun", send: async (m) => {
     // Anything but "sent" throws, so the outbox tries again.
     if (m.channel !== "email" || (await sendMail({ from, to: m.to, subject: "FaultFreeClaims: a lead is waiting", text: m.text })) !== "sent") throw new Error("not sent");
   } };

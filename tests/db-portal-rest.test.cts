@@ -169,9 +169,9 @@ const patch = async (token: string, id: string, active: boolean) => (await X.mem
 /** Runs with email "working": the one outgoing request is caught here and kept. */
 async function withMail<T>(ok: boolean, run: (sent: { to: string; text: string }[]) => Promise<T>) {
   const sent: { to: string; text: string }[] = [], real = globalThis.fetch;
-  Object.assign(process.env, { RESEND_API_KEY: "test-not-a-key", FFC_ACCOUNT_EMAIL_FROM: "accounts@example.com" });
-  globalThis.fetch = (async (_: unknown, init: RequestInit) => { const b = JSON.parse(String(init.body)); sent.push({ to: String(b.to), text: b.text }); return new Response("{}", { status: ok ? 200 : 500 }); }) as typeof fetch;
-  try { return await run(sent); } finally { globalThis.fetch = real; delete process.env.RESEND_API_KEY; delete process.env.FFC_ACCOUNT_EMAIL_FROM; }
+  Object.assign(process.env, { MAILGUN_API_KEY: "test-not-a-key", FFC_ACCOUNT_EMAIL_FROM: "accounts@example.com" });
+  globalThis.fetch = (async (_: unknown, init: RequestInit) => { const b = Object.fromEntries(init.body as URLSearchParams); sent.push({ to: String(b.to), text: b.text }); return new Response("{}", { status: ok ? 200 : 500 }); }) as typeof fetch;
+  try { return await run(sent); } finally { globalThis.fetch = real; delete process.env.MAILGUN_API_KEY; delete process.env.FFC_ACCOUNT_EMAIL_FROM; }
 }
 
 test("an owner manages only their own team, invites only by email, and a firm keeps one owner", async () => {

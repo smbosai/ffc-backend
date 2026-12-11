@@ -14,7 +14,7 @@ const put = (file: string, text: string) => { mkdirSync(dirname(file), { recursi
 const prod = "postgresql://o:PRODSECRET@ep-prod-pooler.neon.tech/neondb?sslmode=require&x=1";
 const back = "postgresql://o:PRODSECRET@ep-back.neon.tech/neondb";
 const qa = "postgresql://o:QASECRET@ep-qa.neon.tech/ffc_qa";
-put(join(top, ".env"), `FFC_LEADS_DATABASE_URL="${prod}"\nFFC_BACKEND_DATABASE_URL_UNPOOLED="${back}"\nOTHER_STORE_URL="postgres://u:p@h/x"\nFFC_LEADS_AUTH_SECRET=from-dotenv\nRESEND_API_KEY=MAILSECRET\nFFC_FIRM_ALERT_FROM=a@x.test\nFFC_OPS_ALERT_EMAIL=b@x.test\n`);
+put(join(top, ".env"), `FFC_LEADS_DATABASE_URL="${prod}"\nFFC_BACKEND_DATABASE_URL_UNPOOLED="${back}"\nOTHER_STORE_URL="postgres://u:p@h/x"\nFFC_LEADS_AUTH_SECRET=from-dotenv\nMAILGUN_API_KEY=MAILSECRET\nFFC_FIRM_ALERT_FROM=a@x.test\nFFC_OPS_ALERT_EMAIL=b@x.test\n`);
 put(join(app, "node_modules/next/dist/bin/next"), `console.log(JSON.stringify({ argv: process.argv.slice(2), env: process.env }));\n`);
 mkdirSync(join(app, "scripts"), { recursive: true });
 for (const f of ["dev.mjs", "db-guard.mjs", "rehearse-deploy.mjs"]) copyFileSync(join(__dirname, "..", "scripts", f), join(app, "scripts", f));
@@ -56,12 +56,12 @@ test("FFC_DEV_DATABASE_URL or --db=qa gives that database and no other database 
 });
 
 test("email is off in every mode, whether the settings come from a .env file or the shell", () => {
-  put(join(app, ".env.local"), "RESEND_API_KEY=MAILSECRET\nFFC_ACCOUNT_EMAIL_FROM=c@x.test\n");
-  const shell = { RESEND_API_KEY: "MAILSECRET", FFC_OPS_ALERT_FROM: "d@x.test", FFC_OPS_ALERT_EMAIL: "e@x.test" };
+  put(join(app, ".env.local"), "MAILGUN_API_KEY=MAILSECRET\nFFC_ACCOUNT_EMAIL_FROM=c@x.test\n");
+  const shell = { MAILGUN_API_KEY: "MAILSECRET", FFC_OPS_ALERT_FROM: "d@x.test", FFC_OPS_ALERT_EMAIL: "e@x.test" };
   for (const run of [dev(shell), dev({ ...shell, FFC_SAMPLE_DATA: "1" }), dev({ ...shell, FFC_DEV_DATABASE_URL: qa }), dev({ ...shell, FFC_LEADS_QA_DATABASE_URL: qa }, "--db=qa")]) {
     assert.equal(run.status, 0, run.said);
     assert.match(run.said, /[Ee]mail (is )?(OFF|off)/);
-    assert.equal(run.given!.env.RESEND_API_KEY, ""); // blank, so Next cannot fill it from .env.local
+    assert.equal(run.given!.env.MAILGUN_API_KEY, ""); // blank, so Next cannot fill it from .env.local
     assert.doesNotMatch(JSON.stringify(run.given!.env), /MAILSECRET|@x\.test/);
   }
   rmSync(join(app, ".env.local"));

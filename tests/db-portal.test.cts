@@ -127,11 +127,11 @@ test("an emailed invite verifies the address; a hand-passed link does not; a cha
   // Email on: a stand-in for the mail service takes the message, and only it holds the link.
   const real = globalThis.fetch;
   let mailed = "";
-  Object.assign(process.env, { RESEND_API_KEY: "test-not-a-key", FFC_ACCOUNT_EMAIL_FROM: "accounts@example.com" });
-  globalThis.fetch = async (_url, init) => { mailed = JSON.parse(String(init!.body)).text; return new Response("{}"); };
+  Object.assign(process.env, { MAILGUN_API_KEY: "test-not-a-key", FFC_ACCOUNT_EMAIL_FROM: "accounts@example.com" });
+  globalThis.fetch = async (_url, init) => { mailed = (init!.body as URLSearchParams).get("text")!; return new Response("{}"); };
   let out;
   try { out = await inviteFirmUser(firm, { email: "post@example.com", name: "FAKE Post", role: "staff" }, "t"); }
-  finally { globalThis.fetch = real; delete process.env.RESEND_API_KEY; }
+  finally { globalThis.fetch = real; delete process.env.MAILGUN_API_KEY; }
   assert.deepEqual(out, { emailed: true, mail: "sent" }); // the admin is not given the link
   const token = /\/practice\/invite#(\S+)/.exec(mailed)![1];
   assert.equal(await verified("post@example.com"), undefined); // nothing exists until they accept
@@ -159,10 +159,10 @@ test("a database two-step reset tells that person, or tells the admin that nobod
 
   const real = globalThis.fetch;
   const mails: { to: string; subject: string }[] = [];
-  Object.assign(process.env, { RESEND_API_KEY: "test-not-a-key", FFC_ACCOUNT_EMAIL_FROM: "accounts@example.com" });
-  globalThis.fetch = async (_url, init) => { mails.push(JSON.parse(String(init!.body))); return new Response("{}"); };
+  Object.assign(process.env, { MAILGUN_API_KEY: "test-not-a-key", FFC_ACCOUNT_EMAIL_FROM: "accounts@example.com" });
+  globalThis.fetch = async (_url, init) => { mails.push(Object.fromEntries(init!.body as URLSearchParams) as (typeof mails)[number]); return new Response("{}"); };
   try { assert.deepEqual(await call(), { ok: true, mail: "sent" }); }
-  finally { globalThis.fetch = real; delete process.env.RESEND_API_KEY; }
+  finally { globalThis.fetch = real; delete process.env.MAILGUN_API_KEY; }
   assert.deepEqual(mails.map((x) => [x.to, x.subject]), [["reset.me@example.com", "Your two-step sign-in was reset"]]);
   assert.deepEqual(await call(), { ok: true, mail: "off" });
   assert.ok((await L.db.db().select().from(L.schema.user).where(eq(L.schema.user.id, m.id)))[0].twoFactorEnabled === false);
