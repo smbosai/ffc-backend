@@ -1,4 +1,5 @@
 // The database versions on a real Postgres (PGlite): calls, spend, conversion settings, the report read, erasure, retention.
+import { eq } from "drizzle-orm";
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import "./db-env";
@@ -62,10 +63,14 @@ test("the report read: leads with their referrals and facts in a fixed number of
   const lead = await store.create(p.value, "website", {} as never);
   const [firm] = await env.db.insert(schema.attorneys).values({ firm: "FAKE DB Firm", states: ["FL"], languages: ["en"] }).returning();
   const at = new Date(Date.now() + 1000);
-  await env.db.insert(schema.referrals).values({ leadId: lead.id, attorneyId: firm.id, sentBy: "t", sharedFields: [], snapshot: {}, sentAt: at, acknowledgedAt: at, outcome: "signed" });
+  const [sentTo] = await env.db.insert(schema.referrals).values({ leadId: lead.id, attorneyId: firm.id, sentBy: "t", sharedFields: [], snapshot: {}, sentAt: at, acknowledgedAt: at, outcome: "signed" }).returning();
   await store.record({ leadId: lead.id, actor: "practice:x", action: "practice.outcome", detail: { update: "signed" } });
   const mine = (await reportCases()).find((c) => c.lead.id === lead.id)!;
   assert.deepEqual([mine.referrals.length, Boolean(mine.referrals[0].acknowledgedAt), mine.referrals[0].revokedAt, mine.referrals[0].billedCents], [1, true, null, 0]);
+  // Money is the ledger's: fees less credits, void rows left out.
+  const money = { attorneyId: firm.id, referralId: sentTo.id, leadId: lead.id, termsVersion: 1 };
+  await env.db.insert(schema.charges).values([{ ...money, type: "lead_fee", amountCents: 50_000 }, { ...money, type: "credit", amountCents: -20_000 }, { ...money, type: "adjustment", adjusts: "lead_fee", amountCents: -7_000, status: "void" }]);
+  assert.equal((await reportCases()).find((c) => c.lead.id === lead.id)!.referrals[0].billedCents, 30_000);
   assert.ok(mine.audit.some((e) => e.action === "practice.outcome"));
   assert.deepEqual((await conversions()).filter((c) => c.leadId === lead.id).map((c) => c.event).sort(), ["accepted", "qualified", "signed"]);
 });
@@ -133,4 +138,19 @@ test("past 500 rows: the staff list pages with a true total, coverage gaps see e
   assert.equal((await store.page({})).total, base + 660);
   assert.equal((await store.page({ includeTest: true })).total, base + 661); // the inbox alone shows it
   assert.equal(await store.refer(t.id, "00000000-0000-4000-8000-000000000000", "t", { fields: null, method: "portal", note: "" }), "test_lead");
+});
+
+test("coverage gaps: turned down by all is read from the database, and a take-back that was our doing does not count", async () => {
+  const [firm] = await env.db.insert(schema.attorneys).values({ firm: "FAKE Declining Firm", states: ["GA"], languages: ["en"] }).returning();
+  const send = async (phone: string, excused: boolean) => {
+    const p = parseIntake({ name: "FAKE Turned", phone, consent: true, consentVersion: "2026-12-v1", lang: "en", accidentType: "Car Accidents", attribution: {} });
+    assert.ok(p.ok);
+    const l = await store.create(p.value, "website", {} as never);
+    await env.db.update(schema.leads).set({ state: "GA" }).where(eq(schema.leads.id, l.id));
+    await env.db.insert(schema.referrals).values({ leadId: l.id, attorneyId: firm.id, sentBy: "t", sharedFields: [], snapshot: {}, outcome: "declined", revokedAt: new Date(), excused });
+  };
+  await send("5550142001", false);
+  await send("5550142002", true);
+  const g = (await gapReport()).groups.find((x) => x.state === "GA")!;
+  assert.deepEqual([g.total, g.turnedDown], [2, 1]);
 });

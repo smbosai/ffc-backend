@@ -2,6 +2,8 @@
 // leads, their referrals and their report audit rows are read a page at a time (no per-lead round trips).
 import { and, asc, eq, gt, gte, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../../db";
+import type { Db } from "../repo/firm";
+import { chargesByReferral } from "../repo/ledger";
 import { attorneys, auditEvents, leads as leadTable, referrals } from "../../db/schema";
 import { billedCents } from "../billing/ledger";
 import { clickIdCutoff } from "../click-ids";
@@ -11,9 +13,6 @@ import { iso, toLead, toReferral } from "../repo/rows";
 import { store } from "../store";
 import { TEST_KEY } from "../test-lead";
 import type { AuditEvent, Lead, Referral } from "../types";
-
-/** Fees charged are not in the database yet (the ledger slice): show no money there rather than $0. */
-export const billingKnown = () => !usingDatabase();
 
 /** What the database step must hold on each referral for the reports to work. */
 export interface ReferralFacts {
@@ -91,10 +90,15 @@ async function fromDatabase(leads: Lead[]): Promise<ReportCase[]> {
     ]);
     refs.push(...someRefs); events.push(...someEvents);
   }
+  // Money comes from the ledger: what was charged less what was credited (credits are negative rows; void rows do not count).
+  const billed = new Map<string, number>();
+  for (let i = 0; i < refs.length; i += PAGE)
+    for (const [id, rows] of await chargesByReferral(db() as unknown as Db, refs.slice(i, i + PAGE).map((x) => x.r.id)))
+      billed.set(id!, rows.filter((c) => c.status !== "void").reduce((n, c) => n + c.amountCents, 0));
   const cases = new Map<string, ReportCase>(leads.map((lead) => [lead.id, { lead, audit: [], referrals: [] }]));
   for (const e of events) cases.get(e.leadId!)?.audit.push({ id: e.id, leadId: e.leadId, actor: e.actor, action: e.action as AuditEvent["action"], detail: e.detail, at: iso(e.at) });
   for (const { r, firm } of refs) cases.get(r.leadId)?.referrals.push({ ...toReferral(r, firm),
     acknowledgedAt: r.acknowledgedAt ? iso(r.acknowledgedAt) : null, revokedAt: r.revokedAt ? iso(r.revokedAt) : null,
-    excused: r.excused, pausedBy: (r.pausedBy ?? undefined) as ReferralFacts["pausedBy"], billedCents: 0 });
+    excused: r.excused, pausedBy: (r.pausedBy ?? undefined) as ReferralFacts["pausedBy"], billedCents: billed.get(r.id) ?? 0 });
   return [...cases.values()];
 }

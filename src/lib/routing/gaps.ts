@@ -1,12 +1,12 @@
 // Coverage gaps: leads no firm could take, grouped for recruiting. Judged against firms as they are now (business
 // hours: at the time the lead came in). Nothing here carries a name, phone, email or any free text.
-import { referralState } from "../practice/referral-state";
 import { covers } from "../referrals";
+import { reportCases } from "../reports/read";
 import { PRACTICES, STATES, practiceSlug } from "../practices";
 import { store } from "../store";
 import { isLive, type Lang, type Lead } from "../types";
 import { leadValue, valueInput, type Tier } from "../value/lead-value";
-import { BLOCKER_LABEL, blockersOf, referralsByFirm, type Blocker } from "./router";
+import { BLOCKER_LABEL, blockersOf, factsOf, referralsByFirm, type Blocker } from "./router";
 
 export const GAP_DAYS = 90;
 export interface NearMiss { attorneyId: string; firm: string; blocker: Blocker; leads: number }
@@ -29,11 +29,15 @@ export async function gapReport(now: number = Date.now()): Promise<GapReport> {
   const firms = await store.attorneys(), byFirm = await referralsByFirm();
   const groups = new Map<string, Gap>();
   let unknown = 0;
+  // Each firm's settings as they are held (database or sample data), and each lead's referrals with who was excused.
+  const facts = new Map(await Promise.all(firms.map(async (a) => [a.id, await factsOf(a.id, now)] as const)));
+  const since = new Date(now - GAP_DAYS * DAY).toISOString();
+  const sent = new Map((await reportCases(since)).map((c) => [c.lead.id, c.referrals]));
   // Never the screen list: a database caps it, and the oldest gaps would drop out without a word.
-  for (const l of await store.everyLead(new Date(now - GAP_DAYS * DAY).toISOString())) {
+  for (const l of await store.everyLead(since)) {
     if (!counts(l, now)) continue;
     // A lead every firm declined or let expire comes back unassigned: that is the strongest gap there is.
-    const refs = await store.referrals(l.id);
+    const refs = sent.get(l.id) ?? [];
     if (refs.some((r) => isLive(r.outcome))) continue;
     const tried = new Set(refs.map((r) => r.attorneyId));
     const practice = l.source.practice || practiceSlug("", l.accidentType);
@@ -41,7 +45,7 @@ export async function gapReport(now: number = Date.now()): Promise<GapReport> {
     if (l.state && !(STATES as readonly string[]).includes(l.state)) continue; // a state we do not serve is not a gap
     if (!l.state || !known) { unknown++; continue; }
     const wanted = { ...l, source: { ...l.source, practice } };
-    const fit = firms.filter((a) => !tried.has(a.id) && covers(a, wanted)).map((a) => ({ a, blockers: blockersOf(a.id, byFirm.get(a.id) ?? [], now, Date.parse(l.createdAt)) }));
+    const fit = firms.filter((a) => !tried.has(a.id) && covers(a, wanted)).map((a) => ({ a, blockers: blockersOf(a.id, byFirm.get(a.id) ?? [], now, Date.parse(l.createdAt), facts.get(a.id)) }));
     if (fit.some((x) => !x.blockers.length)) continue; // somebody could take it
     const key = `${l.state}|${practice}|${l.language}`;
     const g = groups.get(key) ?? { state: l.state, practice, practiceName: known.name, language: l.language, total: 0, last30: 0, previous30: 0, turnedDown: 0, tiers: { high: 0, medium: 0, low: 0, none: 0 }, leads: [], nearMisses: [] };
@@ -49,7 +53,7 @@ export async function gapReport(now: number = Date.now()): Promise<GapReport> {
     const age = now - Date.parse(l.createdAt);
     g.total++;
     g.tiers[leadValue(valueInput(wanted), new Date(now)).tier ?? "none"]++;
-    if (refs.length && refs.every((r) => (r.outcome === "declined" || r.outcome === "expired") && !referralState(r.id).excused)) g.turnedDown++;
+    if (refs.length && refs.every((r) => (r.outcome === "declined" || r.outcome === "expired") && !r.excused)) g.turnedDown++;
     if (age < 30 * DAY) g.last30++; else if (age < 60 * DAY) g.previous30++;
     g.leads.push({ id: l.id, createdAt: l.createdAt });
     for (const { a, blockers } of fit) {
