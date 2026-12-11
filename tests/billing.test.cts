@@ -1,5 +1,6 @@
 // Firm terms and charges: no charge without an acknowledge, one per acknowledge, price pinned at send, each firm sees
 // only its own, and the signed-case fee cannot exist outside sample mode.
+import { firmSignIn } from "./practice-helper";
 import { acceptTerms } from "./terms-helper";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -12,7 +13,6 @@ import { withdraw } from "../src/lib/routing/router";
 import { POST as confirm } from "../src/app/api/v1/leads/[id]/referrals/[referralId]/confirm/route";
 import { GET as myLead } from "../src/app/api/v1/practice/referrals/[id]/route";
 import { upcomingTerms } from "../src/lib/billing/terms";
-import { POST as login } from "../src/app/api/v1/practice/login/route";
 import { POST as join } from "../src/app/api/v1/practice/invites/accept/route";
 import { GET as billing, POST as acceptBilling } from "../src/app/api/v1/practice/billing/route";
 import { POST as act } from "../src/app/api/v1/practice/referrals/[id]/route";
@@ -30,7 +30,7 @@ async function firm(name: string) {
   const email = `${name.replace(/\W/g, "").toLowerCase()}@example.com`;
   const invited = await createFirstOwner(a.id, email, "FAKE Owner", "staff-1");
   await join(req("", "POST", { token: invited, password: PASSWORD }));
-  const token = (await (await login(new Request("http://x/", { method: "POST", body: JSON.stringify({ email, password: PASSWORD }) }))).json()).token as string;
+  const token = (await firmSignIn(email, PASSWORD))!.token;
   return { id: a.id, token };
 }
 // Each fake person gets their own number and email: the same ones would link them into one case.
@@ -78,7 +78,7 @@ test("no accepted terms in force = no leads; the owner accepts exactly what they
 
   const t = (await (await invite(req(f.token, "POST", { email: "intake-money@example.com", name: "FAKE Intake", role: "staff" }))).json()).token;
   await join(req("", "POST", { token: t, password: PASSWORD }));
-  const intake = (await (await login(new Request("http://x/", { method: "POST", body: JSON.stringify({ email: "intake-money@example.com", password: PASSWORD }) }))).json()).token;
+  const intake = (await firmSignIn("intake-money@example.com", PASSWORD))!.token;
   assert.equal((await billing(req(intake))).status, 403);
   assert.equal((await billing(req("dev-token"))).status, 401);
 });

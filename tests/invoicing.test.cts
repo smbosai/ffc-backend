@@ -1,4 +1,5 @@
 // Invoices: total = what is unbilled plus the prorated monthly fee, nothing billed twice, disputed held, void releases.
+import { firmSignIn } from "./practice-helper";
 import { acceptTerms } from "./terms-helper";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +10,6 @@ import { charges } from "../src/lib/billing/ledger";
 import { currentPeriod, draftFor, invoiceById, monthlyLines, total, type Invoice } from "../src/lib/billing/invoices";
 import { mockProvider, signMock } from "../src/lib/billing/provider";
 import { createFirstOwner } from "../src/lib/practice/store";
-import { POST as login } from "../src/app/api/v1/practice/login/route";
 import { POST as join } from "../src/app/api/v1/practice/invites/accept/route";
 import { POST as act } from "../src/app/api/v1/practice/referrals/[id]/route";
 import { POST as myBilling } from "../src/app/api/v1/practice/billing/route";
@@ -31,7 +31,7 @@ async function firm(name: string, over: Parameters<typeof acceptTerms>[1] = {}) 
   const a = acceptTerms(await store.createAttorney({ firm: name, contactName: "", phone: "", email: "", states: ["MS"], cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t"), over);
   const email = `${name.replace(/\W/g, "").toLowerCase()}@example.com`;
   await join(req("", "POST", { token: await createFirstOwner(a.id, email, "FAKE Owner", "staff-1"), password: PASSWORD }));
-  const token = (await (await login(new Request("http://x/", { method: "POST", body: JSON.stringify({ email, password: PASSWORD }) }))).json()).token as string;
+  const token = (await firmSignIn(email, PASSWORD))!.token;
   return { id: a.id, token };
 }
 // Each fake person gets their own number and email: the same ones would link them into one case.
