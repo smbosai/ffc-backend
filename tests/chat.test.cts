@@ -146,7 +146,7 @@ test("personal details: redacted in the transcript, never logged", async () => {
     await say(l.key, {});
     await say(l.key, { text: "no, call 555-010-4242 or zed@example.com" });
     await say(l.key, { text: "yes" });
-    const t = JSON.stringify(transcriptFor(l.id));
+    const t = JSON.stringify(await transcriptFor(l.id));
     assert.doesNotMatch(t, /010-4242|zed@example\.com/);
   } finally { kinds.forEach((k, i) => { console[k] = original[i]; }); }
   assert.deepEqual(seen, []);
@@ -284,5 +284,5 @@ test("a 'stop' from a tab left open past two hours is still recorded", async (t)
   const r = await say(l.key, { text: "stop contacting me" });
   assert.equal(r.messages[0].template, "chat_stopped");
   assert.ok((await store.audit(l.id)).some((e) => e.action === "sms.opt_out"));
-  assert.equal(transcriptFor(l.id).length, 1);
+  assert.equal((await transcriptFor(l.id)).length, 1);
 });

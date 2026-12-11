@@ -42,7 +42,7 @@ export async function deleteOnRequest(leadId: string, actor: string, request: De
     eraseThreads(referrals.map((r) => r.id));
     eraseFirmNotes(referrals.map((r) => r.id));
     eraseDisputeText(m.id);
-    eraseChat(m.id);
+    await eraseChat(m.id);
     eraseAlerts(referrals.map((r) => r.id));
     // An erased lead never moves to another firm by itself, and can never be sent again (see refer()).
     for (const r of referrals) referralState(r.id).autoReassign = false;
