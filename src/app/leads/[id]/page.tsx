@@ -6,8 +6,10 @@ import { useRouter } from "next/navigation";
 import { api, clearToken, getToken } from "@/lib/client";
 import { moveError, needsReason } from "@/lib/moves";
 import { MoveReasonDialog, type PendingMove } from "@/components/MoveReasonDialog";
-import { FAULT_LABEL, OTHER_PARTY_LABEL, STATUSES, STATUS_LABEL, WHEN_LABEL, type AuditEvent, type Lead, type LeadStatus, type Note } from "@/lib/types";
+import { FAULT_LABEL, OTHER_PARTY_LABEL, STATUSES, STATUS_LABEL, STOP_LIFT_VERIFICATIONS, WHEN_LABEL, type AuditEvent, type Lead, type LeadStatus, type Note } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
+import { DeletionCard } from "@/components/DeletionCard";
+import { NewConsentBanner } from "@/components/NewConsentBanner";
 import { DuplicateCard } from "@/components/DuplicateCard";
 import { ValueCard } from "@/components/LeadValue";
 import { CallOutcomes } from "@/components/CallOutcomes";
@@ -76,7 +78,9 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
           <span className="text-xs text-slate-500">{new Date(l.createdAt).toLocaleString()}</span></div>
         {isTestLead(l) && <p role="status" className="rounded-lg border border-violet-400 bg-violet-50 p-3 text-sm text-violet-900">TEST lead from the go-live check. Not a real person: it is never sent to a firm or counted in reports.</p>}
         {l.spamSuspect && <SpamHold lead={l} onChanged={load} />}
-        {l.doNotContact ? (
+        {l.newAfterStop ? (
+          <NewConsentBanner leadId={l.id} stoppedAt={l.newAfterStop} receivedAt={l.createdAt} onCleared={load} />
+        ) : l.doNotContact ? (
           <p className="rounded-lg bg-red-100 p-3 text-sm font-semibold text-red-900">Do not contact: this person asked us to stop. Do not call, text or email.</p>
         ) : (
           <div className="grid grid-cols-2 gap-2">
@@ -86,6 +90,7 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
         )}
         <CallOutcomes key={`out-${l.updatedAt}`} leadId={l.id} status={l.status} represented={l.represented} doNotContact={l.doNotContact} onDone={load} />
         <DuplicateCard leadId={l.id} onChanged={load} />
+        <DeletionCard lead={l} onChanged={load} />
         <ValueCard l={l} />
         <section className="rounded-xl bg-white p-3 shadow-sm">
           <h2 className="mb-1 font-semibold">Move to</h2>
@@ -125,7 +130,7 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
           <button disabled={!note.trim()} onClick={() => patch({ note })} className="mt-2 min-h-11 rounded-lg bg-primary px-4 font-semibold text-white disabled:opacity-50">Add note</button></section>
         <ActivityCard key={`act-${l.updatedAt}`} of="lead" id={l.id} fallback={
           <section className="rounded-xl bg-white p-3 shadow-sm"><h2 className="font-semibold">Activity</h2>
-            <ul className="mt-1 text-xs text-slate-600">{d.audit.filter((a) => a.action !== "lead.viewed").map((a) => <li key={a.id}>{new Date(a.at).toLocaleString()} · {a.action}{a.detail.to ? ` → ${a.detail.to}` : ""}</li>)}</ul></section>
+            <ul className="mt-1 text-xs text-slate-600">{d.audit.filter((a) => a.action !== "lead.viewed").map((a) => <li key={a.id}>{new Date(a.at).toLocaleString()} · {a.action}{a.detail.to ? ` → ${a.detail.to}` : ""}{a.action === "dnc.cleared" ? `: ${STOP_LIFT_VERIFICATIONS[a.detail.verification as keyof typeof STOP_LIFT_VERIFICATIONS] ?? ""}` : ""}</li>)}</ul></section>
         } />
       </main>
     </div>

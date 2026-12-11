@@ -15,4 +15,4 @@ export type CreditReason = keyof typeof CREDIT_REASONS;
  * here, not editable per version. duplicate_person is written only by a staff merge and license_revoked only by revoking a bar license, so neither is a
  * withdrawal choice.
  */
-export const ALWAYS_CREDITED: readonly string[] = ["client_has_lawyer", "do_not_contact", "duplicate_person", "license_revoked"];
+export const ALWAYS_CREDITED: readonly string[] = ["client_has_lawyer", "do_not_contact", "duplicate_person", "license_revoked", "deletion_request"]; // the last is written only by an erase

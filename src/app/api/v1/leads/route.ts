@@ -1,3 +1,4 @@
+import { rateKey } from "@/lib/consent-proof";
 import { after } from "next/server";
 import { store } from "@/lib/store";
 import { autoAssignOn, reprocess, startSweeper } from "@/lib/routing/router";
@@ -41,7 +42,7 @@ export async function POST(req: Request) {
     // No forwarded client IP (e.g. server-side call without it): skip the per-IP bucket, keep the global one,
     // so one shared "unknown" key cannot lock out every claimant.
     // Step 2 has its own bucket, so answering the questions does not use up a person's submissions.
-    const okIp = ip ? await store.allow(`intake:${step2 ? "step2" : "ip"}:${ip}`, 10, 600) : true;
+    const okIp = ip ? await store.allow(`intake:${step2 ? "step2" : "ip"}:${rateKey(ip)}`, 10, 600) : true;
     const okAll = await store.allow("intake:all", 300, 600);
     if (!okIp || !okAll) return Response.json({ ok: false, error: "rate_limited" }, { status: 429, headers: { "retry-after": "600", "cache-control": "no-store" } });
   }

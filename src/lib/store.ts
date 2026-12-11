@@ -12,7 +12,9 @@ import { pinTerms, termsOk } from "./billing/terms";
 // Nothing outside this file knows where leads live.
 import { isLive, liveBlock, auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralOutcome, type ReferralMethod, type ShareableField } from "./types";
 import { clickIdCutoff, type ClickIds } from "./click-ids";
-import { answersProof, consentProof } from "./consent-proof";
+import { answersProof, consentProof, dncHash } from "./consent-proof";
+import { isNewAfterStop, STOP_ACTIONS, stoppedAt, type StopEvent } from "./dnc";
+import { ERASED_NAME, ERASED_TEXT, PERSONAL_FIELDS, type DeletionRequest } from "./types";
 import { type AttorneyInput, type IntakeInput, type QualifierPatch } from "./validate";
 import { usingDatabase } from "./mode";
 import { referBlock } from "./moves";
@@ -36,6 +38,8 @@ export interface LeadStore {
   activity(of: { leadId: string } | { attorneyId: string }, limit: number): Promise<AuditEvent[]>;
   /** Has this phone number told us to stop? The one DNC check: referral and the screens both use it. */
   isDoNotContact(phone: string): Promise<boolean>;
+  /** Only for a lead with newAfterStop: lifts the number's stop and lets this request lead its case. */
+  clearStop(leadId: string, actor: string, verification: string): Promise<boolean>;
   /** Every lead of the same case (the lead itself included), oldest first. */
   caseOf(leadId: string): Promise<Lead[]>;
   /** Same phone or email, not yet in this case: what staff may merge. */
@@ -56,7 +60,7 @@ export interface LeadStore {
   /** Active attorneys whose states/cities/types/languages cover this lead. */
   matches(lead: Lead): Promise<Attorney[]>;
   /** Snapshots the chosen fields, records the referral, moves the lead to sent_to_attorney. */
-  refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string; alsoReason?: string }): Promise<Referral | "referrals_off" | "no_lead" | "no_attorney" | "test_lead" | "no_consent" | "represented" | "inactive" | "paused" | "no_terms" | "not_a_match" | "needs_review" | "not_qualified" | "do_not_contact" | "possible_spam" | "already_referred" | "other_firm" | "duplicate" | "no_license">;
+  refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string; alsoReason?: string }): Promise<Referral | "referrals_off" | "no_lead" | "no_attorney" | "test_lead" | "no_consent" | "represented" | "inactive" | "paused" | "no_terms" | "not_a_match" | "needs_review" | "not_qualified" | "do_not_contact" | "possible_spam" | "already_referred" | "other_firm" | "duplicate" | "no_license" | "erased">;
   referrals(leadId: string): Promise<Referral[]>;
   setReferralOutcome(id: string, outcome: ReferralOutcome, actor: string, note?: string): Promise<Referral | null>;
   referral(id: string): Promise<Referral | null>;
@@ -67,6 +71,8 @@ export interface LeadStore {
   purgeClickIds(now?: number): Promise<number>;
   /** For a deletion request: removes the personal values and click ids from the consent record. The seals stay. */
   eraseConsentPii(leadId: string, actor: string): Promise<boolean>;
+  /** Blanks one lead's personal details everywhere this store holds them (see ./deletion). */
+  eraseLead(leadId: string, actor: string, request: DeletionRequest, tasks?: string[]): Promise<boolean>;
   /** Staff say a flagged lead is real. Null if there is no such flagged lead. */
   clearSpam(id: string, actor: string, reason: string): Promise<Lead | null>;
   /** AI proposals. The AI never edits the lead: staff accept (optionally with edits) or reject. */
@@ -247,9 +253,22 @@ class MemoryStore implements LeadStore {
   }
   async record(e: Omit<AuditEvent, "id" | "at">) { this._audit.push({ ...e, id: uid(), at: now() }); }
   // By number, not by lead: a duplicate or later lead from the same phone is covered too.
+  private stops(): StopEvent[] {
+    return this._audit.filter((e) => (STOP_ACTIONS as readonly string[]).includes(e.action))
+      .map((e) => ({ action: e.action, at: e.at, leadId: e.leadId ?? "", number: dncNumber(this.leads.get(e.leadId ?? "")?.phone ?? ""), hash: e.detail.phone ?? "" }));
+  }
   async isDoNotContact(phone: string) {
-    const number = dncNumber(phone);
-    return !!number && this._audit.some((e) => e.action === "sms.opt_out" && dncNumber(this.leads.get(e.leadId ?? "")?.phone ?? "") === number);
+    return stoppedAt(this.stops(), dncNumber(phone), dncHash(phone)) !== null;
+  }
+  async clearStop(leadId: string, actor: string, verification: string) {
+    const l = this.leads.get(leadId);
+    if (!l || !(await this.mark(l)).newAfterStop) return false;
+    await this.record({ leadId, actor, action: "dnc.cleared", detail: { verification, phone: dncHash(l.phone) } });
+    // The new request leads its case, unless a firm already holds the person.
+    const all = this.members(l);
+    if (all.length > 1 && !all.some((m) => this._referrals.some((r) => r.leadId === m.id && isLiveReferral(r))))
+      for (const x of all) x.duplicateOf = x === l ? undefined : l.id;
+    return true;
   }
   private members(l: Lead): Lead[] {
     const root = l.duplicateOf ?? l.id;
@@ -320,7 +339,7 @@ class MemoryStore implements LeadStore {
   }
   async fillFromDuplicate(leadId: string, fromId: string) {
     const to = this.leads.get(leadId), from = this.leads.get(fromId);
-    if (!to || !from) return [];
+    if (!to || !from || to.erasure) return [];
     // The accident type is only taken when it is one of ours (the field itself accepts any text).
     const patch = Object.fromEntries(FILLABLE.filter((k) => !to[k] && from[k] && (k !== "accidentType" || PRACTICE_SLUGS.includes(practiceSlug("", from[k])))).map((k) => [k, from[k]]));
     const fields = Object.keys(patch);
@@ -331,8 +350,33 @@ class MemoryStore implements LeadStore {
     await this.record({ leadId, actor: "system", action: "lead.updated", detail: { fields: fields.join(","), from: fromId, ref: mark.ref } });
     return fields;
   }
+  async eraseLead(leadId: string, actor: string, request: DeletionRequest, tasks: string[] = []) {
+    const l = this.leads.get(leadId);
+    if (!l) return false;
+    // First, while the number is still here.
+    if (request.neverContact || (await this.isDoNotContact(l.phone))) {
+      const hash = dncHash(l.phone);
+      if (hash) await this.record({ leadId, actor, action: "dnc.hashed", detail: { phone: hash } });
+    }
+    for (const k of PERSONAL_FIELDS) l[k] = k === "name" ? ERASED_NAME : "";
+    l.consent.userAgent = ""; l.consent.ip = "";
+    delete l.source.utm.utm_term; delete l.source.utm.utm_content;
+    l.source.url = l.source.url.split(/[?#]/)[0]; l.consent.sourceUrl = l.consent.sourceUrl.split(/[?#]/)[0];
+    for (const n of this._notes) if (n.leadId === leadId) n.body = ERASED_TEXT;
+    for (const s of this._suggestions) if (s.leadId === leadId) Object.assign(s, { fields: {}, unmapped: {}, transcript: [], status: s.status === "pending" ? "rejected" : s.status });
+    for (const r of this._referrals) if (r.leadId === leadId) { for (const k of PERSONAL_FIELDS) if (r.snapshot[k]) r.snapshot[k] = ERASED_TEXT; r.note = ""; }
+    await this.eraseConsentPii(leadId, actor);
+    for (const body of tasks) await this.addNote(leadId, actor, body);
+    const { note: _note, ...codes } = request; // eslint-disable-line @typescript-eslint/no-unused-vars
+    l.erasure = { ...codes, at: now(), by: actor }; // last: only a completed erase counts
+    l.updatedAt = l.erasure.at;
+    await this.record({ leadId, actor, action: "lead.erased", detail: { requestedBy: request.requestedBy, channel: request.channel, verification: request.verification } });
+    return true;
+  }
   private async mark(l: Lead) {
-    l.doNotContact = await this.isDoNotContact(l.phone);
+    const events = this.stops(), stop = stoppedAt(events, dncNumber(l.phone), dncHash(l.phone));
+    l.doNotContact = Boolean(l.erasure) || stop !== null;
+    l.newAfterStop = stop !== null && isNewAfterStop(l, stop, events) ? stop : undefined;
     l.chatEngaged = this._audit.some((e) => e.action === "chat.engaged" && e.leadId === l.id);
     return l;
   }
@@ -340,7 +384,7 @@ class MemoryStore implements LeadStore {
   private _attorneys = new Map<string, Attorney>(process.env.NODE_ENV === "development" ? SAMPLE_ATTORNEYS.map((a) => [a.id, { ...a }]) : []);
   private _referrals: Referral[] = [];
   async updateQualifier(id: string, patch: QualifierPatch, actor: string) {
-    const l = this.leads.get(id); if (!l) return null;
+    const l = this.leads.get(id); if (!l || l.erasure) return null;
     const changes = auditChanges(l, patch);
     for (const k of Object.keys(patch)) delete l.filledFrom?.[k]; // overwritten by staff: no longer from the duplicate
     Object.assign(l, patch); if (patch.accidentType !== undefined) l.source.practice = practiceSlug("", patch.accidentType); l.updatedAt = now(); l.qualifiedAt = now(); l.qualifiedBy = actor === "ai" ? "ai" : "staff";
@@ -368,6 +412,7 @@ class MemoryStore implements LeadStore {
     const a = this._attorneys.get(attorneyId); if (!a) return "no_attorney" as const;
     if (isTestLead(l)) return "test_lead" as const;
     if (!l.consent.given) return "no_consent" as const;
+    if (l.erasure) return "erased" as const;
     if (await this.isDoNotContact(l.phone)) return "do_not_contact" as const;
     if (this._suggestions.some((x) => x.leadId === leadId && x.status === "pending")) return "needs_review" as const; // AI answers not yet reviewed by staff
     // One case, one referral: while any other lead of the same person is with a firm, this one goes to nobody.

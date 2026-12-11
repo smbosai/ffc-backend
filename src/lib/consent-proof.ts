@@ -1,6 +1,6 @@
 // Proof of what a person agreed to, and what they sent with it. Each record is sealed with SHA-256 over its canonical
 // JSON, and the seal is also written to the audit log, so a later change to either one shows. No raw IP is kept.
-import { createHash, createHmac } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { devStubAllowed } from "./mode";
 import type { AuditEvent, ConsentProof, Lead, SealedProof } from "./types";
 import type { IntakeInput } from "./validate";
@@ -16,6 +16,14 @@ const digest = (v: string) => { const key = hashKey(); return key ? createHmac("
 export const keyedHash = (v: string) => digest(v);
 
 export const ipHash = (ip: string) => (ip ? digest(ip) : "");
+
+const processKey = randomBytes(32);
+/** An address or email as a rate-limit key: never the value itself. Without the server key it only holds within this process. */
+// "rl|" keeps a rate-limit key from ever equalling the IP hash in a consent record.
+export const rateKey = (v: string) => (v ? digest(`rl|${v}`) || createHmac("sha256", processKey).update(v).digest("hex") : "unknown").slice(0, 32);
+
+/** The do-not-contact record that outlives an erasure. "" without the key. */
+export const dncHash = (phone: string) => { const n = phone.replace(/\D/g, "").slice(-10); return n ? digest(`dnc|${n}`) : ""; };
 
 // Personal details are sealed as keyed hashes. The values sit beside the record, outside the seal, so a deletion
 // request can remove them and the record still verifies, and still matches the details if they are shown later.
@@ -58,7 +66,8 @@ export function consentProof(leadId: string, input: IntakeInput, channel: Lead["
     formId: web ? (input.formId || "website") : channel === "phone_agent" ? "phone-call" : "staff-entry",
     consentVersion: input.consentVersion, consentText: input.consentText,
     websiteTextMatches: web && input.senderText ? input.senderText === input.consentText : null,
-    pageUrl: web ? (input.consentPage || input.source.url) : "",
+    // No query or fragment: this is sealed, so a deletion request could never take a detail back out of it.
+    pageUrl: web ? (input.consentPage || input.source.url).split(/[?#]/)[0] : "",
     ipHash: web ? ipHash(meta.ip) : "", ipNote: web && !hashKey() ? "ip not recorded" : "", userAgentFamily: web ? uaFamily(meta.userAgent) : "",
     previous: "",
   }, given({
@@ -84,6 +93,6 @@ export function verifyProofs(lead: Lead, audit: AuditEvent[]): "ok" | "mismatch"
   const logged = audit.filter((e) => e.action === "consent.recorded").map((e) => e.detail.hash);
   if (!proofs.length) return logged.length ? "mismatch" : "none";
   const whole = proofs.every((p, i) => seal(p.record).hash === p.hash && p.record.leadId === lead.id && p.record.previous === (i ? proofs[i - 1].hash : "") && logged.includes(p.hash)
-    && (p.record.piiNote !== "" || Object.entries(p.pii ?? {}).every(([k, v]) => piiMatches(p, k, v)))); // erased is fine, altered is not
+    && (p.record.piiNote === "pii not hashed" || Object.entries(p.pii ?? {}).every(([k, v]) => piiMatches(p, k, v)))); // erased is fine, altered is not
   return whole && logged.length === proofs.length ? "ok" : "mismatch";
 }

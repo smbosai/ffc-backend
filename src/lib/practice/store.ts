@@ -45,6 +45,10 @@ function state() {
   return g.__ffcPractice;
 }
 
+export function eraseFirmNotes(referralIds: string[]) {
+  for (const n of state().notes) if (referralIds.includes(n.referralId)) n.body = "[erased on request]";
+}
+
 const audit = (a: { memberId: string }, action: Parameters<typeof store.record>[0]["action"], leadId: string | null, detail: Record<string, string> = {}) =>
   store.record({ leadId, actor: `practice:${a.memberId}`, action, detail });
 const firmActive = async (id: string) => Boolean((await store.attorney(id))?.active);
@@ -121,6 +125,7 @@ export function practiceStore(actor: PracticeActor) {
       // A flagged lead should never have a referral; if one slipped through, the firm gets no details and no fee.
       if ((await store.get(r.leadId))?.spamSuspect) return "possible_spam";
       const st = referralState(r.id);
+      if (st.revokedAt) return "not_found"; // taken back while we were looking: no details, no fee
       if (st.acknowledgedAt) return "ok";
       const by = ackBy(r);
       if (by && Date.now() > Date.parse(by)) return "window_closed";

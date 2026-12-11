@@ -6,7 +6,7 @@ import { PRACTICES } from "../practices";
 import { store } from "../store";
 import type { Referral } from "../types";
 import { makeLink, LINK_MINUTES } from "./links";
-import { deliver, type Sent } from "./notifier";
+import { deliver, outbox, type Sent } from "./notifier";
 import { onDuty, prefsOf } from "./prefs";
 
 export interface Step { referralId: string; leadId: string; attorneyId: string; firm: string; text: string; sentAt: string; autoReassign: boolean; remindMin: number; staffMin: number; remindedAt: string; staffAlertedAt: string }
@@ -17,7 +17,7 @@ const ladder = () => (g.__ffcLadder ??= new Map());
 async function tellFirm(step: Step, kind: Sent["kind"], now: number) {
   const active = members(step.attorneyId).filter((m) => m.active);
   const send = async (m: (typeof active)[number], channel: "email" | "sms", to: string) =>
-    deliver({ channel, to, text: `FaultFreeClaims: ${kind === "reminder" ? "Reminder. " : ""}${step.text}. Open: ${makeLink(step.referralId, m.id, now)} (works once, for ${LINK_MINUTES} minutes)` }, { audience: "firm", attorneyId: step.attorneyId, kind }, now);
+    deliver({ channel, to, text: `FaultFreeClaims: ${kind === "reminder" ? "Reminder. " : ""}${step.text}. Open: ${makeLink(step.referralId, m.id, now)} (works once, for ${LINK_MINUTES} minutes)` }, { audience: "firm", attorneyId: step.attorneyId, referralId: step.referralId, kind }, now);
   let n = 0;
   for (const m of active) {
     const p = prefsOf(m.id);
@@ -52,6 +52,13 @@ export async function alertAssigned(r: Referral, now = Date.now()): Promise<void
   }
 }
 
+/** A deletion request: no more reminders, and the logged messages go (they carry only type, state and a link). */
+export function eraseAlerts(referralIds: string[]) {
+  for (const id of referralIds) ladder().delete(id);
+  const kept = outbox().filter((m) => !referralIds.includes(m.referralId));
+  outbox().splice(0, outbox().length, ...kept);
+}
+
 /** Referrals still waiting for the firm. Anything answered or taken back drops off the ladder. */
 async function waiting(): Promise<Step[]> {
   const out: Step[] = [];
@@ -73,7 +80,7 @@ export async function sweepAlerts(now = Date.now()): Promise<void> {
     }
     if (!s.staffAlertedAt && age >= s.staffMin * 60_000) {
       s.staffAlertedAt = new Date(now).toISOString();
-      await deliver({ channel: "email", to: "FFC staff", text: `${s.firm} has not answered for ${s.staffMin} minutes: ${s.text}.${s.autoReassign ? " It moves to the next firm if they stay silent." : " It was sent by hand and will not move by itself."}` }, { audience: "staff", attorneyId: s.attorneyId, kind: "staff_alert" }, now);
+      await deliver({ channel: "email", to: "FFC staff", text: `${s.firm} has not answered for ${s.staffMin} minutes: ${s.text}.${s.autoReassign ? " It moves to the next firm if they stay silent." : " It was sent by hand and will not move by itself."}` }, { audience: "staff", attorneyId: s.attorneyId, referralId: s.referralId, kind: "staff_alert" }, now);
       await audit(s, "alert.staff", { autoReassign: String(s.autoReassign) });
     }
   }
