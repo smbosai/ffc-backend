@@ -21,7 +21,7 @@ export function OnboardingAdmin({ onChanged }: { onChanged: () => Promise<void> 
   const [lic, setLic] = useState<Record<string, LicenceDraft>>({});
   const load = useCallback(async () => { const r = await api<{ firms?: Firm[] }>("/api/v1/onboarding"); setFirms(r.status === 200 ? r.data.firms ?? [] : null); }, []);
   useEffect(() => { void load(); }, [load]); // eslint-disable-line react-hooks/set-state-in-effect -- fetch on mount
-  if (!firms) return null; // not an admin, or not on sample data
+  if (!firms) return null; // not an admin
 
   async function invite(e: React.FormEvent) {
     e.preventDefault(); setMsg(""); setLink(null);
