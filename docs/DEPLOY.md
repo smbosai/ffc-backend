@@ -43,7 +43,7 @@ Generate each secret separately with `openssl rand -base64 32`, straight into th
 | `FFC_LEADS_AUTH_SECRET` | signs staff sessions; rotating it signs everyone out and breaks staff two-factor set-ups | generate |
 | `FFC_LEADS_AUTH_URL` | the app's public https URL | the production domain |
 | `FFC_LEADS_INTAKE_SECRET` | proves a lead comes from our website | generate; same value on the website |
-| `FFC_IP_HASH_SALT` | keys the consent records and do-not-contact hashes | generate **once**. **Never rotate or lose it**: old records stop matching |
+| `FFC_IP_HASH_SALT` | **required.** The key for consent records and for the do-not-contact list (by number) | generate **once**. **Never rotate or lose it**: old records and stops stop matching |
 | `CRON_SECRET` | protects the cron routes | generate |
 | `FFC_LEADS_TRUSTED_ORIGINS` | optional extra origins (mobile shell, section 10) | leave unset for web only |
 
@@ -51,11 +51,15 @@ Migrations only, on the trusted machine, **never in Vercel**: `FFC_LEADS_DATABAS
 
 Do **not** set: `FFC_DEV_NO_AUTH`, `FFC_DEV_ORIGINS`, `FFC_SAMPLE_DATA`, `FFC_AI_MOCK`, `FFC_FIRM_SMS`,
 `FFC_ALERT_LINK_SECRET`, `FFC_APP_URL`, `FFC_BILLING_WEBHOOK_SECRET`, `FFC_CALLRAIL_SIGNING_KEY` (features that are off; each is added by the slice
-that turns it on). Optional tuning, defaults are fine: `FFC_ROUTING_*`, `NEXT_PUBLIC_FFC_CALLBACK_MAX_WAIT_MIN`.
+that turns it on). Optional tuning, defaults are fine: `FFC_ROUTING_*`, `NEXT_PUBLIC_FFC_CALLBACK_MAX_WAIT_MIN`, and (once
+`coderb/db-slices` is merged) `FFC_CHAT_RETENTION_DAYS`: days a chat transcript is kept, 1 to 365, default 30.
 
 **The build or start fails on purpose when:**
 - `FFC_DEV_NO_AUTH` is set in production or on Vercel;
 - `FFC_IP_HASH_SALT` is missing on a Vercel production build, or on any production build with a database.
+
+**Fail closed without that key:** if it were missing while running, leads are still saved, but every number counts as
+"do not contact", so **no lead can be sent to a firm**, no stop is added to the list and nothing can be erased.
 
 **The app answers 503 on every API route when:** the database URL, `FFC_LEADS_AUTH_SECRET` or `FFC_LEADS_AUTH_URL` is
 missing. Cron routes answer 401 without `CRON_SECRET`.
@@ -86,6 +90,15 @@ All are additive. Run migrations **before** deploying the code that needs them.
 
 **Firm sign-in (`coderc/db-firm-auth`) changes the user table: apply the user-table migration (firm auth) before
 deploying that code, or nobody can sign in.**
+
+**Do-not-contact backfill (once, right after the migration that creates `do_not_contact`, before the new code takes
+requests):** the app reads stops only from that table. This copies earlier stops from the audit log into it. In the
+temporary env file put `FFC_LEADS_DATABASE_URL` and the **same** `FFC_IP_HASH_SALT` as the app, then:
+```bash
+node --env-file=<temp env file> node_modules/tsx/dist/cli.mjs scripts/backfill-dnc.cts
+```
+It prints counts only, adds nothing already listed, and is safe to run again (on an empty database it reports 0). Without
+the key it writes nothing. Delete the file.
 
 ## 4. Database roles (the audit log is insert-only)
 The consent seals are only tamper-evident if the app cannot change the audit table. Migrations run as the owner; the app
@@ -176,6 +189,15 @@ Order matters: a production website with these branches and **no** working intak
 6. Vercel logs of both projects: no name, phone or description anywhere.
 7. Vercel → Crons → run retention once → `{"ok":true,...}`.
 8. Delete the test lead with the in-app deletion (admin) and confirm its details are gone.
+
+### Transactions on the real database (before the first real lead)
+Tests use an in-memory Postgres. The transaction path (`withTxDb`, a WebSocket pool) has **never run against Neon**.
+Once `coderb/db-slices` is deployed to a Neon test branch, with fake data, QA checks:
+1. **Erase** a lead: it succeeds, the details are gone, one `do_not_contact` row appears.
+2. **Stop**: record "do not contact" on a lead; the row and the audit event both appear. Lift it; `lifted_at` is set.
+3. **A firm write** (`firmRepo`, for example saving a license): saved with its audit row. If no screen calls it yet,
+   run it from a script against the test branch.
+4. No "connection" or "pool" errors in the logs after a burst of these.
 
 ## 9. Rollback
 - **Code:** Vercel → Deployments → promote the last good one. This does not undo variables or migrations, and does not

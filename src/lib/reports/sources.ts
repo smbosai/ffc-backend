@@ -38,9 +38,12 @@ export function caseFacts(rows: CaseRow[], calls: Call[] = []) {
     if (head.spamSuspect) return [];
     const refs = members.flatMap((m) => m.referrals), live = refs.filter((r) => !r.revoked);
     const signed = live.some((r) => r.outcome === "signed") || members.some((m) => m.lead.status === "signed");
-    // First touch: their earliest tracked call, if it came before the website request (or there was none).
+    // First touch: their earliest tracked call, if it came before the website request. A call or staff entry has no
+    // source of its own, so there it may also be up to a day after (typed in while the call was on); a later call is
+    // how they came back, not how they found us.
     const earliest = calls.filter((c) => members.some((m) => callIsFrom(c, m.lead))).sort((a, b) => a.at.localeCompare(b.at))[0];
-    const call = earliest && (head.source.channel !== "website" || earliest.at < head.createdAt) ? earliest : null;
+    const latest = Date.parse(head.createdAt) + (head.source.channel === "website" ? -1 : 86_400_000);
+    const call = earliest && Date.parse(earliest.at) <= latest ? earliest : null;
     return [{
       head, signed, call,
       qualified: signed || refs.length > 0 || members.some((m) => m.lead.qualifiedAt || m.lead.status === "qualified" || m.lead.status === "sent_to_attorney"),

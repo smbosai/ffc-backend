@@ -7,7 +7,8 @@ delete process.env.FFC_LEADS_DATABASE_URL;
 import { POST } from "../src/app/api/v1/webhooks/callrail/route";
 import { GET, PUT } from "../src/app/api/v1/calls/route";
 import { GET as sources } from "../src/app/api/v1/reports/sources/route";
-import { allCalls, channelFor, fresh } from "../src/lib/calls";
+import { allCalls, callerHash, channelFor, fresh } from "../src/lib/calls";
+import { caseFacts } from "../src/lib/reports/sources";
 import { intake } from "../src/lib/intake";
 import { store } from "../src/lib/store";
 
@@ -70,4 +71,10 @@ test("unmatched until the person is a lead; then the call is their first touch i
   await store.eraseConsentPii(r.lead.id, "t");
   assert.ok(allCalls().every((c) => !c.last4 && !c.callerHash));
   assert.equal(allCalls().length, 2);
+});
+
+test("a call is first touch for a typed-in lead only up to a day after; for a website lead only before", () => {
+  const at = Date.parse("2026-11-10T12:00:00Z"), call = { id: "w", at: new Date(at).toISOString(), channel: "lsa" as const, trackingNumber: "", campaign: "", answered: true, seconds: 1, callerHash: callerHash("5550108888"), last4: "8888" };
+  const used = (channel: string, madeAfterCallHours: number) => caseFacts([{ referrals: [], lead: { id: "l", duplicateOf: "", spamSuspect: "", status: "new", phone: "5550108888", createdAt: new Date(at + madeAfterCallHours * 3_600_000).toISOString(), source: { channel, utm: {} } } as never }], [call])[0].call !== null;
+  assert.deepEqual([used("manual", 2), used("manual", -23), used("manual", -25), used("website", 2), used("website", -1)], [true, true, false, true, false]);
 });

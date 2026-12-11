@@ -6,7 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { api } from "@/lib/client";
-import { pullsBack, REVOKE_REASONS, type Licence, type LicenceState, type RevokeReason } from "@/lib/licences";
+import { pullsBack, REVOKE_REASONS, severity, type Licence, type LicenceState, type RevokeReason } from "@/lib/licences";
 
 type Row = Licence & { status: LicenceState };
 
@@ -28,7 +28,10 @@ export function LicenceCard({ firmId, states, canEdit, onSaved }: { firmId: stri
     const r = await api<{ withdrawn?: number; rerouted?: number }>(`/api/v1/attorneys/${firmId}/licences`, { method: "POST", body: JSON.stringify(body) });
     if (r.status >= 300) { setMsg(error); return; }
     setOpen(null); setMsg(""); await load(); onSaved();
-    if (r.data.withdrawn) setDone(`Leads taken back: ${r.data.withdrawn}. Sent to another firm: ${r.data.rerouted}. The rest are waiting for staff.`);
+    const { withdrawn = 0, rerouted = 0 } = r.data;
+    const revoked = (body as { revoke?: { reason: RevokeReason } }).revoke;
+    setDone(!revoked || !pullsBack(revoked.reason) ? "" : !withdrawn ? "No leads to take back."
+      : `Leads taken back: ${withdrawn}. Sent to another firm: ${rerouted}.${withdrawn > rerouted ? ` Waiting for staff: ${withdrawn - rerouted}.` : ""}`);
   }
 
   return (
@@ -57,7 +60,7 @@ export function LicenceCard({ firmId, states, canEdit, onSaved }: { firmId: stri
             </>}
             {canEdit && !mode && <div className="flex flex-wrap gap-2">
               <Button variant="outline" className="min-h-11" onClick={() => show(s, "record")}>{l ? "Replace" : "Record"} {s} license</Button>
-              {l && (l.status !== "revoked" || !pullsBack(l.revoked!.reason)) && <Button variant="outline" className="min-h-11" onClick={() => show(s, "revoke")}>Revoke…</Button>}
+              {l && (l.status !== "revoked" || severity(l.revoked!.reason) < 2) && <Button variant="outline" className="min-h-11" onClick={() => show(s, "revoke")}>Revoke…</Button>}
             </div>}
           </div>
         );

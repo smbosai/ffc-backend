@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BellRing, Bell, Building2, CalendarDays, Inbox, ListChecks, LogOut, Phone, Receipt, Send, Settings, Sparkles, UserCog, Users, type LucideIcon, MapPinOff, Timer, PhoneMissed } from "lucide-react";
+import { BellRing, Bell, Building2, CalendarDays, Inbox, ListChecks, LogOut, Phone, Receipt, Send, Settings, Sparkles, UserCog, Users, type LucideIcon, MapPinOff, Timer, PhoneMissed, Upload } from "lucide-react";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { PresenceSwitch } from "@/components/PresenceSwitch";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -23,6 +23,7 @@ const MAIN: Item[] = [
 ];
 const TEAM: Item[] = [
   { label: "Speed to lead", icon: Timer, href: "/reports/speed", adminOnly: true },
+  { label: "Ad conversions", icon: Upload, href: "/reports/conversions", adminOnly: true },
   { label: "Calls", icon: PhoneMissed, href: "/calls", staffOnly: true },
   { label: "Coverage gaps", icon: MapPinOff, href: "/gaps", adminOnly: true },
   { label: "Staff", icon: UserCog, href: "/staff", adminOnly: true },

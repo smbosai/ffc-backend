@@ -11,7 +11,8 @@ its last four digits. Not read at all: name, full number, recording, transcript,
 
 Channel: the tracking-number table on `/calls` first, else the payload's source fields, else "other".
 A call matches a lead with the same number created within 30 days either side. It is that person's first touch if it
-came before their website request, or if they never made one. Deletion on request removes the hash and last four.
+came before their website request; for a person who never made one (staff or phone entry), if it came no later than a
+day after they were entered. Deletion on request removes the hash and last four.
 
 ## To switch on (waits on Carlos's CallRail admin)
 1. Set `FFC_CALLRAIL_SIGNING_KEY`; add the webhook URL under "post call" in CallRail.
@@ -19,6 +20,12 @@ came before their website request, or if they never made one. Deletion on reques
 3. **Database mode refuses calls until they have tables.** Do not point CallRail at a database deployment before that:
    calls refused are lost.
 
+## Retention (security, [COUNSEL] to confirm; built with the database step's daily purge)
+- Clear the number hash and last four 90 days after the call. Delete the row after 25 months.
+
+## At hookup
+- In CallRail's webhook settings leave out transcript, recording and caller name if possible.
+- Send a real test call and see it appear on `/calls`: a mismatch in header, encoding or `timestamp` refuses every call.
+
 ## Open
-- How long to keep call rows (none are purged yet).
 - Calls' click ids are not stored, so calls are not in the offline-conversion file.
