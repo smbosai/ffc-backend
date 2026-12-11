@@ -8,7 +8,7 @@ import type { Db } from "../src/lib/repo/firm";
 import { firmRepo } from "../src/lib/repo/firm";
 import { firmReferrals, revokeReferral, sendReferral } from "../src/lib/repo/referrals";
 import { termsRepo } from "../src/lib/repo/terms";
-import { DbStore } from "../src/lib/store-db";
+import { DB_REFERRAL_GUARDS_MISSING, DbStore } from "../src/lib/store-db";
 import { parseIntake } from "../src/lib/validate";
 import { testDb } from "./pg-helper";
 
@@ -181,4 +181,20 @@ test("taking back through the store: with the status change in one step, and nev
   await firmReferrals(db(), firm).acknowledge(opened.id, "practice:a");
   assert.equal(await store.revokeReferral(opened.id, "admin", { outcome: "withdrawn", unopened: true }), false);
   assert.equal(await store.revokeReferral(opened.id, "admin", { outcome: "withdrawn" }), true);
+});
+
+test("sending is on: the store's own refer() applies all four checks", async () => {
+  assert.deepEqual(DB_REFERRAL_GUARDS_MISSING, []);
+  const refer = (lead: string, firm: string) => store.refer(lead, firm, "staff-1", { fields: null, method: "portal", note: "" });
+  const good = await ready("FAKE Store A"), phone = "5550179003";
+  const lead = await qualified({ phone, name: "FAKE Four Checks" });
+  assert.equal(await refer(lead, await ready("FAKE Store No License", { license: true })), "no_license");
+  assert.equal(await refer(lead, await ready("FAKE Store No Terms", { terms: true })), "no_terms");
+  const stopped = await qualified();
+  await store.record({ leadId: stopped, actor: "staff-1", action: "sms.opt_out", detail: { channel: "staff" } });
+  assert.equal(await refer(stopped, good), "do_not_contact");
+  const first = await refer(lead, good);
+  assert.ok(typeof first === "object", String(first));
+  assert.equal(await refer(await qualified({ phone, name: "FAKE Four Checks" }), await ready("FAKE Store B")), "duplicate");
+  assert.equal(await refer("not-an-id", good), "no_lead");
 });

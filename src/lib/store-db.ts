@@ -33,9 +33,12 @@ const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**
  * FAIL CLOSED: guards that exist on sample data and not yet in the database. While any is listed, nothing is sent to a
- * firm with a database, by hand or by the router. Each DB slice removes the ones it builds, with its tests.
+ * firm with a database, by hand or by the router. Empty since DB slice 2: bar license, duplicate case, do not contact and
+ * accepted terms are all checked inside the send transaction (tests/db-referrals.test.cts). A firm with no license or
+ * terms ON RECORD in the database is still refused, and nothing in the app writes those records yet.
+ * List a guard here again to switch sending off.
  */
-export const DB_REFERRAL_GUARDS_MISSING: string[] = ["bar license", "duplicate case", "accepted terms"];
+export const DB_REFERRAL_GUARDS_MISSING: string[] = [];
 
 export class DbStore implements LeadStore {
   async list(f: LeadFilters) {
