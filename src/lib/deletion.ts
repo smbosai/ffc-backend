@@ -1,6 +1,10 @@
 // A person asks us to delete their details. Erases them from the lead and every linked duplicate and from everything
 // that copied them; keeps ids, dates, status, ledger rows, the consent seal and the audit log. Admin only.
 // [COUNSEL] retention periods, and what a firm that already holds the lead must do, are not decided.
+import { db as database } from "../db";
+import type { Db } from "./repo/firm";
+import { eraseCallRows } from "./repo/phone";
+import { usingDatabase } from "./mode";
 import { eraseAlerts } from "./alerts/ladder";
 import { eraseDisputeText } from "./billing/ledger";
 import { dncHash } from "./consent-proof";
@@ -32,7 +36,8 @@ export async function deleteOnRequest(leadId: string, actor: string, request: De
   for (const id of others.keys()) await store.addNote(id, actor, `URGENT: a deletion request was handled for a request with the same phone or email (lead ${leadId.slice(0, 8)}). Check whether it covers this one too.`);
 
   const numbers = todo.map((m) => m.phone);
-  eraseCalls(numbers);
+  if (usingDatabase()) await eraseCallRows(database() as unknown as Db, numbers);
+  else eraseCalls(numbers);
   const firms = new Set<string>();
   for (const m of todo) {
     const referrals = await store.referrals(m.id);
