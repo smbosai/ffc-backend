@@ -22,10 +22,8 @@ if (password.length < 12) { console.error("Password must be at least 12 characte
 
 const res = await makeAuth({ allowSignUp: true }).api.signUpEmail({ body: { email, name, password } });
 const role = process.env.STAFF_ROLE === "admin" ? "admin" : "agent";
-  if (role === "admin") {
-    const { changeRole } = await import("../src/lib/staff");
-    await changeRole(email, role, "cli:create-staff");
-  }
+  const { makeStaff } = await import("../src/lib/staff");
+  await makeStaff(res.user.id, role);
   console.log("Created staff user", res.user.id, "role", role);
 process.exit(0);
 }
