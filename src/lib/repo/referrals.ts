@@ -1,5 +1,6 @@
 // Sending a lead to a firm, and what happens to that referral, in Postgres. Everything that decides something runs in one
 // transaction that takes its locks in this order: the person's case, the lead, the firm. Only `tx` is used inside.
+import { isTestLead } from "../test-lead";
 import { and, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import * as schema from "../../db/schema";
 import { referBlock } from "../moves";
@@ -41,6 +42,7 @@ export function sendReferral(db: Db, leadId: string, attorneyId: string, actor: 
     const [firm] = await tx.select().from(attorneys).where(eq(attorneys.id, attorneyId)).for("update"); // as license and pause changes do
     if (!firm) return "no_attorney" as const;
     const lead = toLead(locked.row), a = toAttorney(firm);
+    if (isTestLead(lead)) return "test_lead" as const; // a go-live smoke test never reaches a firm
     if (!lead.consent.given) return "no_consent" as const;
     if (lead.erasure) return "erased" as const;
     const [optOut] = await tx.select({ id: auditEvents.id }).from(auditEvents).where(and(eq(auditEvents.leadId, leadId), eq(auditEvents.action, "sms.opt_out"))).limit(1);

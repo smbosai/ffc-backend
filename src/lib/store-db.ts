@@ -242,7 +242,7 @@ export class DbStore implements LeadStore {
     const l = await this.get(leadId);
     if (!l) return [];
     const mine = new Set((await this.caseOf(leadId)).map((x) => x.id));
-    const ids = (await contactMatches(db() as unknown as Db, l)).filter((x) => !mine.has(x.id) && sameName(x.name, l.name)).map((x) => x.id);
+    const ids = (await contactMatches(db() as unknown as Db, { ...l, utm: l.source.utm })).filter((x) => !mine.has(x.id) && sameName(x.name, l.name)).map((x) => x.id);
     return ids.length ? this.some(inArray(leads.id, ids)) : [];
   }
   async relatedLeads(leadId: string) {

@@ -52,6 +52,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/r
   const out = await store.refer(id, r.value.attorneyId, actor.id, r.value);
   if (out === "referrals_off") return json({ ok: false, error: "referrals_off" }, 409);
   if (out === "no_lead" || out === "no_attorney") return json({ ok: false, error: "not_found" }, 404);
+  if (out === "test_lead") return json({ ok: false, error: "test_lead" }, 409);
   if (out === "no_consent") return json({ ok: false, error: "consent_required" }, 409);
   if (out === "erased") return json({ ok: false, error: "erased" }, 409);
   if (out === "do_not_contact") return json({ ok: false, error: "do_not_contact" }, 409);

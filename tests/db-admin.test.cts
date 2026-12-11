@@ -103,3 +103,31 @@ test("suspending takes the database referral back; a lapse raises a task that st
   assert.deepEqual(await tasks(), []);
   assert.equal((await R.followups.POST(as(admin, { referralId: l.ref }))).status, 404); // chasing a firm is not built for a database yet
 });
+
+test("a go-live test lead is never sent to a firm and never linked to a real person", async () => {
+  const { eq } = require("drizzle-orm") as typeof import("drizzle-orm");
+  const { linkNewLead } = require("../src/lib/repo/duplicates") as typeof import("../src/lib/repo/duplicates");
+  const firm = await newFirm("FAKE Test Lead Firm");
+  await R.licences.POST(as(admin, LICENCE), ctx(firm));
+  await R.terms.POST(as(admin, { effectiveOn: day(), leadFeeCents: 10000 }), ctx(firm));
+  await accept(firm);
+  const row = async (id: string) => (await L.db.db().select().from(L.schema.leads).where(eq(L.schema.leads.id, id)))[0];
+  const real = await row(await qualified());
+  // The same person's name, number and email, marked as intake marks a smoke test.
+  const testRow = async (extra: object) => {
+    const [made] = await L.db.db().insert(L.schema.leads).values({ ...real, id: undefined, intakeKey: null, createdAt: undefined, duplicateOf: null, relatedTo: null, caseCheckedAt: null, utm: { ffc_test: "yes" }, ...extra }).returning();
+    await linkNewLead(L.db.db() as never, made.id);
+    return row(made.id);
+  };
+  const t = await testRow({});
+  assert.deepEqual([t.duplicateOf, t.relatedTo], [null, null]);
+  assert.equal(await refer(t.id, firm), "test_lead");
+  // A real request arriving after a test one with the same number does not join it either.
+  const t2 = await testRow({ phone: "5550189999", email: "" });
+  const [later] = await L.db.db().insert(L.schema.leads).values({ ...real, id: undefined, intakeKey: null, createdAt: undefined, phone: "5550189999", email: "", duplicateOf: null, relatedTo: null, caseCheckedAt: null, utm: {} }).returning();
+  await linkNewLead(L.db.db() as never, later.id);
+  assert.deepEqual([(await row(later.id)).duplicateOf, (await row(t2.id)).duplicateOf], [null, null]);
+  assert.deepEqual(await L.store.store.duplicateCandidates(t.id), []);
+  assert.ok(!(await L.store.store.duplicateCandidates(real.id)).some((x) => x.id === t.id));
+  assert.equal(await L.store.store.mergeLeads(real.id, t.id, "t", "same person", false), "not_same_person");
+});
