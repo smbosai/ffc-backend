@@ -13,7 +13,7 @@ import { ALWAYS_CREDITED } from "../src/lib/billing/reasons";
 import { DELETION_NOTICE } from "../src/lib/messaging/stop-notice";
 import { practiceStore } from "../src/lib/practice/store";
 import { billedCents, charges, chargeLeadFee, creditOnWithdraw } from "../src/lib/billing/ledger";
-import { verifyProofs } from "../src/lib/consent-proof";
+import { verifyProofs, seal } from "../src/lib/consent-proof";
 import { deleteOnRequest } from "../src/lib/deletion";
 import { addMessage, thread } from "../src/lib/messaging/threads";
 import { store } from "../src/lib/store";
@@ -183,4 +183,11 @@ test("the sealed consent record never holds a page's query, so erasing leaves no
   assert.equal(l.consentProofs![0].record.pageUrl, "/get-started");
   await deleteOnRequest(l.id, "admin-1", ASK);
   assert.doesNotMatch(JSON.stringify((await store.get(l.id))!.consentProofs), /erase12|name=x/);
+});
+
+test("a record sealed before that change, query and all, still verifies", async () => {
+  const l = await make("5550199013", { email: "erase13@example.com" });
+  const old = seal({ ...l.consentProofs![0].record, pageUrl: "/get-started?state=SC#top" });
+  const audit = (await store.audit(l.id)).map((e) => (e.action === "consent.recorded" ? { ...e, detail: { hash: old.hash } } : e));
+  assert.equal(verifyProofs({ ...l, consentProofs: [{ ...old, pii: l.consentProofs![0].pii }] }, audit), "ok");
 });
