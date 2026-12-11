@@ -2,7 +2,8 @@ import { randomBytes } from "node:crypto";
 import { and, desc, eq, sql, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { account, auditEvents, session, twoFactor, user } from "@/db/schema";
-import { getAuth, makeAuth, revokeTrustedDevices } from "./auth";
+import { getAuth, makeAuth, revokeResetLinks, revokeTrustedDevices } from "./auth";
+import { accountMailOn, mailPasswordReset, mailStaffInvite, mailTwoFactorReset, RESET_LINK_HOURS, type MailResult } from "./account-mail";
 
 export type Role = "admin" | "agent";
 export interface StaffRow { id: string; name: string; email: string; role: Role; active: boolean; createdAt: string; lastSignIn: string | null }
@@ -57,7 +58,7 @@ export async function setActive(id: string, active: boolean, actor: string, acto
   const guard = !active && u.role === "admin" ? sql`${activeAdmins} > 1` : sql`true`;
   const done = await db().update(user).set({ active, updatedAt: new Date() }).where(and(eq(user.id, id), guard)).returning({ id: user.id });
   if (!done.length) return "last_admin";
-  if (!active) { await db().delete(session).where(eq(session.userId, id)); await revokeTrustedDevices(id); } // revoke now
+  if (!active) { await db().delete(session).where(eq(session.userId, id)); await revokeTrustedDevices(id); await revokeResetLinks(id); } // revoke now
   await audit(actor, active ? "staff.reactivated" : "staff.deactivated", { userId: id });
   return "ok";
 }
@@ -110,6 +111,7 @@ export async function changeOwnPassword(headers: Headers, userId: string, curren
   }
   await db().update(user).set({ mustChangePassword: false, updatedAt: new Date() }).where(eq(user.id, userId));
   await revokeTrustedDevices(userId);
+  await revokeResetLinks(userId);
   await audit(userId, "staff.password_changed", { userId });
   return { token };
 }
@@ -124,6 +126,7 @@ export async function resetPassword(userId: string, actor: string): Promise<stri
   await db().update(user).set({ mustChangePassword: true, updatedAt: new Date() }).where(eq(user.id, userId));
   await db().delete(session).where(eq(session.userId, userId));
   await revokeTrustedDevices(userId);
+  await revokeResetLinks(userId);
   await audit(actor, "staff.password_reset", { userId });
   return tempPassword;
 }
@@ -142,4 +145,27 @@ export async function resetTwoFactor(userId: string, actor: string, actorUserId:
   await revokeTrustedDevices(userId);
   await audit(actor, "staff.two_factor_reset", { userId });
   return "ok";
+}
+
+const emailOf = async (userId: string) => (await db().select({ email: user.email }).from(user).where(staffUser(userId)))[0]?.email ?? "";
+export const tellTwoFactorReset = async (userId: string): Promise<MailResult> => mailTwoFactorReset(await emailOf(userId));
+
+/**
+ * Email a one-time link to choose a password (the record Better Auth's own /reset-password consumes). Only "sent" means
+ * the person has it; otherwise the link is withdrawn and the caller shows the temporary password instead.
+ */
+export async function emailPasswordLink(userId: string, kind: "invite" | "reset"): Promise<MailResult> {
+  const email = await emailOf(userId);
+  if (!accountMailOn() || !email) return "off";
+  try {
+    const token = randomBytes(32).toString("base64url");
+    await revokeResetLinks(userId);
+    await (await getAuth().$context).internalAdapter.createVerificationValue({ identifier: `reset-password:${token}`, value: userId, expiresAt: new Date(Date.now() + RESET_LINK_HOURS * 3600_000) });
+    const sent = await (kind === "invite" ? mailStaffInvite : mailPasswordReset)(email, token);
+    if (sent !== "sent") await revokeResetLinks(userId);
+    return sent;
+  } catch (e) {
+    console.error("!!! account mail: could not make a password link", e instanceof Error ? e.name : "");
+    return "failed";
+  }
 }

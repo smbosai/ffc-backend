@@ -8,15 +8,14 @@ import { db } from "@/db";
 import { attorneys, auditEvents, twoFactor, session, user, verification } from "@/db/schema";
 import { revokeTrustedDevices } from "../auth";
 import { createFirmUser } from "../firm-users";
-import { sendMail } from "../mail";
-import { authBaseUrl } from "../mode";
+import { mailFirmInvite } from "../account-mail";
 import type { MemberRole } from "./store";
 
 const identifier = (token: string) => `firm-invite:${createHash("sha256").update(token).digest("hex")}`;
 type Invite = { firmId: string; email: string; name: string; role: MemberRole; emailed: boolean };
 const HOURS = 48;
 
-export async function inviteFirmUser(firmId: string, i: { email: string; name: string; role: MemberRole }, staffId: string): Promise<{ emailed: true } | { emailed: false; token: string } | "not_found" | "email_taken"> {
+export async function inviteFirmUser(firmId: string, i: { email: string; name: string; role: MemberRole }, staffId: string): Promise<{ emailed: true; mail: "sent" } | { emailed: false; mail: "off" | "failed"; token: string } | "not_found" | "email_taken"> {
   const [firm] = await db().select({ active: attorneys.active }).from(attorneys).where(eq(attorneys.id, firmId));
   if (!firm?.active) return "not_found";
   const email = i.email.trim().toLowerCase();
@@ -26,14 +25,10 @@ export async function inviteFirmUser(firmId: string, i: { email: string; name: s
   const invite: Invite = { firmId, email, name: i.name, role: i.role, emailed: false };
   await db().insert(verification).values({ id, identifier: identifier(token), value: JSON.stringify(invite), expiresAt: new Date(Date.now() + HOURS * 3600_000) });
   await db().insert(auditEvents).values({ leadId: null, actor: staffId, action: "practice.invited", detail: { attorneyId: firmId, role: i.role } });
-  const base = authBaseUrl();
-  const sent = base ? await sendMail({
-    from: process.env.FFC_FIRM_ALERT_FROM, to: email, subject: "FaultFreeClaims: set up your firm's sign-in",
-    text: `You were invited to your firm's FaultFreeClaims portal.\n\nSet your password within ${HOURS} hours:\n${base}/practice/invite#${token}\n\nIf you did not expect this, ignore this email.`,
-  }) : "off";
-  if (sent !== "sent") return { emailed: false, token };
+  const mail = await mailFirmInvite(email, token);
+  if (mail !== "sent") return { emailed: false, mail, token };
   await db().update(verification).set({ value: JSON.stringify({ ...invite, emailed: true }) }).where(eq(verification.id, id));
-  return { emailed: true }; // the link is not shown to anyone else
+  return { emailed: true, mail }; // the link is not shown to anyone else
 }
 
 /** Single use: the row is taken out before anything else happens. If making the account then fails, send a new invite. */
@@ -52,6 +47,10 @@ export async function acceptFirmInvite(token: string, password: string): Promise
 export const firmPeople = async (firmId: string) =>
   (await db().select().from(user).where(and(eq(user.firmId, firmId), eq(user.role, "firm"))).orderBy(user.createdAt))
     .map((u) => ({ id: u.id, name: u.name, email: u.email, role: u.firmRole ?? "staff", active: u.active !== false, twoFactor: Boolean(u.twoFactorEnabled), emailVerified: u.emailVerified }));
+
+/** For a notice to one person of one firm. */
+export const firmEmail = async (firmId: string, userId: string) =>
+  (await db().select({ email: user.email }).from(user).where(and(eq(user.id, userId), eq(user.firmId, firmId), eq(user.role, "firm"))))[0]?.email ?? "";
 
 /** Lost phone and backup codes: they set two-step sign-in up again at the next sign-in. */
 export async function resetFirmTwoFactor(firmId: string, userId: string, staffId: string): Promise<boolean> {
