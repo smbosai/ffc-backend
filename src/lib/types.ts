@@ -117,6 +117,7 @@ export interface AuditEvent {
 }
 
 export interface LeadFilters {
+  includeTest?: boolean; // smoke-test leads are left out unless asked: only the inbox shows them
   status?: LeadStatus;
   state?: string;
   practice?: string; // practice slug, e.g. "car-accidents"
