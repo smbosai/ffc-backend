@@ -29,6 +29,7 @@ export function ValueCard({ l }: { l: Lead }) {
       <h3 className="mt-3 text-sm font-semibold">Score {s.score} of 100: how likely to sign</h3>
       <ul className="list-disc pl-5 text-sm">{s.drivers.map((d) => <li key={d.text}>{d.text} <span className="text-slate-500">({d.points > 0 ? "+" : ""}{d.points})</span></li>)}</ul>
       <Link href="/reports/score" className="flex min-h-11 items-center text-sm underline">Score check report</Link>
+      <Link href="/reports/sources" className="flex min-h-11 items-center text-sm underline">Lead sources report</Link>
       <p className="mt-2 text-xs text-slate-500">Internal sorting aid ({v.version}, {s.version}). Not a valuation or a prediction. Do not share it with the person or a firm.</p>
     </section>
   );
