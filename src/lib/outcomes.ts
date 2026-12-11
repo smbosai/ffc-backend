@@ -21,8 +21,10 @@ export async function recordOutcome(leadId: string, outcome: Outcome, actor: str
   // A lawyer may be the very firm that has the lead, so nothing is written until staff say yes. A stop is written at once.
   if (live.length && !takeBack && outcome === "has_lawyer") return { firms: live.map((r) => r.firm) };
   // What they said is recorded first, so nothing after it can lose it. Do-not-contact goes by phone number.
-  if (outcome === "asked_to_stop") { if (!lead.doNotContact) await store.record({ leadId, actor, action: "sms.opt_out", detail: { channel: "staff" } }); }
-  else if (lead.represented !== "yes") await store.updateQualifier(leadId, { represented: "yes" }, actor);
+  const log = () => store.record({ leadId, actor, action: "lead.outcome_recorded", detail: { outcome } });
+  if (outcome === "asked_to_stop") {
+    if (!lead.doNotContact) { await store.record({ leadId, actor, action: "sms.opt_out", detail: { channel: "staff" } }); await log(); } // logged even if the firm keeps the lead
+  } else if (lead.represented !== "yes") await store.updateQualifier(leadId, { represented: "yes" }, actor);
   if (live.length && !takeBack) return { firms: live.map((r) => r.firm) };
   await cancelHold(leadId, actor, reason);
   // A signed case stays with its firm: we stop contacting the person, we do not take their case away.
@@ -33,6 +35,6 @@ export async function recordOutcome(leadId: string, outcome: Outcome, actor: str
     if (live.length || releasesFirm(from, "closed_lost")) await withdraw(leadId, actor, detail); // the firm is credited
     await store.record({ leadId, actor, action: "lead.move_reason", detail });
   }
-  await store.record({ leadId, actor, action: "lead.outcome_recorded", detail: { outcome } });
+  if (outcome === "has_lawyer") await log();
   return "ok";
 }

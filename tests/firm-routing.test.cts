@@ -365,7 +365,10 @@ test("one tap on a lead a firm has: taken back for that reason; a signed case st
   }
   assert.notEqual((await store.get(lawyer.leadId))!.represented, "yes");
   assert.equal(await store.isDoNotContact((await store.get(r.leadId))!.phone), true);
+  const logged = async () => (await actions(r.leadId)).filter((a) => a === "lead.outcome_recorded").length;
+  assert.equal(await logged(), 1); // even if staff leave it with the firm
   assert.equal((await tap(r.leadId, "asked_to_stop", undefined, true)).status, 200);
+  assert.equal(await logged(), 1);
   const [ref] = await store.referrals(r.leadId);
   assert.equal(ref.outcome, "withdrawn");
   assert.equal((await store.audit(r.leadId)).find((e) => e.action === "practice.revoked")!.detail.reason, "do_not_contact");
