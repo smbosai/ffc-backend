@@ -226,3 +226,7 @@ export const MERGE_REASONS = { confirmed_by_phone: "Confirmed on a call", same_a
 // "Same person (name differs)": an admin overrides the name rule for a related pair.
 export const NAME_DIFFERS_REASONS = { nickname_or_typo: "Nickname or spelling", confirmed_by_phone: "Confirmed on a call" } as const;
 export const UNMERGE_REASONS = { different_person: "A different person", wrong_match: "Linked by mistake" } as const;
+
+/** Taking a referral back. `unopened`: only if the firm has not acknowledged it (decided as it is claimed). */
+export type Revoke = { outcome: "withdrawn" | "expired" | "declined"; reason?: string; excused?: boolean; pausedBy?: "ffc" | "firm"; unopened?: boolean };
+export type ReferralTrail = { acknowledgedAt: string | null; revokedAt: string | null; confirmedBy: string };

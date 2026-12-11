@@ -9,7 +9,7 @@ import { isReceiving } from "./receiving";
 import { pinTerms, termsOk } from "./billing/terms";
 // Repository interface + in-memory implementation with FAKE sample data.
 // Nothing outside this file knows where leads live.
-import { isLive, liveBlock, auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralOutcome, type ReferralMethod, type ShareableField } from "./types";
+import { isLive, liveBlock, auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralOutcome, type ReferralMethod, type ShareableField, type ReferralTrail, type Revoke } from "./types";
 import { clickIdCutoff, type ClickIds } from "./click-ids";
 import { answersProof, consentProof, dncHash } from "./consent-proof";
 import { isNewAfterStop, STOP_ACTIONS, stoppedAt, type StopEvent } from "./dnc";
@@ -28,7 +28,12 @@ export interface LeadStore {
   get(id: string): Promise<Lead | null>;
   create(input: IntakeInput, channel: Lead["source"]["channel"], meta: IntakeMeta): Promise<Lead & { duplicate?: boolean }>;
   /** With `expected`, writes only if the status is still that (else "conflict"). */
-  setStatus(id: string, status: LeadStatus, actor: string, expected?: LeadStatus): Promise<Lead | "conflict" | null>;
+  /** `release`: the move takes the lead from its firm(s). A database does both at once; call withdraw() as well. */
+  setStatus(id: string, status: LeadStatus, actor: string, expected?: LeadStatus, release?: Record<string, string>): Promise<Lead | "conflict" | null>;
+  /** What each referral of the lead has been through. */
+  referralTrail(leadId: string): Promise<Map<string, ReferralTrail>>;
+  /** Takes a referral back for good. False if it already was (or, with `unopened`, was opened). */
+  revokeReferral(referralId: string, actor: string, o: Revoke): Promise<boolean>;
   notes(leadId: string): Promise<Note[]>;
   addNote(leadId: string, author: string, body: string): Promise<Note | null>;
   audit(leadId: string): Promise<AuditEvent[]>;
@@ -420,6 +425,19 @@ class MemoryStore implements LeadStore {
     r.outcome = outcome; r.outcomeAt = now(); if (note) r.note = note;
     await this.record({ leadId: r.leadId, actor, action: "referral.outcome", detail: { referralId: id, outcome } });
     return r;
+  }
+  async referralTrail(leadId: string) {
+    return new Map(this._referrals.filter((r) => r.leadId === leadId).map((r) => { const t = referralState(r.id); return [r.id, { acknowledgedAt: t.acknowledgedAt, revokedAt: t.revokedAt, confirmedBy: t.confirmedBy ?? "" }]; }));
+  }
+  async revokeReferral(referralId: string, actor: string, o: Revoke) {
+    const r = this._referrals.find((x) => x.id === referralId);
+    const t = referralState(referralId);
+    if (!r || t.revokedAt || (o.unopened && (t.acknowledgedAt || r.outcome === "accepted" || r.outcome === "signed"))) return false;
+    t.revokedAt = new Date(Date.now()).toISOString(); // claimed before any await
+    if (o.excused) t.excused = true;
+    if (o.pausedBy) t.pausedBy = o.pausedBy;
+    await this.setReferralOutcome(referralId, o.outcome, actor);
+    return true;
   }
   private _suggestions: AiSuggestion[] = [];
   async addSuggestion(leadId: string, s: { source: string; fields: QualifierPatch; unmapped: Record<string, string>; transcript: AiSuggestion["transcript"] }) {

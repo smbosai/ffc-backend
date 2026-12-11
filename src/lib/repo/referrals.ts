@@ -1,10 +1,10 @@
 // Sending a lead to a firm, and what happens to that referral, in Postgres. Everything that decides something runs in one
 // transaction that takes its locks in this order: the person's case, the lead, the firm. Only `tx` is used inside.
-import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import * as schema from "../../db/schema";
 import { referBlock } from "../moves";
 import { covers, snapshotOf } from "../referrals";
-import { DEFAULT_SHARED, isLive, liveBlock, type ReferralMethod, type ReferralOutcome, type ShareableField } from "../types";
+import { DEFAULT_SHARED, isLive, liveBlock, type ReferralMethod, type ReferralOutcome, type Revoke, type ShareableField } from "../types";
 import { numberStopped } from "./do-not-contact";
 import { firmRepo, type Db } from "./firm";
 import { toAttorney, toLead, toReferral } from "./rows";
@@ -69,12 +69,10 @@ export function sendReferral(db: Db, leadId: string, attorneyId: string, actor: 
   });
 }
 
-export type Revoke = { outcome: "withdrawn" | "expired" | "declined"; reason?: string; excused?: boolean; pausedBy?: "ffc" | "firm" };
-
 /** Inside a transaction that already holds the case. False if someone else took it back first. */
 export async function revokeIn(tx: Db, referralId: string, actor: string, o: Revoke): Promise<boolean> {
   const [r] = await tx.update(referrals).set({ revokedAt: new Date(), revokedReason: o.reason ?? "", excused: Boolean(o.excused), pausedBy: o.pausedBy ?? null, autoReassign: false, outcome: o.outcome, outcomeAt: new Date() })
-    .where(and(eq(referrals.id, referralId), isNull(referrals.revokedAt))).returning({ leadId: referrals.leadId });
+    .where(and(eq(referrals.id, referralId), isNull(referrals.revokedAt), o.unopened ? and(isNull(referrals.acknowledgedAt), notInArray(referrals.outcome, ["accepted", "signed"])) : undefined)).returning({ leadId: referrals.leadId });
   if (r) await record(tx, r.leadId, actor, "referral.outcome", { referralId, outcome: o.outcome });
   return Boolean(r);
 }

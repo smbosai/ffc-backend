@@ -49,7 +49,8 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/leads/[id]"
     if (!(await store.addNote(id, actor.id, b.note.trim().slice(0, 4000)))) return json({ ok: false, error: "not_found" }, 404);
   }
   if (move) {
-    const out = await store.setStatus(id, move.to, actor.id, move.from); // only if nobody moved it meanwhile
+    const release = needsReason(move.from, move.to) && releasesFirm(move.from, move.to) ? { from: move.from, to: move.to, reason: String(b.reason) } : undefined;
+    const out = await store.setStatus(id, move.to, actor.id, move.from, release); // only if nobody moved it meanwhile
     if (out === "conflict") return json({ ok: false, error: "status_changed", message: "Someone else just moved this lead. Check it and try again." }, 409);
     if (!out) return json({ ok: false, error: "not_found" }, 404);
     if (needsReason(move.from, move.to)) {

@@ -165,3 +165,20 @@ test("junk sent with someone's number never heads their case", async () => {
   assert.equal((await store.get(real))!.duplicateOf, undefined);
   assert.equal((await store.get(junk))!.duplicateOf, real);
 });
+
+test("taking back through the store: with the status change in one step, and never from a firm that opened it first", async () => {
+  const firm = await ready("FAKE Release A");
+  const lead = await qualified(), r = await sent(lead, firm);
+  assert.equal(await store.setStatus(lead, "closed_lost", "admin", "qualified", { reason: "not_a_fit" }), "conflict"); // moved since: nothing happens
+  assert.equal((await store.referralTrail(lead)).get(r.id)!.revokedAt, null);
+  assert.ok(await store.setStatus(lead, "closed_lost", "admin", "sent_to_attorney", { from: "sent_to_attorney", to: "closed_lost", reason: "not_a_fit" }));
+  assert.ok((await store.referralTrail(lead)).get(r.id)!.revokedAt);
+  assert.equal((await store.referral(r.id))!.outcome, "withdrawn");
+  assert.ok((await store.audit(lead)).some((e) => e.action === "practice.revoked" && e.detail.referralId === r.id && e.detail.reason === "not_a_fit"));
+  assert.deepEqual(await firmReferrals(db(), firm).list(), []);
+
+  const opened = await sent(await qualified(), firm);
+  await firmReferrals(db(), firm).acknowledge(opened.id, "practice:a");
+  assert.equal(await store.revokeReferral(opened.id, "admin", { outcome: "withdrawn", unopened: true }), false);
+  assert.equal(await store.revokeReferral(opened.id, "admin", { outcome: "withdrawn" }), true);
+});

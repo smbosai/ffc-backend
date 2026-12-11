@@ -2,11 +2,15 @@
 // A note would not do it (a note keeps a held lead's automatic assignment).
 import type { CreditReason } from "./billing/reasons";
 import { tellFirmsOfStop, tellStaffAboutLinked } from "./messaging/stop-notice";
-import { referralState } from "./practice/referral-state";
 import { isLive } from "./types";
 import { releasesFirm } from "./moves";
 import { cancelHold, withdraw } from "./routing/router";
 import { store } from "./store";
+
+const holding = async (leadId: string) => {
+  const trail = await store.referralTrail(leadId);
+  return (await store.referrals(leadId)).filter((r) => isLive(r.outcome) && !trail.get(r.id)?.revokedAt);
+};
 
 export const OUTCOMES = { has_lawyer: "client_has_lawyer", asked_to_stop: "do_not_contact" } as const satisfies Record<string, CreditReason>;
 export type Outcome = keyof typeof OUTCOMES;
@@ -18,7 +22,7 @@ export async function recordOutcome(leadId: string, outcome: Outcome, actor: str
   const reason = OUTCOMES[outcome], from = lead.status; // kept: the in-memory store changes `lead` in place
   // A signed client's lawyer is the firm we sent them to.
   if (outcome === "has_lawyer" && from === "signed") return "signed";
-  const live = from === "signed" ? [] : (await store.referrals(leadId)).filter((r) => isLive(r.outcome) && !referralState(r.id).revokedAt);
+  const live = from === "signed" ? [] : await holding(leadId);
   // A lawyer may be the very firm that has the lead, so nothing is written until staff say yes. A stop is written at once.
   if (live.length && !takeBack && outcome === "has_lawyer") return { firms: live.map((r) => r.firm) };
   // What they said is recorded first, so nothing after it can lose it. Do-not-contact goes by phone number.
@@ -31,10 +35,11 @@ export async function recordOutcome(leadId: string, outcome: Outcome, actor: str
   await cancelHold(leadId, actor, reason);
   // A signed case stays with its firm: we stop contacting the person, we do not take their case away.
   if (from !== "closed_lost" && from !== "signed") {
-    const out = await store.setStatus(leadId, "closed_lost", actor, from);
-    if (out === "conflict" || !out) return "conflict";
     const detail = { from, to: "closed_lost", reason };
-    if (live.length || releasesFirm(from, "closed_lost")) await withdraw(leadId, actor, detail); // the firm is credited
+    const release = live.length || releasesFirm(from, "closed_lost") ? detail : undefined;
+    const out = await store.setStatus(leadId, "closed_lost", actor, from, release);
+    if (out === "conflict" || !out) return "conflict";
+    if (release) await withdraw(leadId, actor, detail); // the firm is credited
     await store.record({ leadId, actor, action: "lead.move_reason", detail });
   }
   if (outcome === "has_lawyer") await log();
@@ -43,7 +48,7 @@ export async function recordOutcome(leadId: string, outcome: Outcome, actor: str
 
 /** "Has a lawyer", and staff leave the lead with its firm (it may well be that firm): nothing changes, but it is on record. */
 export async function noteKeptWithFirm(leadId: string, actor: string): Promise<boolean> {
-  const live = (await store.referrals(leadId)).filter((r) => isLive(r.outcome) && !referralState(r.id).revokedAt);
+  const live = await holding(leadId);
   if (!live.length) return false;
   await store.addNote(leadId, actor, `Said they have a lawyer. Left with ${live.map((r) => r.firm).join(", ")}: check whether that is their lawyer.`);
   await store.record({ leadId, actor, action: "lead.outcome_recorded", detail: { outcome: "has_lawyer", left: "with_firm" } });

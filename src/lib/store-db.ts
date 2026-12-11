@@ -5,7 +5,7 @@ import { firmAudit } from "./firm-audit";
 import { and, asc, desc, eq, ne, or, sql, inArray, gte, isNotNull, lt } from "drizzle-orm";
 import { db, withTxDb } from "@/db";
 import { chatSessions, aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
-import { auditChanges, type AiSuggestion, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
+import { auditChanges, type AiSuggestion, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type ReferralMethod, type ReferralOutcome, type ReferralTrail, type Revoke, type ShareableField } from "./types";
 import { activeStops, liftStop, numberStopped, stopNumber } from "./repo/do-not-contact";
 import { isNewAfterStop, STOP_ACTIONS, type StopEvent } from "./dnc";
 import type { AuditAction } from "./types";
@@ -17,7 +17,7 @@ import { practiceSlug } from "./practices";
 import { matchAttorneys } from "./referrals";
 import type { IntakeMeta, LeadStore } from "./store";
 import { iso, toAttorney, toLead, toReferral } from "./repo/rows";
-import { sendReferral } from "./repo/referrals";
+import { lockCase, releaseAll, revokeReferral, sendReferral } from "./repo/referrals";
 import { contactMatches, leadsCase, linkNewLead, mergeCases, unmergeFromCase } from "./repo/duplicates";
 import { sameName } from "./duplicates";
 import type { Db } from "./repo/firm";
@@ -128,9 +128,22 @@ export class DbStore implements LeadStore {
     }
     return (await this.get(r.id)) ?? toLead(r);
   }
-  async setStatus(id: string, status: LeadStatus, actor: string, expected?: LeadStatus) {
+  async setStatus(id: string, status: LeadStatus, actor: string, expected?: LeadStatus, release?: Record<string, string>) {
     const before = await this.get(id);
     if (!before) return null;
+    if (release) {
+      // The new status and the firm losing the lead happen together, or not at all.
+      const moved = await withTxDb((d) => d.transaction(async (t) => {
+        const tx = t as unknown as Db;
+        const c = await lockCase(tx, id);
+        if (!c || (expected && c.row.status !== expected)) return null;
+        const [r] = await tx.update(leads).set({ status, updatedAt: new Date() }).where(eq(leads.id, id)).returning();
+        await releaseAll(tx, id, actor, release);
+        await tx.insert(auditEvents).values({ leadId: id, actor, action: "lead.status_changed", detail: { from: before.status, to: status } });
+        return r;
+      }));
+      return moved ? toLead(moved) : ("conflict" as const);
+    }
     // The expected status is part of the UPDATE, so two people moving the same lead cannot both succeed.
     const [r] = await db().update(leads).set({ status, updatedAt: new Date() }).where(and(eq(leads.id, id), expected ? eq(leads.status, expected) : undefined)).returning();
     if (!r) return "conflict" as const;
@@ -364,6 +377,14 @@ export class DbStore implements LeadStore {
     const rows = await db().select({ r: referrals, firm: attorneys.firm }).from(referrals).innerJoin(attorneys, eq(attorneys.id, referrals.attorneyId))
       .where(eq(referrals.leadId, leadId)).orderBy(asc(referrals.sentAt));
     return rows.map((x) => toReferral(x.r, x.firm));
+  }
+  async referralTrail(leadId: string) {
+    if (!uuidRe.test(leadId)) return new Map<string, ReferralTrail>();
+    const rows = await db().select().from(referrals).where(eq(referrals.leadId, leadId));
+    return new Map(rows.map((r) => [r.id, { acknowledgedAt: r.acknowledgedAt ? iso(r.acknowledgedAt) : null, revokedAt: r.revokedAt ? iso(r.revokedAt) : null, confirmedBy: r.confirmedBy }]));
+  }
+  async revokeReferral(referralId: string, actor: string, o: Revoke) {
+    return uuidRe.test(referralId) && withTxDb((d) => revokeReferral(d as unknown as Db, referralId, actor, o));
   }
   async setReferralOutcome(id: string, outcome: ReferralOutcome, actor: string, note?: string) {
     if (!uuidRe.test(id)) return null;
