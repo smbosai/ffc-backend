@@ -7,7 +7,6 @@ import { db, withTxDb } from "../db";
 import { auditEvents, calls as table, trackingNumbers as numbersTable } from "../db/schema";
 import { keyedHash } from "./consent-proof";
 import { usingDatabase } from "./mode";
-import { store } from "./store";
 import type { Lead } from "./types";
 
 export const CALL_CHANNELS = ["lsa", "google_ads", "meta", "organic", "gbp", "other"] as const;
@@ -42,7 +41,8 @@ export async function saveTrackingNumbers(body: unknown, actor: string): Promise
   const event = { leadId: null, actor, action: "call.numbers_saved" as const, detail: Object.fromEntries(out.map((n) => [n.number, n.channel as string])) };
   if (!usingDatabase()) {
     state().numbers = out;
-    await store.record(event);
+    // Loaded here: the database store imports this file, so a top-level import of the store would be a circle.
+    await (await import("./store")).store.record(event);
   } else {
     await withTxDb((d) => d.transaction(async (tx) => {
       await tx.delete(numbersTable);
