@@ -1,5 +1,6 @@
 // The one look of every FaultFreeClaims email: HTML for Gmail, Outlook and Apple Mail (tables, inline styles, no image)
-// and the same words as plain text. Self-contained on purpose (no imports): the website keeps a copy of this file.
+// and the same words as plain text. Self-contained on purpose (no imports).
+// MASTER: leads app src/lib/mail-layout.ts. The website's src/lib/mail-layout.ts is a copy: change this one, then copy it over.
 // EVERY value is escaped here, so a caller passes plain words, never HTML.
 
 export type MailLang = "en" | "es";
