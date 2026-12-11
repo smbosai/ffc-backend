@@ -26,6 +26,9 @@ export async function intake(body: unknown, channel: Lead["source"]["channel"], 
   if (!lead.duplicate && autoAssignOn()) {
     expect(lead.id); startSweeper();
     after(() => processLead(lead.id));
+  } else if (!lead.duplicate) {
+    // Remembered per lead, so reports do not count it as a miss of the automatic path. Never fails the intake.
+    await store.record({ leadId: lead.id, actor: "system:router", action: "lead.manual_mode", detail: {} }).catch(() => {});
   }
   return { ok: true as const, lead };
 }
