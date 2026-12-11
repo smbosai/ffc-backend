@@ -366,6 +366,11 @@ test("one tap on a lead a firm has: taken back for that reason; a signed case st
     assert.equal((await store.get(id))!.status, "sent_to_attorney");
   }
   assert.notEqual((await store.get(lawyer.leadId))!.represented, "yes");
+  const kept = await outcomeRoute(new Request("http://x/", { method: "POST", headers: { authorization: "Bearer dev-agent-token" }, body: JSON.stringify({ outcome: "has_lawyer", keep: true }) }), { params: Promise.resolve({ id: lawyer.leadId }) });
+  assert.equal(kept.status, 200);
+  assert.match((await store.notes(lawyer.leadId)).at(-1)!.body, /^Said they have a lawyer\. Left with /);
+  assert.equal((await store.audit(lawyer.leadId)).find((e) => e.action === "lead.outcome_recorded")!.detail.left, "with_firm");
+  assert.equal((await store.referrals(lawyer.leadId))[0].outcome, "pending");
   assert.equal(await store.isDoNotContact((await store.get(r.leadId))!.phone), true);
   const notices = (id: string) => store.referrals(id).then(([x]) => thread(x.id).filter((m) => m.from === "system" && m.body === STOP_NOTICE).length);
   assert.equal(await notices(r.leadId), 1); // told as soon as the stop is recorded
