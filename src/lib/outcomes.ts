@@ -40,3 +40,12 @@ export async function recordOutcome(leadId: string, outcome: Outcome, actor: str
   if (outcome === "has_lawyer") await log();
   return "ok";
 }
+
+/** "Has a lawyer", and staff leave the lead with its firm (it may well be that firm): nothing changes, but it is on record. */
+export async function noteKeptWithFirm(leadId: string, actor: string): Promise<boolean> {
+  const live = (await store.referrals(leadId)).filter((r) => isLive(r.outcome) && !referralState(r.id).revokedAt);
+  if (!live.length) return false;
+  await store.addNote(leadId, actor, `Said they have a lawyer. Left with ${live.map((r) => r.firm).join(", ")}: check whether that is their lawyer.`);
+  await store.record({ leadId, actor, action: "lead.outcome_recorded", detail: { outcome: "has_lawyer", left: "with_firm" } });
+  return true;
+}
