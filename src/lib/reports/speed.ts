@@ -1,10 +1,9 @@
 // Speed to lead: how fast a request reaches a firm, and what firms say when they do not sign it. Counts and times
 // only: no names or contact details. One case per person (a duplicate is never sent itself).
 import { NOT_SIGNED_REASONS } from "../messaging/outcomes";
-import { referralState } from "../practice/referral-state";
 import { PRACTICES } from "../practices";
-import { store } from "../store";
 import type { AuditEvent, Lead, Referral } from "../types";
+import type { ReferralFacts } from "./read";
 import { marketingChannel } from "./sources";
 import { MISS_REASONS, type MissReason, type Share, type SpeedRow, type Times } from "./speed-labels";
 
@@ -17,7 +16,7 @@ export const DAY_ZONE = "America/New_York";
 export interface SpeedCase {
   lead: Lead;
   audit: AuditEvent[];
-  referrals: (Referral & { acknowledgedAt: string | null; revokedAt: string | null; excused?: boolean; pausedBy?: "ffc" | "firm" })[];
+  referrals: (Referral & Omit<ReferralFacts, "billedCents">)[];
 }
 type Sent = SpeedCase["referrals"][number];
 
@@ -25,14 +24,6 @@ type Sent = SpeedCase["referrals"][number];
 const answeredAt = (r: Sent) => r.acknowledgedAt ?? (r.outcome === "declined" && !r.excused ? r.revokedAt : null);
 /** We took it back before the firm's time was up (or because it was paused): not judged as the firm's miss. */
 const endedByUs = (r: Sent) => !answeredAt(r) && Boolean(r.excused || (r.revokedAt && secs(r.sentAt, r.revokedAt) < ACK_TARGET_S));
-
-export async function speedCases(): Promise<SpeedCase[]> {
-  return Promise.all((await store.list({})).map(async (lead) => ({
-    lead,
-    audit: await store.audit(lead.id),
-    referrals: (await store.referrals(lead.id)).map((r) => ({ ...r, acknowledgedAt: referralState(r.id).acknowledgedAt, revokedAt: referralState(r.id).revokedAt, excused: referralState(r.id).excused, pausedBy: referralState(r.id).pausedBy })),
-  })));
-}
 
 export function times(values: number[]): Times | null {
   if (!values.length) return null;
