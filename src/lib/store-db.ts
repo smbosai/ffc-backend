@@ -5,7 +5,7 @@ import { ACTIVITY_ACTIONS } from "./activity";
 import { firmAudit } from "./firm-audit";
 import { and, asc, desc, eq, ne, or, sql, inArray, notInArray, gte, isNotNull, isNull, lt } from "drizzle-orm";
 import { db, withTxDb } from "@/db";
-import { chatSessions, aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals, calls } from "@/db/schema";
+import { chatSessions, aiSuggestions, attorneys, auditEvents, doNotContact, intakeHits, leads, notes, referrals, calls } from "@/db/schema";
 import { auditChanges, LIST_PAGE, type AiSuggestion, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type ReferralMethod, type ReferralOutcome, type ReferralTrail, type Revoke, type ShareableField } from "./types";
 import { eraseAlertRows } from "./repo/alerts";
 import { eraseThreadRows } from "./repo/threads";
@@ -23,7 +23,7 @@ import { iso, toAttorney, toLead, toReferral } from "./repo/rows";
 import { callerHash, forgetCaller } from "./calls";
 import { firmRepo } from "./repo/firm";
 import { termsRepo } from "./repo/terms";
-import { lockCase, releaseAll, revokeReferral, sendReferral } from "./repo/referrals";
+import { lockCase, lockKey, releaseAll, revokeReferral, sendReferral } from "./repo/referrals";
 import { contactMatches, leadsCase, linkNewLead, mergeCases, unmergeFromCase } from "./repo/duplicates";
 import { sameName } from "./duplicates";
 import type { Db } from "./repo/firm";
@@ -243,6 +243,21 @@ export class DbStore implements LeadStore {
     const stop = stops.get(hash) ?? null;
     const unknown = !hash && /\d/.test(l.phone); // no key: we cannot know, so do not contact
     return { ...l, doNotContact: Boolean(l.erasure) || unknown || stop !== null, newAfterStop: stop !== null && isNewAfterStop(l, stop, events) ? stop : undefined };
+  }
+  async addStop(hash: string, actor: string, reason: string) {
+    // One at a time per number, so two admins adding it at once write one audit row: the second finds it standing.
+    return withTxDb((d) => d.transaction(async (t) => {
+      const tx = t as unknown as Db;
+      await lockKey(tx, `dnc:${hash}`);
+      const [row] = await tx.select({ liftedAt: doNotContact.liftedAt }).from(doNotContact).where(eq(doNotContact.numberHash, hash));
+      if (row && row.liftedAt === null) return false;
+      await tx.insert(auditEvents).values({ leadId: null, actor, action: "dnc.hashed", detail: { phone: hash, channel: "staff_number", ...(reason ? { reason } : {}) } });
+      await stopNumber(tx, hash, actor);
+      return true;
+    }));
+  }
+  async leadsWithNumber(ten: string) {
+    return this.markAll(await db().select().from(leads).where(sql`right(regexp_replace(${leads.phone}, '\\D', '', 'g'), 10) = ${ten}`));
   }
   async clearStop(leadId: string, actor: string, verification: string) {
     const l = await this.get(leadId);
