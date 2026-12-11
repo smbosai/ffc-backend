@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 delete process.env.FFC_LEADS_DATABASE_URL;
-import { speedCases, speedReport, times, type SpeedCase } from "../src/lib/reports/speed";
+import { speedReport, times, type SpeedCase } from "../src/lib/reports/speed";
+import { reportCases } from "../src/lib/reports/read";
 import { GET } from "../src/app/api/v1/reports/speed/route";
 import { intake } from "../src/lib/intake";
 import { pauseFirm } from "../src/lib/routing/router";
@@ -92,7 +93,7 @@ test("intake remembers that auto-assign was off, and a pause says who paused", a
   const sent = await store.refer(made.lead.id, firm.id, "t", { fields: null, method: "portal", note: "" });
   assert.ok(typeof sent === "object", String(sent));
   await pauseFirm(firm.id, { by: "ffc", reason: "other" as never, note: "", resumeOn: "" }, "t");
-  const row = speedReport(await speedCases(), 30).groups.Firm.find((f) => f.key === "FAKE Paused")!;
+  const row = speedReport(await reportCases(), 30).groups.Firm.find((f) => f.key === "FAKE Paused")!;
   assert.deepEqual([row.takenBack, row.within15], [{ ffc: 1, firm: 0 }, { hit: 0, of: 0 }]);
 });
 
