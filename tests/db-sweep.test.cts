@@ -205,7 +205,7 @@ test("more than 500 due at once: every one is reminded and flagged, and the take
 
 test("real email: only with both settings, one request per verified member, no lead details, refused ones retried", async (t) => {
   await env.db.delete(schema.alertOutbox);
-  const calls: { url: string; auth: string; body: { from: string; to: string; subject: string; text: string } }[] = [];
+  const calls: { url: string; auth: string; body: { from: string; to: string; subject: string; text: string; html: string } }[] = [];
   let status = 500;
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     calls.push({ url, auth: (init.headers as Record<string, string>).authorization, body: Object.fromEntries(init.body as URLSearchParams) as (typeof calls)[number]["body"] });
@@ -229,6 +229,7 @@ test("real email: only with both settings, one request per verified member, no l
   const m = calls.at(-1)!;
   assert.deepEqual([m.url, m.auth, m.body.from, m.body.to], ["https://api.mailgun.net/v3/send.faultfreeclaims.com/messages", `Basic ${Buffer.from("api:stub-not-a-key").toString("base64")}`, "alerts@example.test", "real@example.test"]);
   assert.match(m.body.text, /New Car Accidents lead in FL\. Open: https:\/\/app\.example\.test\/practice#o=/);
+  assert.match(m.body.html, /<a href="https:\/\/app\.example\.test\/practice#o=[^"]+"[^>]*>Open the lead<\/a>/);
   assert.doesNotMatch(JSON.stringify(calls.map((c) => c.body)), /FAKE Sweep|FAKE story|555019|unproven/);
 });
 

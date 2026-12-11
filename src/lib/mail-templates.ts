@@ -23,6 +23,9 @@ export const twoFactorResetMail = () => mail("Your two-step sign-in was reset",
 export const newDeviceMail = (device: string, at: Date) => mail("New sign-in to your FaultFreeClaims account",
   [`Your account was just signed in from a device we have not seen before: ${device}, ${at.toISOString().slice(0, 16).replace("T", " ")} UTC.`, "If this was not you, change your password and tell your FaultFreeClaims admin now."]);
 
+// The header already says who it is from, so the box does not repeat it (the plain text keeps the whole line).
+const unprefixed = (s: string) => s.replace(/^FaultFreeClaims: /, "");
+
 /** A new or waiting lead, to a firm. `head` names only the accident type and state: nothing about the person. */
 export interface FirmAlert { head: string; url: string; note: string }
 export const firmAlertLine = (a: FirmAlert) => `${a.head}. Open: ${a.url} ${a.note}`;
@@ -30,10 +33,13 @@ export const firmAlertMail = (a: FirmAlert): Mail => {
   const subject = "FaultFreeClaims: a lead is waiting", title = "A lead is waiting";
   return {
     subject,
-    html: renderHtml({ title, blocks: [{ box: `${a.head}.` }, { button: "Open the lead", url: a.url }, a.note] }),
+    html: renderHtml({ title, blocks: [{ box: `${unprefixed(a.head)}.` }, { button: "Open the lead", url: a.url }, a.note] }),
     text: renderText({ title, blocks: [firmAlertLine(a)] }),
   };
 };
 /** To our own staff, when a firm has not answered. */
 export const staffLateMail = (text: string) => mail("FaultFreeClaims: a lead is waiting", [{ box: text }], "A lead is waiting");
-export const opsAlertMail = (text: string) => mail("FaultFreeClaims alert", [{ box: text }]);
+export const opsAlertMail = (text: string): Mail => {
+  const subject = "FaultFreeClaims alert";
+  return { subject, text: renderText({ title: subject, blocks: [text] }), html: renderHtml({ title: subject, blocks: [{ box: unprefixed(text) }] }) };
+};

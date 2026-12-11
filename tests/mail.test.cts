@@ -19,6 +19,9 @@ test("off, sent, refused and unreachable; nothing private in the logs", async ()
     assert.equal(await sendMail(m), "sent");
     assert.deepEqual([calls[0].url, calls[0].auth], ["https://api.mailgun.net/v3/send.faultfreeclaims.com/messages", `Basic ${Buffer.from("api:mg_fake_key").toString("base64")}`]);
     assert.deepEqual(Object.fromEntries(calls[0].body), { from: m.from, to: m.to, subject: "s", text: m.text, "o:tracking": "no" });
+    assert.equal(calls[0].body.has("html"), false);
+    assert.equal(await sendMail({ ...m, html: "<p>hello</p>" }), "sent");
+    assert.equal(calls.at(-1)!.body.get("html"), "<p>hello</p>");
     answer = async () => new Response("no", { status: 422 });
     assert.equal(await sendMail(m), "failed");
     answer = async () => Response.json({}); // a 200 that took nothing
@@ -26,6 +29,7 @@ test("off, sent, refused and unreachable; nothing private in the logs", async ()
     answer = async () => { throw new Error("down: person@example.com SECRET-LINK"); };
     assert.equal(await sendMail(m), "failed");
     assert.equal(logs.length, 3);
+    assert.match(logs[1], /without a message id/);
     assert.doesNotMatch(logs.join("\n"), /SECRET-LINK|person@|mg_fake_key|bW|Basic/);
   } finally { globalThis.fetch = real; console.error = realError; delete process.env.MAILGUN_API_KEY; }
 });

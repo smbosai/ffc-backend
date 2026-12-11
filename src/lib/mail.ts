@@ -23,7 +23,7 @@ export async function sendMail(m: { from: string | undefined; to: string; subjec
     });
     // Accepted only with a message id, as on the website.
     if (res.ok && typeof ((await res.json().catch(() => null)) as { id?: unknown } | null)?.id === "string") return "sent";
-    console.error("!!! mail: the email service refused a message", res.status);
+    console.error(res.ok ? "!!! mail: the email service answered without a message id" : "!!! mail: the email service refused a message", res.status);
   } catch (e) {
     console.error("!!! mail: the email service could not be reached", e instanceof Error ? e.name : "");
   }
