@@ -1,0 +1,17 @@
+{
+  "id": "CAL000FAKE0001",
+  "direction": "inbound",
+  "answered": true,
+  "duration": "184",
+  "start_time": "2026-12-10T10:15:00.000-05:00",
+  "timestamp": "2026-12-10T10:19:00.000-05:00",
+  "tracking_phone_number": "+15550107000",
+  "customer_phone_number": "+15550107777",
+  "customer_name": "FAKE Caller",
+  "source_name": "Google Local Services",
+  "campaign": "",
+  "keywords": "car accident lawyer",
+  "gclid": "",
+  "recording": "https://example.invalid/fake-recording",
+  "transcription": "FAKE transcript text"
+}
