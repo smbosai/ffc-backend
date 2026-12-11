@@ -53,6 +53,7 @@ export default function Gaps() {
                 <Badge variant="secondary">{g.total} {g.total === 1 ? "lead" : "leads"}</Badge>
               </div>
               <p className="text-sm">Last 30 days: <b>{g.last30}</b>. The 30 days before: {g.previous30}. {g.last30 > g.previous30 ? "Rising." : g.last30 < g.previous30 ? "Falling." : "Level."}</p>
+              {g.turnedDown > 0 && <p className="text-sm font-medium text-red-800">Turned down by all: {g.turnedDown} (every firm that got {g.turnedDown === 1 ? "it" : "them"} declined or let {g.turnedDown === 1 ? "it" : "them"} expire)</p>}
               {g.nearMisses.length > 0 && (
                 <div className="rounded-lg bg-amber-100 p-2 text-sm text-amber-900">
                   <p className="font-medium">Near misses (one thing in the way)</p>

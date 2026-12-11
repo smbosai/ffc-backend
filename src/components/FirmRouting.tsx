@@ -22,7 +22,7 @@ export function FirmRouting({ firmId, onSaved }: { firmId: string; onSaved: () =
   const stats = [
     ["Acknowledged", pct(score.ackRate)],
     ["Median time to acknowledge", score.medianAckMin === null ? "—" : `${Math.round(score.medianAckMin)} min`],
-    ["Signed", pct(score.signedRate)],
+    [score.signedUsed ? "Signed" : "Signed (not used in routing)", pct(score.signedRate)],
     ["Leads this month", `${d.month}${schedule.monthlyCap ? ` of ${schedule.monthlyCap}` : " (no cap)"}`],
   ];
   return (

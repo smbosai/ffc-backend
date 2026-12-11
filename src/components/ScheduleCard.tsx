@@ -28,7 +28,7 @@ export function ScheduleCard({ schedule, caps, onSave }: { schedule: Schedule; c
   return (
     <Card size="sm"><CardContent className="flex flex-col gap-3">
       <h2 className="font-semibold">Hours{caps ? ", vacation and caps" : " and vacation"}</h2>
-      <p className="text-muted-foreground">New leads are only assigned automatically while the firm is open.</p>
+      <p className="text-muted-foreground">New leads are only assigned automatically while the firm is open. Hours cannot run past midnight; use 12:00 AM to 11:59 PM or 24/7.</p>
       <Label className="flex min-h-11 items-center gap-2 font-normal"><Checkbox checked={s.always} onCheckedChange={(on) => set("always", Boolean(on))} />Open 24 hours, every day</Label>
       <Label className="flex flex-col items-start gap-1 font-normal">Time zone
         <NativeSelect value={s.tz} onChange={(e) => set("tz", e.target.value as Schedule["tz"])} className="w-full [&>select]:h-11 [&>select]:text-base">

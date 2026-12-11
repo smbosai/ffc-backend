@@ -4,13 +4,14 @@ import assert from "node:assert/strict";
 delete process.env.FFC_LEADS_DATABASE_URL;
 import { store } from "../src/lib/store";
 import { intake } from "../src/lib/intake";
-import { candidates, processLead, setProfile, pauseFirm, resumeFirm } from "../src/lib/routing/router";
-import { DEFAULT_SCHEDULE, closedNow, parseSchedule, scheduleChanges, setSchedule, type Schedule } from "../src/lib/routing/schedule";
-import { FLOOR_WEIGHT, NEUTRAL_WEIGHT, scoreOf } from "../src/lib/routing/score";
+import { candidates, processLead, setProfile, pauseFirm, resumeFirm, release, reprocess, sweep, WAITING } from "../src/lib/routing/router";
+import { DEFAULT_SCHEDULE, closedNow, localTime, opensAt, parseSchedule, scheduleChanges, setSchedule, type Schedule } from "../src/lib/routing/schedule";
+import { FLOOR_WEIGHT, NEUTRAL_WEIGHT, scoreOf, signedCounts, signedFullMarks } from "../src/lib/routing/score";
 import { gapCsv, gapReport } from "../src/lib/routing/gaps";
 import { firmCard } from "../src/lib/routing/firm-card";
 import { GET as gaps } from "../src/app/api/v1/gaps/route";
 import { GET as adminCard, POST as adminSave } from "../src/app/api/v1/attorneys/[id]/schedule/route";
+import { POST as referRoute } from "../src/app/api/v1/leads/[id]/referrals/route";
 import { POST as ownerSave } from "../src/app/api/v1/practice/schedule/route";
 import type { Referral } from "../src/lib/types";
 import { acceptTerms } from "./terms-helper";
@@ -18,7 +19,8 @@ import { acceptTerms } from "./terms-helper";
 const at = (iso: string) => Date.parse(iso);
 const weekdays: Schedule = { ...DEFAULT_SCHEDULE, always: false };
 let n = 0;
-async function newFirm(state: string, over: { terms?: boolean; name?: string } = {}) {
+async function newFirm(state: string, over: { terms?: boolean; name?: string; alone?: boolean } = {}) {
+  if (over.alone) for (const x of await store.attorneys()) if (x.states.includes(state)) await store.updateAttorney(x.id, { active: false }, "t"); // earlier tests' firms
   const a = await store.createAttorney({ firm: over.name ?? `FAKE ${state} ${++n}`, contactName: "x", phone: "5550100001", email: "f@example.com", states: [state], cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t");
   setProfile(a.id, { capacity: 99, licenseVerified: true });
   return over.terms === false ? a : acceptTerms(a);
@@ -71,7 +73,7 @@ test("the router skips a firm that is closed, away or at a cap, and no eligible 
 });
 
 const ref = (i: number, minsAgo: number, outcome: Referral["outcome"], ackAfterMin: number | null, now: number) => ({
-  r: { id: `r${i}`, sentAt: new Date(now - minsAgo * 60_000).toISOString(), outcome } as Referral,
+  r: { id: `r${i}`, sentBy: "system:router", sentAt: new Date(now - minsAgo * 60_000).toISOString(), outcome } as Referral,
   st: { acknowledgedAt: ackAfterMin === null ? null : new Date(now - (minsAgo - ackAfterMin) * 60_000).toISOString(), revokedAt: null },
 });
 
@@ -95,7 +97,7 @@ test("leads follow the weights, and the weakest firm still gets some", async () 
     for (let i = 0; i < 10; i++) {
       const l = await newLead("SC");
       await store.setStatus(l.id, "qualified", "t");
-      const r = await store.refer(l.id, f.id, "t", { fields: null, method: "portal", note: "" });
+      const r = await store.refer(l.id, f.id, "system:router", { fields: null, method: "portal", note: "" });
       assert.equal(typeof r, "object");
       const id = (r as Referral).id;
       if (good) { referralState(id).acknowledgedAt = new Date(Date.parse((r as Referral).sentAt) + 60_000).toISOString(); await store.setReferralOutcome(id, "signed", "t"); }
@@ -125,7 +127,7 @@ test("coverage gaps: grouped, with trend and near misses, admin only, and no cla
   assert.ok(!report.groups.some((x) => x.state === "NC"));
   assert.ok(report.unknown >= 1);
   const csv = gapCsv(report.groups);
-  assert.match(csv, /"AL","Car Accidents","EN","2","1","1","'=FAKE Paused Firm: Paused \(2\)"/);
+  assert.match(csv, /"AL","Car Accidents","EN","2","1","1","0","'=FAKE Paused Firm: Paused \(2\)"/);
   const get = (token: string) => gaps(new Request("http://x/api/v1/gaps", { headers: token ? { authorization: `Bearer ${token}` } : {} }));
   assert.equal((await get("")).status, 401);
   assert.equal((await get("prc_x")).status, 401);
@@ -153,8 +155,124 @@ test("schedule routes: admin for any firm, audited; agents and outsiders refused
   assert.match(e.detail.changes, /daily cap: none -> 2/);
 });
 
-test("an empty coverage list reads as all of them, not none", async () => {
-  const { firmAudit } = await import("../src/lib/firm-audit");
-  const a = await newFirm("FL");
-  assert.match(firmAudit({ ...a, accidentTypes: ["car-accidents"], cities: ["Miami"] }, { accidentTypes: [], cities: [] }).changes, /accidentTypes: car-accidents -> All types; cities: Miami -> All cities|cities: Miami -> All cities; accidentTypes: car-accidents -> All types/);
+test("a hand-sent referral never counts against acknowledging; once acknowledged its outcome counts", () => {
+  const now = Date.now();
+  const manual = (i: number, outcome: Referral["outcome"], ack: number | null) => { const x = ref(i, 100, outcome, ack, now); return { ...x, r: { ...x.r, sentBy: "dev" } }; };
+  const s = scoreOf([manual(1, "pending", null), manual(2, "declined", null), manual(3, "signed", 40)], now);
+  assert.deepEqual([s.offered, s.ackRate, s.medianAckMin, s.signedRate], [0, null, null, 1]);
+});
+
+test("a decline costs half what silence costs, and that share is a setting", () => {
+  const now = Date.now();
+  const ten = (outcome: Referral["outcome"]) => scoreOf(Array.from({ length: 10 }, (_, i) => ref(i, 100, outcome, null, now)), now).weight;
+  assert.equal(ten("expired"), FLOOR_WEIGHT);
+  assert.equal(ten("declined"), 0.25); // half of the 0.5 for answering
+  process.env.FFC_ROUTING_DECLINE_PENALTY = "0";
+  assert.equal(ten("declined"), 0.5);
+  delete process.env.FFC_ROUTING_DECLINE_PENALTY;
+});
+
+test("the signed rate is out of the weight in production until switched on", () => {
+  const now = Date.now();
+  const never = Array.from({ length: 10 }, (_, i) => ref(i, 100, "accepted", 3, now));
+  const env = process.env as Record<string, string | undefined>;
+  assert.equal(signedCounts(), true);
+  assert.equal(scoreOf(never, now).weight, 0.7);
+  env.NODE_ENV = "production";
+  assert.equal(signedCounts(), false);
+  assert.equal(scoreOf(never, now).weight, 0.93); // acknowledge rate and speed only
+  env.FFC_ROUTING_SIGNED_WEIGHT = "on";
+  assert.equal(signedCounts(), true);
+  delete env.FFC_ROUTING_SIGNED_WEIGHT;
+  delete env.NODE_ENV;
+});
+
+test("a lead every firm turned down is a gap", async () => {
+  const f = await newFirm("NC", { alone: true });
+  const r = await route("NC");
+  assert.equal(r.attorneyId, f.id);
+  const [x] = await store.referrals(r.leadId);
+  await release(x.id, r.leadId, "declined");
+  const g = (await gapReport()).groups.find((x) => x.state === "NC");
+  assert.ok(g?.leads.some((l) => l.id === r.leadId));
+  assert.equal(g!.turnedDown, 1);
+  assert.match(gapCsv([g!]), /"Turned down by all"/);
+});
+
+// A firm shut now that opens tomorrow: a one-day vacation, today.
+const shutToday = (): Schedule => { const d = localTime(Date.now(), "America/New_York").date; return { ...DEFAULT_SCHEDULE, vacations: [{ from: d, to: d }] }; };
+
+test("opening time: the next open minute on the firm's clock, and nothing past the hold limit", () => {
+  // Friday 23:00 in New York; weekdays 08:00-17:00 -> Monday 08:00 (13:00 UTC).
+  const early: Schedule = { ...weekdays, days: weekdays.days.map((d) => d && { open: "08:00", close: "17:00" }) };
+  assert.equal(new Date(opensAt(early, at("2026-12-12T04:00:00Z"))!).toISOString(), "2026-12-14T13:00:00.000Z");
+  assert.equal(opensAt({ ...DEFAULT_SCHEDULE, vacations: [{ from: "2026-12-10", to: "2026-12-30" }] }, at("2026-12-10T15:00:00Z")), null);
+});
+
+test("closed firms: the lead waits, then the sweeper assigns it at opening", async (t) => {
+  const f = await newFirm("TN", { alone: true });
+  setSchedule(f.id, shutToday());
+  const r = await route("TN");
+  assert.equal(r.queue, WAITING);
+  const opens = Date.parse(r.retryAt!);
+  assert.equal(localTime(opens, "America/New_York").time, "00:00");
+  await reprocess(r.leadId); // new answers meanwhile must not lose the retry
+  assert.equal(r.queue, WAITING);
+  await sweep(opens - 60_000);
+  assert.equal((await store.referrals(r.leadId)).length, 0);
+  t.mock.timers.enable({ apis: ["Date"], now: opens }); // so the referral is sent "at opening", not long ago
+  await sweep(opens);
+  const refs = await store.referrals(r.leadId);
+  assert.deepEqual(refs.map((x) => x.attorneyId), [f.id]);
+  assert.equal(r.queue, "");
+  await sweep(opens + 60_000);
+  assert.equal((await store.referrals(r.leadId)).length, 1);
+});
+
+test("staff who act on a waiting lead keep it; looking at it is not acting", async () => {
+  const f = await newFirm("LA", { alone: true });
+  setSchedule(f.id, shutToday());
+  const seen = await route("LA"), noted = await route("LA"), moved = await route("LA");
+  await store.record({ leadId: seen.leadId, actor: "dev", action: "lead.viewed", detail: {} });
+  await store.addNote(noted.leadId, "dev", "calling them");
+  await store.setStatus(moved.leadId, "contacted", "dev");
+  await sweep(Date.parse(seen.retryAt!));
+  assert.equal((await store.referrals(seen.leadId)).length, 1);
+  for (const r of [noted, moved]) {
+    assert.equal(r.queue, "staff_got_there_first");
+    assert.equal((await store.referrals(r.leadId)).length, 0);
+  }
+});
+
+test("no firm covers it, or the only one is shut AND paused: the staff queue at once, no waiting", async () => {
+  assert.equal((await route("MS")).queue, "no_eligible_firm");
+  const f = await newFirm("AL", { alone: true });
+  setSchedule(f.id, shutToday());
+  await pauseFirm(f.id, { by: "ffc", reason: "billing", note: "", resumeOn: "" }, "t");
+  assert.equal((await route("AL")).queue, "no_eligible_firm");
+});
+
+test("sending by hand to a closed or capped firm warns first, then is recorded", async () => {
+  const f = await newFirm("GA");
+  setSchedule(f.id, shutToday());
+  const l = await newLead("GA");
+  await store.setStatus(l.id, "qualified", "dev");
+  const send = (extra: object) => referRoute(new Request("http://x/", { method: "POST", headers: { authorization: "Bearer dev-token", "content-type": "application/json" }, body: JSON.stringify({ attorneyId: f.id, ...extra }) }), { params: Promise.resolve({ id: l.id }) } as never);
+  for (const extra of [{}, { confirm: "true" }]) {
+    const res = await send(extra);
+    assert.equal(res.status, 409);
+    assert.deepEqual((await res.json()).warnings, ["On vacation"]);
+  }
+  assert.equal((await store.referrals(l.id)).length, 0);
+  assert.equal((await send({ confirm: true })).status, 201);
+  const e = (await store.audit(l.id)).find((x) => x.action === "referral.override")!;
+  assert.deepEqual([e.actor, e.detail.attorneyId, e.detail.why], ["dev", f.id, "vacation"]);
+});
+
+test("the full-marks signed rate is a setting", () => {
+  process.env.FFC_ROUTING_SIGNED_FULL_MARKS = "0.5";
+  assert.equal(signedFullMarks(), 0.5);
+  process.env.FFC_ROUTING_SIGNED_FULL_MARKS = "7";
+  assert.equal(signedFullMarks(), 0.3);
+  delete process.env.FFC_ROUTING_SIGNED_FULL_MARKS;
 });

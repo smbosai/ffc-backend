@@ -18,9 +18,12 @@ const map = () => (g.__ffcSchedules ??= new Map());
 export const scheduleOf = (attorneyId: string): Schedule => map().get(attorneyId) ?? DEFAULT_SCHEDULE;
 export const setSchedule = (attorneyId: string, s: Schedule) => { map().set(attorneyId, s); };
 
+const formats = new Map<string, Intl.DateTimeFormat>(); // building one is slow, and opensAt asks thousands of times
+const format = (tz: string) => formats.get(tz) ?? formats.set(tz, new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", weekday: "short" })).get(tz)!;
+
 /** The date, weekday and time on the firm's own clock. */
 export function localTime(now: number, tz: string): { date: string; day: number; time: string } {
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", weekday: "short" }).formatToParts(now).map((x) => [x.type, x.value]));
+  const p = Object.fromEntries(format(tz).formatToParts(now).map((x) => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, day: DAYS.indexOf(p.weekday as (typeof DAYS)[number]), time: `${p.hour}:${p.minute}` };
 }
 
@@ -30,6 +33,15 @@ export function closedNow(s: Schedule, now: number): "vacation" | "outside_hours
   if (s.always) return null;
   const span = s.days[t.day];
   return span && t.time >= span.open && t.time < span.close ? null : "outside_hours";
+}
+
+/** A lead is only held for an opening this close (a weekend plus a holiday). Anything later goes to staff. */
+export const MAX_HOLD_MS = 4 * 86_400_000;
+
+/** The first minute after `from` when the firm is open, or null if there is none within the hold limit. */
+export function opensAt(s: Schedule, from: number): number | null {
+  for (let t = Math.floor(from / 60_000 + 1) * 60_000; t <= from + MAX_HOLD_MS; t += 60_000) if (!closedNow(s, t)) return t;
+  return null;
 }
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;

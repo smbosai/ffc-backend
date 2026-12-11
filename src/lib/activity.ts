@@ -2,11 +2,12 @@
 // below picks it out, and codes must look like codes, so free text (and with it personal data) cannot leak through.
 import { MOVE_REASONS } from "./moves";
 import { PAUSE_REASONS } from "./receiving";
+import { BLOCKER_LABEL } from "./routing/router-labels";
 import { SPAM_CLEAR_REASONS, SPAM_LABEL, STATUS_LABEL, type AuditAction, type AuditEvent } from "./types";
 
 export const ACTIVITY_ACTIONS = [
   "attorney.created", "attorney.updated", "firm.schedule_changed", "firm.paused", "firm.resumed", "billing.terms_published", "billing.terms_accepted",
-  "billing.charged", "billing.credited", "billing.voided", "referral.created", "referral.confirmed_by_staff", "practice.revoked",
+  "billing.charged", "billing.credited", "billing.voided", "referral.created", "referral.override", "referral.confirmed_by_staff", "practice.revoked",
   "lead.status_changed", "lead.move_reason", "lead.spam_cleared",
 ] as const satisfies readonly AuditAction[];
 export const ACTIVITY_LIMIT = 100;
@@ -50,6 +51,7 @@ export function describe(events: AuditEvent[], who: (actor: string) => string, f
         change = `${money(d.cents?.replace(/^-/, ""))} ${code(d.type)}`;
         break;
       case "referral.created": title = "Lead sent to firm"; change = code(d.method) && `By ${code(d.method)}`; break;
+      case "referral.override": title = "Sent despite a warning"; change = (d.why ?? "").split(",").map((w) => label(BLOCKER_LABEL, w)).filter(Boolean).join(", "); break;
       case "referral.confirmed_by_staff": title = "Referral: waiting → acknowledged"; change = `Confirmed by ${code(d.how)}`; break;
       case "practice.revoked":
         title = "Firm access: on → removed";

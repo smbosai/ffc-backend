@@ -1,5 +1,6 @@
 // Coverage gaps: leads no firm could take, grouped for recruiting. Judged against firms as they are now (business
 // hours: at the time the lead came in). Nothing here carries a name, phone, email or any free text.
+import { referralState } from "../practice/referral-state";
 import { covers } from "../referrals";
 import { PRACTICES, STATES, practiceSlug } from "../practices";
 import { store } from "../store";
@@ -11,6 +12,7 @@ export interface NearMiss { attorneyId: string; firm: string; blocker: Blocker; 
 export interface Gap {
   state: string; practice: string; practiceName: string; language: Lang;
   total: number; last30: number; previous30: number;
+  turnedDown: number; // of `total`: every firm that got it declined or let it expire, and no other firm can take it
   leads: { id: string; createdAt: string }[]; // newest first
   nearMisses: NearMiss[]; // firms that fit except for one thing
 }
@@ -26,19 +28,24 @@ export async function gapReport(now: number = Date.now()): Promise<GapReport> {
   const groups = new Map<string, Gap>();
   let unknown = 0;
   for (const l of await store.list({})) {
-    if (!counts(l, now) || (await store.referrals(l.id)).length) continue;
+    if (!counts(l, now)) continue;
+    // A lead every firm declined or let expire comes back unassigned: that is the strongest gap there is.
+    const refs = await store.referrals(l.id);
+    if (refs.some((r) => !referralState(r.id).revokedAt)) continue;
+    const tried = new Set(refs.map((r) => r.attorneyId));
     const practice = l.source.practice || practiceSlug("", l.accidentType);
     const known = PRACTICES.find((p) => p.slug === practice);
     if (l.state && !(STATES as readonly string[]).includes(l.state)) continue; // a state we do not serve is not a gap
     if (!l.state || !known) { unknown++; continue; }
     const wanted = { ...l, source: { ...l.source, practice } };
-    const fit = firms.filter((a) => covers(a, wanted)).map((a) => ({ a, blockers: blockersOf(a.id, byFirm.get(a.id) ?? [], now, Date.parse(l.createdAt)) }));
+    const fit = firms.filter((a) => !tried.has(a.id) && covers(a, wanted)).map((a) => ({ a, blockers: blockersOf(a.id, byFirm.get(a.id) ?? [], now, Date.parse(l.createdAt)) }));
     if (fit.some((x) => !x.blockers.length)) continue; // somebody could take it
     const key = `${l.state}|${practice}|${l.language}`;
-    const g = groups.get(key) ?? { state: l.state, practice, practiceName: known.name, language: l.language, total: 0, last30: 0, previous30: 0, leads: [], nearMisses: [] };
+    const g = groups.get(key) ?? { state: l.state, practice, practiceName: known.name, language: l.language, total: 0, last30: 0, previous30: 0, turnedDown: 0, leads: [], nearMisses: [] };
     groups.set(key, g);
     const age = now - Date.parse(l.createdAt);
     g.total++;
+    if (refs.length && refs.every((r) => (r.outcome === "declined" || r.outcome === "expired") && !referralState(r.id).excused)) g.turnedDown++;
     if (age < 30 * DAY) g.last30++; else if (age < 60 * DAY) g.previous30++;
     g.leads.push({ id: l.id, createdAt: l.createdAt });
     for (const { a, blockers } of fit) {
@@ -55,7 +62,7 @@ export async function gapReport(now: number = Date.now()): Promise<GapReport> {
 export function gapCsv(groups: Gap[]): string {
   // A cell starting with = + - @ would run as a formula in a spreadsheet.
   const cell = (v: string | number) => { const s = String(v); return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`; };
-  const rows = [["State", "Accident type", "Language", `Leads (${GAP_DAYS} days)`, "Last 30 days", "30 days before", "Near misses"],
-    ...groups.map((g) => [g.state, g.practiceName, g.language.toUpperCase(), g.total, g.last30, g.previous30, g.nearMisses.map((m) => `${m.firm}: ${BLOCKER_LABEL[m.blocker]} (${m.leads})`).join("; ")])];
+  const rows = [["State", "Accident type", "Language", `Leads (${GAP_DAYS} days)`, "Last 30 days", "30 days before", "Turned down by all", "Near misses"],
+    ...groups.map((g) => [g.state, g.practiceName, g.language.toUpperCase(), g.total, g.last30, g.previous30, g.turnedDown, g.nearMisses.map((m) => `${m.firm}: ${BLOCKER_LABEL[m.blocker]} (${m.leads})`).join("; ")])];
   return rows.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
 }

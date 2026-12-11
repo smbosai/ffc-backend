@@ -3,6 +3,8 @@ import { isFinal } from "@/lib/messaging/followups";
 import { unread } from "@/lib/messaging/threads";
 import { referralState } from "@/lib/practice/referral-state";
 import { practicesOn } from "@/lib/practice/store";
+import { manualWarnings } from "@/lib/routing/router";
+import { BLOCKER_LABEL } from "@/lib/routing/router-labels";
 import { store } from "@/lib/store";
 import { requireStaff, json, unauthorized, unavailable } from "@/lib/session";
 import { parseReferral } from "@/lib/validate";
@@ -35,7 +37,12 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/r
   try { body = await req.json(); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
   const r = parseReferral(body);
   if (!r.ok) return json({ ok: false, error: r.error }, 422);
-  const out = await store.refer((await ctx.params).id, r.value.attorneyId, actor.id, r.value);
+  const { id } = await ctx.params;
+  // Hours and caps only hold back automatic assignment. A person may send anyway, after being told, and it is recorded.
+  const unavailableNow = practicesOn() ? await manualWarnings(r.value.attorneyId) : [];
+  if (unavailableNow.length && (body as { confirm?: unknown }).confirm !== true)
+    return json({ ok: false, error: "firm_unavailable", warnings: unavailableNow.map((b) => BLOCKER_LABEL[b]) }, 409);
+  const out = await store.refer(id, r.value.attorneyId, actor.id, r.value);
   if (out === "no_lead" || out === "no_attorney") return json({ ok: false, error: "not_found" }, 404);
   if (out === "no_consent") return json({ ok: false, error: "consent_required" }, 409);
   if (out === "do_not_contact") return json({ ok: false, error: "do_not_contact" }, 409);
@@ -47,5 +54,6 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/r
   if (out === "paused") return json({ ok: false, error: "attorney_paused" }, 409);
   if (out === "no_terms") return json({ ok: false, error: "terms_not_accepted" }, 409);
   if (out === "not_a_match") return json({ ok: false, error: "attorney_not_a_match" }, 409);
+  if (unavailableNow.length) await store.record({ leadId: id, actor: actor.id, action: "referral.override", detail: { attorneyId: r.value.attorneyId, why: unavailableNow.join(",") } });
   return json({ ok: true, referral: out }, 201);
 }
