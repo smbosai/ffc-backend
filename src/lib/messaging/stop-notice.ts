@@ -6,7 +6,7 @@ import { isLive } from "../types";
 import { addMessage, thread } from "./threads";
 
 // [COUNSEL] to confirm this wording.
-export const STOP_NOTICE = "The client has asked FaultFreeClaims to stop contacting them. Please take this into account in how you contact them.";
+export const STOP_NOTICE = "The person we referred to you has asked FaultFreeClaims to stop contacting them. Please take this into account in how you contact them.";
 
 /** Once per referral, on every referral a firm still holds. */
 export async function tellFirmsOfStop(leadId: string, actor: string): Promise<void> {
