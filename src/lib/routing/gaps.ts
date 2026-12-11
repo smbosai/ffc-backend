@@ -29,7 +29,8 @@ export async function gapReport(now: number = Date.now()): Promise<GapReport> {
   const firms = await store.attorneys(), byFirm = await referralsByFirm();
   const groups = new Map<string, Gap>();
   let unknown = 0;
-  for (const l of await store.list({})) {
+  // Never the screen list: a database caps it, and the oldest gaps would drop out without a word.
+  for (const l of await store.everyLead(new Date(now - GAP_DAYS * DAY).toISOString())) {
     if (!counts(l, now)) continue;
     // A lead every firm declined or let expire comes back unassigned: that is the strongest gap there is.
     const refs = await store.referrals(l.id);

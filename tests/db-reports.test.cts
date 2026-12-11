@@ -6,6 +6,7 @@ import { useTestDb } from "../src/db";
 import * as schema from "../src/db/schema";
 import { allCalls, callIndex, purgeCalls, recordCall, saveTrackingNumbers, trackingNumbers } from "../src/lib/calls";
 import { conversions, conversionSettings, DEFAULT_SETTINGS, saveConversionSettings } from "../src/lib/reports/conversions";
+import { gapReport } from "../src/lib/routing/gaps";
 import { clickCases, leadContacts, reportCases } from "../src/lib/reports/read";
 import { removeSpend, saveSpend, spendEntries } from "../src/lib/reports/spend";
 import { store } from "../src/lib/store";
@@ -95,4 +96,41 @@ test("past the inbox's 500: reports, the export and call matching still see ever
   // One of their other requests, with no click of its own, still rules them out.
   await env.db.insert(schema.leads).values(row(5000, { duplicateOf: oldest.id, consentProofs: [] }));
   assert.deepEqual((await conversions()).filter((c) => c.leadId === oldest.id), []);
+});
+
+test("past 500 rows: the staff list pages with a true total, coverage gaps see every lead, TEST leads are in nothing", async () => {
+  const day = 86_400_000;
+  const base = (await store.page({})).total;
+  const row = (i: number, over: Partial<typeof schema.leads.$inferInsert> = {}) => ({
+    createdAt: new Date(Date.now() - 5 * day - i * 1000), name: `FAKE Page ${i}`, phone: `557${String(i).padStart(7, "0")}`, email: "", language: "en" as const, accidentType: "Car Accidents", state: "MS", city: "", bestTime: "" as const,
+    where: "", description: "", consentGiven: true, consentVersion: "2026-12-v1", consentText: "x", consentIp: "", consentUserAgent: "", consentAt: new Date(), consentSourceUrl: "", sourceUrl: "", sourceChannel: "website" as const, sourcePractice: "car-accidents", utm: {}, ...over,
+  });
+  for (let i = 0; i < 620; i += 200) await env.db.insert(schema.leads).values(Array.from({ length: Math.min(200, 620 - i) }, (_, k) => row(i + k)));
+  // The same instant on many rows must not skip or repeat one across a page edge.
+  await env.db.insert(schema.leads).values(Array.from({ length: 40 }, (_, k) => row(900 + k, { createdAt: new Date(Date.now() - 6 * day) })));
+
+  const seen = new Set<string>();
+  let after: string | undefined, pages = 0;
+  for (;;) {
+    const p = await store.page({}, after);
+    assert.equal(p.total, base + 660);
+    for (const l of p.leads) { assert.ok(!seen.has(l.id)); seen.add(l.id); }
+    pages++;
+    if (!p.next) break;
+    after = p.next;
+  }
+  assert.deepEqual([seen.size, pages > 1], [base + 660, true]);
+  assert.equal((await store.page({ state: "MS" })).total, 660);
+  assert.equal((await gapReport()).groups.find((g) => g.state === "MS")?.total, 660);
+
+  // A go-live check: qualified, with a click and a number that would match a call.
+  const [t] = await env.db.insert(schema.leads).values(row(5000, { createdAt: new Date(), status: "qualified", utm: { ffc_test: "yes" } as never, clickIds: { gclid: "Cj0KCQ-test-lead" } })).returning();
+  await env.db.insert(schema.auditEvents).values({ leadId: t.id, actor: "staff", action: "lead.status_changed", detail: { from: "new", to: "qualified" } });
+  for (const ids of [await reportCases(), await clickCases()]) assert.ok(!ids.some((c) => c.lead.id === t.id));
+  assert.ok(!(await leadContacts()).some((l) => l.id === t.id));
+  assert.ok(!(await conversions()).some((c) => c.leadId === t.id));
+  assert.ok(!(await store.everyLead("")).some((l) => l.id === t.id));
+  assert.equal((await store.page({})).total, base + 660);
+  assert.equal((await store.page({ includeTest: true })).total, base + 661); // the inbox alone shows it
+  assert.equal(await store.refer(t.id, "00000000-0000-4000-8000-000000000000", "t", { fields: null, method: "portal", note: "" }), "test_lead");
 });

@@ -1,6 +1,6 @@
 // THE one read behind the reports. Sample data walks the store and the in-memory referral facts; with a database it is
 // leads, their referrals and their report audit rows are read a page at a time (no per-lead round trips).
-import { and, asc, eq, gt, gte, inArray, isNotNull, or, type SQL } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../../db";
 import { attorneys, auditEvents, leads as leadTable, referrals } from "../../db/schema";
 import { billedCents } from "../billing/ledger";
@@ -9,6 +9,7 @@ import { usingDatabase } from "../mode";
 import { referralState } from "../practice/referral-state";
 import { iso, toLead, toReferral } from "../repo/rows";
 import { store } from "../store";
+import { TEST_KEY } from "../test-lead";
 import type { AuditEvent, Lead, Referral } from "../types";
 
 /** Fees charged are not in the database yet (the ledger slice): show no money there rather than $0. */
@@ -38,13 +39,15 @@ async function everyPage<T extends { id: string }>(page: (after: string | null) 
     after = rows[rows.length - 1].id;
   }
 }
-const leadRows = (where?: SQL) => everyPage((after) => db().select().from(leadTable).where(and(where, after ? gt(leadTable.id, after) : undefined)).orderBy(asc(leadTable.id)).limit(PAGE));
+// A go-live check (TEST lead) is in no report, export or call match.
+const notTest = sql`(${leadTable.utm} ->> ${TEST_KEY}) is distinct from 'yes'`;
+const leadRows = (where?: SQL) => everyPage((after) => db().select().from(leadTable).where(and(where, notTest, after ? gt(leadTable.id, after) : undefined)).orderBy(asc(leadTable.id)).limit(PAGE));
 
 /** Every lead's number and date, from `since` on: what matching a call needs, and no more. */
 export async function leadContacts(since = ""): Promise<{ id: string; phone: string; createdAt: string }[]> {
   if (!usingDatabase()) return (await store.list({})).filter((l) => l.createdAt >= since);
   const rows = await everyPage((after) => db().select({ id: leadTable.id, phone: leadTable.phone, createdAt: leadTable.createdAt }).from(leadTable)
-    .where(and(since ? gte(leadTable.createdAt, new Date(since)) : undefined, after ? gt(leadTable.id, after) : undefined)).orderBy(asc(leadTable.id)).limit(PAGE));
+    .where(and(since ? gte(leadTable.createdAt, new Date(since)) : undefined, notTest, after ? gt(leadTable.id, after) : undefined)).orderBy(asc(leadTable.id)).limit(PAGE));
   return rows.map((r) => ({ id: r.id, phone: r.phone, createdAt: iso(r.createdAt) }));
 }
 

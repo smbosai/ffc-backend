@@ -15,16 +15,16 @@ export async function GET(req: Request) {
   if (!actor) return unauthorized(req);
   const q = new URL(req.url).searchParams;
   const lang = q.get("language");
-  const leads = await store.list({
+  const { leads, total, next } = await store.page({
     status: parseStatus(q.get("status")) ?? undefined,
     state: q.get("state")?.toUpperCase() || undefined,
     practice: q.get("practice") || undefined,
     language: lang && (LANGS as readonly string[]).includes(lang) ? (lang as Lang) : undefined,
     includeTest: true, // the inbox shows test leads, with their badge
-  });
+  }, q.get("after") ?? undefined);
   // Audit who listed what (counts and filter names only, never lead data).
   await store.record({ leadId: null, actor: actor.id, action: "lead.listed", detail: { count: String(leads.length), filters: [...q.keys()].join(",") } });
-  return json({ ok: true, leads });
+  return json({ ok: true, leads, total, next });
 }
 
 export async function POST(req: Request) {
