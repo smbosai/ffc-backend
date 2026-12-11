@@ -1,10 +1,20 @@
-import { termsOk } from "./billing/terms";
-import { isReceiving } from "./receiving";
 import type { Attorney, Lead, ShareableField } from "./types";
 
 /** Pure matching rules (accident types are practice slugs, compared with the lead's normalised practice), shared by both stores. States and languages must match; empty cities/types mean "all". */
-export function matchAttorneys(all: Attorney[], l: Lead): Attorney[] {
-  return all.filter((a) => isReceiving(a.id) && termsOk(a.id) && covers(a, l));
+export const FIRM_BLOCK_LABEL = { inactive: "Account is off", paused: "Paused", no_terms: "Terms not accepted", not_a_match: "Does not cover this lead", no_license: "No license for this state" } as const;
+export type FirmBlock = keyof typeof FIRM_BLOCK_LABEL;
+export interface FirmCan { paused: boolean; terms: boolean; licensed: boolean } // licensed: for the lead's state
+
+/**
+ * THE answer to "may this firm be sent this lead at all", used by sending (both stores) and by the match list, so they
+ * cannot disagree. Hours and caps are not here: they are warnings a person can confirm past (router manualWarnings).
+ */
+export function firmBlock(a: Attorney, l: Lead, f: FirmCan): FirmBlock | null {
+  if (!a.active) return "inactive";
+  if (f.paused) return "paused";
+  if (!f.terms) return "no_terms";
+  if (!covers(a, l)) return "not_a_match";
+  return f.licensed ? null : "no_license";
 }
 
 /** The firm's account is on and its coverage fits the lead, whatever else may be stopping it today. */

@@ -21,7 +21,7 @@ import { usingDatabase } from "./mode";
 import { referBlock } from "./moves";
 import { DbStore } from "./store-db";
 import { PRACTICE_SLUGS, practiceSlug } from "./practices";
-import { matchAttorneys, snapshotOf } from "./referrals";
+import { snapshotOf, covers, firmBlock, type FirmBlock } from "./referrals";
 
 export interface IntakeMeta { ip: string; userAgent: string; key?: string; actor?: string /* staff id when a person typed it in */ }
 
@@ -74,6 +74,9 @@ export interface LeadStore {
   createAttorney(input: AttorneyInput, actor: string): Promise<Attorney>;
   updateAttorney(id: string, patch: Partial<AttorneyInput>, actor: string): Promise<Attorney | null>;
   /** Active attorneys whose states/cities/types/languages cover this lead. */
+  /** Every firm whose coverage fits, with what would stop sending to it (null = it can be sent). */
+  firmStanding(lead: Lead): Promise<{ attorney: Attorney; block: FirmBlock | null }[]>;
+  /** The firms this lead can be sent to now. */
   matches(lead: Lead): Promise<Attorney[]>;
   /** Snapshots the chosen fields, records the referral, moves the lead to sent_to_attorney. */
   refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string; alsoReason?: string }): Promise<Referral | "erased" | "referrals_off" | "no_lead" | "no_attorney" | "test_lead" | "no_consent" | "represented" | "inactive" | "paused" | "no_terms" | "not_a_match" | "needs_review" | "not_qualified" | "do_not_contact" | "possible_spam" | "already_referred" | "other_firm" | "duplicate" | "no_license">;
@@ -411,7 +414,9 @@ class MemoryStore implements LeadStore {
     await this.record({ leadId: null, actor, action: "attorney.updated", detail });
     return a;
   }
-  async matches(l: Lead) { return matchAttorneys([...this._attorneys.values()], l); }
+  private can(a: Attorney, l: Lead) { return { paused: !isReceiving(a.id), terms: termsOk(a.id), licensed: licenceOk(a.id, l.state) }; }
+  async firmStanding(l: Lead) { return [...this._attorneys.values()].filter((a) => covers(a, l)).map((a) => ({ attorney: a, block: firmBlock(a, l, this.can(a, l)) })); }
+  async matches(l: Lead) { return (await this.isDoNotContact(l.phone)) ? [] : (await this.firmStanding(l)).filter((x) => !x.block).map((x) => x.attorney); }
   async refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string; alsoReason?: string }) {
     const l = this.leads.get(leadId); if (!l) return "no_lead" as const;
     const a = this._attorneys.get(attorneyId); if (!a) return "no_attorney" as const;
@@ -424,11 +429,7 @@ class MemoryStore implements LeadStore {
     const others = new Set(this.members(l).filter((x) => x !== l).map((x) => x.id));
     if (this._referrals.some((r) => others.has(r.leadId) && isLiveReferral(r))) return "duplicate" as const;
     const block = referBlock(l); if (block) return block; // has a lawyer, or not qualified yet
-    if (!a.active) return "inactive" as const;
-    if (!isReceiving(a.id)) return "paused" as const;
-    if (!termsOk(a.id)) return "no_terms" as const;
-    if (!matchAttorneys([a], l).length) return "not_a_match" as const; // must cover the lead's state, language, type, city
-    if (!licenceOk(a.id, l.state)) return "no_license" as const;
+    const blocked = firmBlock(a, l, this.can(a, l)); if (blocked) return blocked;
     const live = liveBlock(this._referrals.filter((x) => x.leadId === leadId), a.id, o.alsoReason); if (live) return live; // no await from here to the push
     const fields = o.fields ?? DEFAULT_SHARED;
     const r: Referral = { id: uid(), leadId, attorneyId, firm: a.firm, sentAt: now(), sentBy: actor, method: o.method, sharedFields: fields, snapshot: snapshotOf(l, fields), outcome: "pending", outcomeAt: null, note: o.note };
