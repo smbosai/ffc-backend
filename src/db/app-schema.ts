@@ -86,6 +86,13 @@ export const intakeHits = pgTable("intake_hits", {
   count: integer("count").notNull(),
 });
 
+// Health checks: heartbeats, alert settings and recent alerts. No personal data.
+export const opsState = pgTable("ops_state", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 // Attorney clients we refer leads to. Matching uses states (required), cities / accident types (empty = all), languages.
 export const attorneys = pgTable("attorneys", {
   id: uuid("id").primaryKey().defaultRandom(),
