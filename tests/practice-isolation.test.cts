@@ -242,8 +242,8 @@ test("every API handler checks who is calling", () => {
   const walk = (d: string): string[] => readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : [join(d, n)]));
   const root = join(__dirname, "..", "src", "app", "api", "v1");
   // Public by nature: they ARE the sign-in or invite step.
-  // billing/webhook and webhooks/callrail are called by those services: their signature is the check.
-  const open = new Set(["auth/login/route.ts", "practice/login/route.ts", "practice/two-factor/verify/route.ts", "practice/two-factor/enrol/route.ts", "practice/invites/accept/route.ts", "billing/webhook/route.ts", "webhooks/callrail/route.ts"]);
+  // billing/webhook and webhooks/callrail are called by those services: their signature is the check. health says only up or down.
+  const open = new Set(["auth/login/route.ts", "practice/login/route.ts", "practice/two-factor/verify/route.ts", "practice/two-factor/enrol/route.ts", "practice/invites/accept/route.ts", "billing/webhook/route.ts", "webhooks/callrail/route.ts", "health/route.ts"]);
   for (const f of walk(root).filter((p) => p.endsWith("route.ts"))) {
     const name = f.slice(root.length + 1);
     if (open.has(name)) continue;
@@ -251,6 +251,6 @@ test("every API handler checks who is calling", () => {
     assert.equal(/export (const|\{) *(GET|POST|PATCH|PUT|DELETE)/.test(src), false, `${name}: use "export async function"`);
     const handlers = src.split(/export async function /).slice(1);
     assert.ok(handlers.length, name);
-    for (const h of handlers) assert.match(h, name.startsWith("practice/") ? /requirePractice\(/ : name.startsWith("cron/") ? /isCron\(/ : name === "leads/chat/route.ts" ? /isIntake\(/ : name === "smoke/route.ts" ? /isSmoke\(/ : /requireStaff\(/, `${name}: ${h.slice(0, 20)}`);
+    for (const h of handlers) assert.match(h, name.startsWith("practice/") ? /requirePractice\(/ : name.startsWith("cron/") ? /isCron\(/ : name === "leads/chat/route.ts" || name === "intake/fallback-ping/route.ts" ? /isIntake\(/ : name === "smoke/route.ts" ? /isSmoke\(/ : /requireStaff\(/, `${name}: ${h.slice(0, 20)}`);
   }
 });

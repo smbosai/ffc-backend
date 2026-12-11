@@ -8,7 +8,7 @@ import type { AdChannel, CostRow, Spend } from "@/lib/reports/spend";
 
 // Labels are repeated here because lib/reports/spend is server code.
 const LABEL: Record<AdChannel, string> = { google_ads: "Google Ads", meta: "Meta", lsa: "Local Services (LSA)", other: "Other ads" };
-const usd = (cents: number) => `${cents < 0 ? "−" : ""}$${(Math.abs(cents) / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+const usd = (cents: number) => `${cents < 0 ? "−" : ""}$${(Math.abs(cents) / 100).toLocaleString("en-US", { minimumFractionDigits: Math.abs(cents) % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 const month = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 
 export function AdCosts({ costs, spend, onChange }: { costs: CostRow[]; spend: Spend[]; onChange: () => void }) {
