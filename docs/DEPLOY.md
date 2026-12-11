@@ -101,8 +101,10 @@ It prints counts only, adds nothing already listed, and is safe to run again (on
 the key it writes nothing. Delete the file.
 
 ## 4. Database roles (the audit log is insert-only)
-The consent seals are only tamper-evident if the app cannot change the audit table. Migrations run as the owner; the app
-runs as `ffc_app`. Create the role **in SQL** (psql or the SQL editor), not in the Neon console: console-made roles join
+The consent seals are only tamper-evident if the app cannot change the audit table. **`ffc_app` must not own any table:**
+an owner can drop the insert-only triggers and grant itself the rights back. A separate owner role holds the **database,
+the `public` schema and every table** (whoever owns the schema or the database can drop a table without owning it) and
+runs the migrations; the app runs as `ffc_app`, which gets only the grants below. Create the role **in SQL** (psql or the SQL editor), not in the Neon console: console-made roles join
 `neon_superuser`, which can write everything. *Not yet run against Neon: check the result below.*
 ```sql
 CREATE ROLE ffc_app LOGIN PASSWORD '<generated, from the password manager>';
@@ -121,8 +123,23 @@ SELECT has_table_privilege('ffc_app','audit_events','UPDATE'), has_table_privile
 SELECT has_schema_privilege('ffc_app','public','CREATE'), pg_has_role('ffc_app','neon_superuser','member');
 SELECT count(*) FROM pg_tables WHERE tableowner = 'ffc_app';
 ```
+Ownership proof (all must be `0`; it also catches `ffc_app` being a *member* of an owning role):
+```sql
+SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')
+   AND pg_has_role('ffc_app', tableowner, 'member');
+SELECT count(*) FROM pg_proc WHERE proname = 'ffc_insert_only' AND pg_has_role('ffc_app', proowner, 'member');
+SELECT count(*) FROM pg_namespace WHERE nspname = 'public' AND pg_has_role('ffc_app', nspowner, 'member');
+SELECT count(*) FROM pg_database WHERE datname = current_database() AND pg_has_role('ffc_app', datdba, 'member');
+```
 - [ ] Run **after** the first migration.
-- [ ] Insert-only tables today: `audit_events`. Slice 3 adds terms and acceptances. The default privileges above grant
+- [ ] Connect with the exact string put in `FFC_LEADS_DATABASE_URL` and run `SELECT current_user;` → `ffc_app`. The owner's
+      string is only for migrations and never goes into Vercel.
+- [ ] After the migration that creates `firm_terms` and `terms_acceptances` (database slice 2):
+      `REVOKE UPDATE, DELETE, TRUNCATE ON firm_terms, terms_acceptances FROM ffc_app;` then repeat the first check row for
+      both, and `SELECT tgrelid::regclass, tgname FROM pg_trigger WHERE tgfoid = 'ffc_insert_only'::regproc;` → 4 rows.
+- [ ] `ffc_maintenance` is the only role the triggers let delete. Create it separately (`CREATE ROLE ffc_maintenance
+      NOLOGIN;`), never grant it to `ffc_app`, never give the app its password. Nothing uses it until a purge is built.
+- [ ] Insert-only tables today: `audit_events`. Database slice 2 adds `firm_terms` and `terms_acceptances`. The default privileges above grant
       UPDATE and DELETE on every new table, so **each migration that creates an insert-only table carries its own
       `REVOKE`** (guarded, so it also runs where `ffc_app` does not exist), **plus a trigger** that raises on UPDATE or
       DELETE as a second layer. The audit trigger is planned in `db-step.md`, not built yet. Security checks both.
@@ -184,7 +201,22 @@ Order matters: a production website with these branches and **no** working intak
 3. `coderb/ai-chat` stays unmerged or flag off until the chat has a database and counsel approval.
 4. The website's `CONSENT_VERSION` must exist in the leads app's `src/lib/consent.ts`; an unknown version is rejected.
 
+## CallRail (when Carlos has the admin login; steps in `callrail.md`)
+- **Do not point CallRail at a database deployment until the calls table exists:** calls are refused there, CallRail never
+  resends, so they are lost.
+- At hookup, make **one real test call** and see it appear on `/calls`.
+
 ## 8. Smoke test (fake person only: "TEST Smoke", a 555-01xx number, an address you control)
+**Scripted go-live check** (needs `codera/smoke` in the leads app and `codera/smoke-passthrough` on the website; run it
+after the website is published):
+1. Set `FFC_SMOKE_TOKEN` (random, 32+ characters) on the **leads app only**, then redeploy it.
+2. From the leads repo, with the token in a temporary env file outside the repository (not typed on the command line):
+   `FFC_SMOKE_SITE_URL=https://faultfreeclaims.com FFC_SMOKE_APP_URL=https://<leads app> node --env-file=<temp env file> scripts/smoke.mjs`
+3. Expect **PASS on every step** and `RESULT: PASS`. It leaves one closed lead marked TEST. If the lead step fails, look
+   in the fallback mailbox for "Smoke Test".
+4. Once it passes, **remove `FFC_SMOKE_TOKEN` from Vercel, redeploy**, and delete the temporary file.
+
+Then by hand:
 1. `curl -s -o /dev/null -w '%{http_code}\n' https://<leads>/api/v1/leads` → **401** (503 = a variable is missing).
 2. The same for `/api/v1/cron/retention` → **401**.
 3. Sign in as the first admin: two-factor set-up is demanded before anything else, and the next sign-in asks for the
@@ -204,6 +236,8 @@ Once `coderb/db-slices` is deployed to a Neon test branch, with fake data, QA ch
 3. **A firm write** (`firmRepo`, for example saving a license): saved with its audit row. If no screen calls it yet,
    run it from a script against the test branch.
 4. No "connection" or "pool" errors in the logs after a burst of these.
+5. Database slice 2: **two sends of the same lead at the same moment** (two firms) → exactly one referral; the other is
+   refused. The locks have never run on Neon.
 
 ## 9. Rollback
 - **Code:** Vercel → Deployments → promote the last good one. This does not undo variables or migrations, and does not

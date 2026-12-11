@@ -1,4 +1,5 @@
 "use client";
+import { isTestLead } from "@/lib/test-lead";
 import Link from "next/link";
 import { use, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -73,6 +74,7 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
       <main className="pb-safe flex flex-col gap-4 p-3 pb-8">
         <div className="flex items-center justify-between"><StatusBadge status={l.status} />
           <span className="text-xs text-slate-500">{new Date(l.createdAt).toLocaleString()}</span></div>
+        {isTestLead(l) && <p role="status" className="rounded-lg border border-violet-400 bg-violet-50 p-3 text-sm text-violet-900">TEST lead from the go-live check. Not a real person: it is never sent to a firm or counted in reports.</p>}
         {l.spamSuspect && <SpamHold lead={l} onChanged={load} />}
         {l.doNotContact ? (
           <p className="rounded-lg bg-red-100 p-3 text-sm font-semibold text-red-900">Do not contact: this person asked us to stop. Do not call, text or email.</p>
