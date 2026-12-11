@@ -108,7 +108,7 @@ export default function Portal({ samplePassword, devKey, database = false }: { s
           <TabsContent value="devices"><Devices database={database} /></TabsContent>
           <TabsContent value="leads">
             {me.referrals.length === 0 && <p className="p-2 text-sm text-muted-foreground">No leads have been referred to your firm yet.</p>}
-            <ul className="flex flex-col gap-3">{me.referrals.map((r) => <li key={r.id} id={`ref-${r.id}`} className={focus === r.id ? "rounded-xl ring-2 ring-primary" : ""}><LeadRow row={r} database={database} owner={me.role === "owner"} now={now} reload={load} /></li>)}</ul>
+            <ul className="flex flex-col gap-3">{me.referrals.map((r) => <li key={r.id} id={`ref-${r.id}`} className={focus === r.id ? "rounded-xl ring-2 ring-primary" : ""}><LeadRow row={r} owner={me.role === "owner"} now={now} reload={load} /></li>)}</ul>
           </TabsContent>
           {!database && <TabsContent value="alerts"><AlertSettings /></TabsContent>}
           {me.role === "owner" && <TabsContent value="billing"><Billing onAccepted={load} termsOnly={database} /></TabsContent>}
@@ -120,7 +120,7 @@ export default function Portal({ samplePassword, devKey, database = false }: { s
   );
 }
 
-function LeadRow({ row, database, owner, now, reload }: { row: Row; database: boolean; owner: boolean; now: number; reload: () => Promise<void> }) {
+function LeadRow({ row, owner, now, reload }: { row: Row; owner: boolean; now: number; reload: () => Promise<void> }) {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [note, setNote] = useState("");
   const [msg, setMsg] = useState("");

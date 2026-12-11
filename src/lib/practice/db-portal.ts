@@ -9,6 +9,7 @@ import { usingDatabase } from "../mode";
 import { leadRef, statusOf } from "../billing/rows";
 import { isFinal, type UpdateKind } from "../messaging/update-rules";
 import { firmThreads, unreadCounts, visibleToFirm } from "../repo/threads";
+import { openDispute } from "../repo/disputes";
 import { firmRepo, type Db } from "../repo/firm";
 import { chargesByReferral, firmCharges } from "../repo/ledger";
 import { firmReferrals } from "../repo/referrals";
@@ -113,6 +114,7 @@ export function databasePortal(actor: PracticeActor) {
         return { versions, ledger };
       });
     },
+    dispute: (chargeId: string, note: string) => withTxDb((d) => openDispute(d as unknown as Db, firm, chargeId, note, me)),
     async accept(version: number, hash: string, meta: { ip: string; userAgent: string }) {
       const out = await withTxDb((d) => termsRepo(d as unknown as Db, firm).accept(version, hash, { memberId: actor.memberId, ...meta }));
       return out === "already" ? "ok" : out === "changed" ? "text_changed" : out;

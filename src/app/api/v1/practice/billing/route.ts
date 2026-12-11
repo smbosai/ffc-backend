@@ -7,7 +7,6 @@ import { clientMeta, json } from "@/lib/session";
 // Owners only: their own firm's terms and charges (the firm id comes from the session).
 const refuse = (actor: { memberRole: string }) => (actor.memberRole !== "owner" ? json({ ok: false, error: "owner_only" }, 403) : billingOn() || usingDatabase() ? null : json({ ok: false, error: "not_available" }, 404));
 
-// With a database: terms and accepting them. Charges and disputes arrive with the ledger.
 export async function GET(req: Request) {
   const actor = usingDatabase() ? await databaseFirmUser(req) : await requirePractice(req);
   if (!actor) return noPractice();
@@ -22,10 +21,9 @@ export async function POST(req: Request) {
   if (no) return no;
   const b = await req.json().catch(() => null);
   if (b?.action === "dispute") {
-    if (usingDatabase()) return json({ ok: false, error: "not_available" }, 404);
     const note = typeof b.note === "string" ? b.note.trim().slice(0, 1000) : "";
     if (typeof b.chargeId !== "string" || !note) return json({ ok: false, error: "invalid_body" }, 422);
-    const done = await practiceBilling(actor).dispute(b.chargeId, note);
+    const done = await (usingDatabase() ? databasePortal(actor) : practiceBilling(actor)).dispute(b.chargeId, note);
     if (done === "not_found") return json({ ok: false, error: done }, 404);
     return done === "ok" ? json({ ok: true }) : json({ ok: false, error: done }, done === "has_contact" ? 422 : 409);
   }

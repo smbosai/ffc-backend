@@ -1,5 +1,7 @@
 import { db } from "@/db";
 import { charges } from "@/lib/billing/ledger";
+import { leadRef } from "@/lib/billing/rows";
+import { openDisputes } from "@/lib/repo/disputes";
 import type { Db } from "@/lib/repo/firm";
 import { staffUnread } from "@/lib/repo/threads";
 import { closeLicenceTask, licencesDue, licenceTasks } from "@/lib/licence-tasks";
@@ -17,8 +19,9 @@ export async function GET(req: Request) {
   const down = unavailable(); if (down) return down;
   const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
-  // With a database: unread firm messages and the license work. Late updates and disputes are still sample-only.
-  if (!practicesOn()) return json({ ok: true, unread: usingDatabase() ? await staffUnread(db() as unknown as Db, actor.id) : [], overdue: [], disputes: [], ...(usingDatabase() ? { licenseTasks: await licenceTasks(), licensesDue: await licencesDue() } : { licenseTasks: [], licensesDue: [] }) });
+  // With a database: unread firm messages, disputes and the license work. Late updates are still sample-only.
+  const open = usingDatabase() && actor.role === "admin" ? (await openDisputes(db() as unknown as Db)).rows.map(({ referralId, ...d }) => ({ ...d, ref: leadRef(referralId) })) : [];
+  if (!practicesOn()) return json({ ok: true, unread: usingDatabase() ? await staffUnread(db() as unknown as Db, actor.id) : [], overdue: [], disputes: open, ...(usingDatabase() ? { licenseTasks: await licenceTasks(), licensesDue: await licencesDue() } : { licenseTasks: [], licensesDue: [] }) });
   startSweeper(); // reminders are posted by the sweeper, never by a read
   const threads: { leadId: string; referralId: string; firm: string; count: number }[] = [];
   for (const l of await store.list({}))

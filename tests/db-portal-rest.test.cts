@@ -266,3 +266,36 @@ test("each person sees and signs out only their own devices", async () => {
   assert.equal((await X.devices.GET(as(second))).status, 401);
   assert.equal((await devices(colleague)).length, 1, "a colleague stays signed in");
 });
+
+test("disputes: only the firm's own owner, once, no contact details; FFC adjusts with a new row; erasure blanks the words", async () => {
+  const firm = await newFirm("FAKE Dispute Firm"), other = await newFirm("FAKE Onlooker Firm");
+  const owner = await person(firm, "b-owner@example.com", "owner"), intake = await person(firm, "b-intake@example.com", "staff");
+  const onlooker = await person(other, "b-other@example.com", "owner");
+  await acceptTerms(owner);
+  await acceptTerms(onlooker);
+  const lead = await qualified(), ref = await send(lead, firm);
+  await say(owner, ref, { action: "acknowledge" });
+  const ledger = async () => (await (await R.billing.GET(as(owner))).json()).ledger as { id: string; type: string; status: string; amountCents: number; dispute: { note: string; resolution: string } | null }[];
+  const [fee] = await ledger();
+  assert.deepEqual([fee.type, fee.status, fee.amountCents], ["lead_fee", "accrued", 10000]);
+  const dispute = (t: string, note = "FAKE this was not a real case", chargeId = fee.id) => R.billing.POST(as(t, { action: "dispute", chargeId, note }));
+
+  assert.equal((await dispute(onlooker)).status, 404);
+  assert.equal((await dispute(intake)).status, 403);
+  assert.equal((await dispute(owner, "x", "not-an-id")).status, 404);
+  assert.equal((await dispute(owner, `call ${(await L.store.store.get(lead))!.phone}`)).status, 422);
+  assert.equal((await dispute(owner)).status, 200);
+  assert.equal((await dispute(owner)).status, 409);
+
+  const D = require("../src/lib/repo/disputes") as typeof import("../src/lib/repo/disputes");
+  const plain = L.db.db() as never;
+  assert.deepEqual((await D.openDisputes(plain)).rows.filter((x) => x.attorneyId === firm).map((x) => x.amountCents), [10000]);
+  assert.equal(await D.resolveDispute(plain, other, fee.id, "void", 0, "", "admin1"), "not_found", "the firm in the address must own the charge");
+  assert.equal(await D.resolveDispute(plain, firm, fee.id, "adjust", 10000, "", "admin1"), "bad_amount");
+  assert.equal(await D.resolveDispute(plain, firm, fee.id, "adjust", 4000, "FAKE agreed", "admin1"), "ok");
+  assert.deepEqual((await ledger()).map((c) => [c.type, c.amountCents]).sort(), [["adjustment", -6000], ["lead_fee", 10000]]);
+
+  await L.store.store.eraseLead(lead, "admin1", { requestedBy: "person", channel: "email", verification: "known_phone", note: "", neverContact: false } as never);
+  const after = (await ledger()).find((c) => c.type === "lead_fee")!;
+  assert.deepEqual([after.dispute!.note, after.dispute!.resolution, after.amountCents], [repo().ERASED_MESSAGE, "adjusted", 10000]);
+});

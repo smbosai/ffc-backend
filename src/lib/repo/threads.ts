@@ -6,6 +6,7 @@ import { auditEvents, firmMessages, firmNotes, leads, messageReads, referrals, u
 import { checkUpdate, isFinal, OUTCOME_OF, updateText, type UpdateKind } from "../messaging/update-rules";
 import { containsContact } from "../messaging/threads";
 import { isLive, type AuditAction, type ReferralOutcome } from "../types";
+import { eraseDisputeNotes } from "./disputes";
 import type { Db } from "./firm";
 import { lockCase } from "./referrals";
 
@@ -147,6 +148,7 @@ export const staffUnread = async (db: Db, staffId: string) =>
 
 /** Part of a deletion request, in its transaction: what people typed goes; our own fixed notices stay. */
 export async function eraseThreadRows(tx: Db, leadId: string) {
+  await eraseDisputeNotes(tx, [leadId], ERASED_MESSAGE);
   const ids = (await tx.select({ id: referrals.id }).from(referrals).where(eq(referrals.leadId, leadId))).map((x) => x.id);
   if (!ids.length) return;
   await tx.update(firmMessages).set({ body: ERASED_MESSAGE }).where(and(inArray(firmMessages.referralId, ids), ne(firmMessages.from, "system")));
