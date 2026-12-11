@@ -32,6 +32,10 @@ export function ring(from: string, lang: "en" | "es"): Call {
   return c;
 }
 
+export function eraseCalls(numbers: string[]) {
+  const mine = new Set(numbers.map((n) => n.replace(/\D/g, "").slice(-10)).filter(Boolean));
+  for (const c of state().calls) if (mine.has(c.from.replace(/\D/g, "").slice(-10))) { c.from = ""; c.notes = ""; }
+}
 export const getCall = (id: string) => state().calls.find((c) => c.id === id) ?? null;
 export const mask = (n: string) => `(•••) •••-••${n.replace(/\D/g, "").slice(-2)}`;
 export const view = (c: Call, me: string): CallView => {

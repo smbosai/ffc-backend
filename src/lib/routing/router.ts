@@ -189,10 +189,12 @@ async function feedFirst(dup: Lead) {
 export async function processLead(leadId: string): Promise<Routing | null> {
   const s = state();
   const lead = await store.get(leadId);
-  if (!lead || s.records.has(leadId)) return s.records.get(leadId) ?? null;
+  if (!lead || lead.erasure || s.records.has(leadId)) return s.records.get(leadId) ?? null;
   const r: Routing = { leadId, submittedAt: lead.createdAt, qualifiedAt: null, assignedAt: null, acknowledgedAt: null, outcome: "error", reasons: [], attorneyId: "", firm: "", queue: "", reassigned: 0 };
   s.records.set(leadId, r); // claimed before any await below, so a second run does nothing
   try {
+    // Saved, not routed: staff decide whether the new consent lifts the earlier stop.
+    if (lead.newAfterStop) return await toQueue(r, "asked_to_stop_before");
     if (lead.duplicateOf) await feedFirst(lead);
     const q = qualify(lead);
     r.outcome = q.outcome; r.reasons = q.reasons;
@@ -286,11 +288,11 @@ export async function release(referralId: string, leadId: string, why: "expired"
 }
 
 /** Staff moved the lead out of Sent/Signed: every firm holding it loses access for good. No automatic reassignment. */
-export async function withdraw(leadId: string, actor: string, detail: Record<string, string>): Promise<number> {
+export async function withdraw(leadId: string, actor: string, detail: Record<string, string>, only: (ref: Referral) => boolean = () => true): Promise<number> {
   let n = 0;
   for (const ref of await store.referrals(leadId)) {
     const st = referralState(ref.id);
-    if (st.revokedAt) continue;
+    if (st.revokedAt || !only(ref)) continue;
     st.revokedAt = new Date(Date.now()).toISOString(); // claimed before any await
     await store.setReferralOutcome(ref.id, "withdrawn", actor);
     await creditOnWithdraw(ref, detail.reason ?? "", actor);

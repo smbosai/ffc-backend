@@ -31,7 +31,7 @@ export async function warmCalls(now: number = Date.now()): Promise<WarmCall[]> {
   const found = (await Promise.all([...waiting.keys()].map((id) => store.get(id)))).filter((l): l is Lead => Boolean(l));
   // Asked, not read off the lead: the database store does not put do-not-contact on the lead it returns.
   const dnc = await Promise.all(found.map((l) => store.isDoNotContact(l.phone)));
-  const leads = found.filter((l, i) => !dnc[i] && HELD_STATUSES.includes(l.status));
+  const leads = found.filter((l, i) => !dnc[i] && !l.erasure && HELD_STATUSES.includes(l.status));
   // The same order as every other call list (it also leaves out do-not-contact). It ranks "new" leads, so say so here.
   const items = callbackOrder(leads.map((l) => ({ ...l, status: "new" as const })), new Date(now)).map((l) => {
     const r = waiting.get(l.id)!;

@@ -1,7 +1,8 @@
 import { alertAssigned } from "@/lib/alerts/ladder";
+import { ALSO_REASONS } from "@/lib/types";
 import { billingStatus } from "@/lib/billing/ledger";
 import { isFinal } from "@/lib/messaging/followups";
-import { containsContact, unread } from "@/lib/messaging/threads";
+import { unread } from "@/lib/messaging/threads";
 import { referralState } from "@/lib/practice/referral-state";
 import { practicesOn } from "@/lib/practice/store";
 import { endHoldIfTaken, manualWarnings, startSweeper } from "@/lib/routing/router";
@@ -39,11 +40,10 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/r
   const r = parseReferral(body);
   if (!r.ok) return json({ ok: false, error: r.error }, 422);
   const { id } = await ctx.params;
-  // "Send to another firm too" is an admin decision, with a reason that carries no contact details.
+  // "Send to another firm too" is an admin decision, with a reason from the fixed list (never free text: the log is permanent).
   if (r.value.alsoReason) {
     if (actor.role !== "admin") return forbidden();
-    const lead = await store.get(id);
-    if (lead && containsContact(r.value.alsoReason, lead)) return json({ ok: false, error: "reason_has_contact" }, 422);
+    if (!Object.hasOwn(ALSO_REASONS, r.value.alsoReason)) return json({ ok: false, error: "invalid_reason" }, 422);
   }
   // Hours and caps only hold back automatic assignment. A person may send anyway, after being told, and it is recorded.
   const unavailableNow = practicesOn() ? await manualWarnings(r.value.attorneyId) : [];
@@ -53,6 +53,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/r
   if (out === "referrals_off") return json({ ok: false, error: "referrals_off" }, 409);
   if (out === "no_lead" || out === "no_attorney") return json({ ok: false, error: "not_found" }, 404);
   if (out === "no_consent") return json({ ok: false, error: "consent_required" }, 409);
+  if (out === "erased") return json({ ok: false, error: "erased" }, 409);
   if (out === "do_not_contact") return json({ ok: false, error: "do_not_contact" }, 409);
   if (out === "duplicate") return json({ ok: false, error: "duplicate_case" }, 409);
   if (out === "needs_review") return json({ ok: false, error: "ai_review_required" }, 409);

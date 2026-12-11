@@ -25,6 +25,10 @@ export const leadRef = (referralId: string) => `R-${createHash("sha256").update(
 export const charges = (attorneyId: string) => [...rows().values()].filter((c) => c.attorneyId === attorneyId).sort((a, b) => b.at.localeCompare(a.at));
 /** What this referral has been billed, net of credits and adjustments. Billed, not necessarily paid. */
 export const billedCents = (referralId: string) => [...rows().values()].filter((c) => c.referralId === referralId && c.status !== "void").reduce((n, c) => n + c.amountCents, 0);
+/** Free text only: amounts and rows stay. */
+export function eraseDisputeText(leadId: string) {
+  for (const c of rows().values()) if (c.leadId === leadId && c.dispute) { c.dispute.note = ""; c.dispute.resolutionNote = ""; }
+}
 export const chargeOf = (referralId: string, type: ChargeType) => rows().get(`${referralId}:${type}`) ?? null;
 
 const note = (c: Charge, actor: string, action: "billing.charged" | "billing.credited" | "billing.voided") =>

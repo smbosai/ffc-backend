@@ -9,8 +9,11 @@ import { db } from "@/db";
 import { aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
 import { referBlock } from "./moves";
 import { liveBlock, auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
+import { isNewAfterStop, STOP_ACTIONS, stoppedAt, type StopEvent } from "./dnc";
+import type { AuditAction } from "./types";
+import { ERASED_NAME, ERASED_TEXT, PERSONAL_FIELDS, type DeletionRequest } from "./types";
 import { clickIdCutoff } from "./click-ids";
-import { answersProof, consentProof } from "./consent-proof";
+import { answersProof, consentProof, dncHash } from "./consent-proof";
 import type { AttorneyInput, IntakeInput, QualifierPatch } from "./validate";
 import { practiceSlug } from "./practices";
 import { matchAttorneys, snapshotOf } from "./referrals";
@@ -18,6 +21,9 @@ import type { IntakeMeta, LeadStore } from "./store";
 
 type Row = typeof leads.$inferSelect;
 const iso = (d: Date) => d.toISOString();
+
+const noQuery = (url: string) => url.split(/[?#]/)[0];
+const dncNumber = (phone: string) => phone.replace(/\D/g, "").slice(-10);
 
 function toLead(r: Row): Lead {
   return {
@@ -29,6 +35,7 @@ function toLead(r: Row): Lead {
     policeReport: r.policeReport as Lead["policeReport"], accidentWhen: r.accidentWhen as Lead["accidentWhen"], otherPartyType: r.otherPartyType as Lead["otherPartyType"], otherPartyCompany: r.otherPartyCompany, spamSuspect: r.spamSuspect as Lead["spamSuspect"], qualifiedAt: r.qualifiedAt ? iso(r.qualifiedAt) : null, qualifiedBy: r.qualifiedBy as Lead["qualifiedBy"],
     consent: { given: r.consentGiven, version: r.consentVersion, text: r.consentText, ip: r.consentIp, userAgent: r.consentUserAgent, at: iso(r.consentAt), sourceUrl: r.consentSourceUrl },
     consentProofs: r.consentProofs,
+    erasure: r.erasure ?? undefined,
     source: {
       url: r.sourceUrl, state: r.state, city: r.city, practice: r.sourcePractice, lang: r.language as Lead["language"],
       utm: r.utm as Lead["source"]["utm"], channel: r.sourceChannel as Lead["source"]["channel"],
@@ -63,12 +70,13 @@ export class DbStore implements LeadStore {
       f.practice && eq(leads.sourcePractice, f.practice), f.language && eq(leads.language, f.language),
     ].filter(Boolean) as ReturnType<typeof eq>[];
     const rows = await db().select().from(leads).where(c.length ? and(...c) : undefined).orderBy(desc(leads.createdAt)).limit(500);
-    return rows.map(toLead);
+    const events = await this.stops();
+    return rows.map((r) => this.marked(toLead(r), events));
   }
   async get(id: string) {
     if (!uuidRe.test(id)) return null;
     const [r] = await db().select().from(leads).where(eq(leads.id, id));
-    return r ? toLead(r) : null;
+    return r ? this.marked(toLead(r), await this.stops()) : null;
   }
   async completeIntake(key: string, answers: Answers, formId = "get-started-step2") {
     const [row] = await db().select().from(leads).where(eq(leads.intakeKey, key));
@@ -173,7 +181,55 @@ export class DbStore implements LeadStore {
     return rows.map((e) => ({ id: e.id, leadId: e.leadId, actor: e.actor, action: e.action as AuditEvent["action"], detail: e.detail, at: iso(e.at) }));
   }
   // Not built: needs the by-number DNC table (roadmap, with the DB tables). Nothing writes an opt-out in DB mode yet.
-  async isDoNotContact(): Promise<boolean> { return false; }
+  private async stops(): Promise<StopEvent[]> {
+    const rows = await db().select({ e: auditEvents, phone: leads.phone }).from(auditEvents).leftJoin(leads, eq(leads.id, auditEvents.leadId))
+      .where(inArray(auditEvents.action, [...STOP_ACTIONS])).orderBy(asc(auditEvents.at));
+    return rows.map(({ e, phone }) => ({ action: e.action, at: iso(e.at), leadId: e.leadId ?? "", number: dncNumber(phone ?? ""), hash: (e.detail as Record<string, string>).phone ?? "" }));
+  }
+  async isDoNotContact(phone: string): Promise<boolean> {
+    return stoppedAt(await this.stops(), dncNumber(phone), dncHash(phone)) !== null;
+  }
+  private marked(l: Lead, events: StopEvent[]): Lead {
+    const stop = stoppedAt(events, dncNumber(l.phone), dncHash(l.phone));
+    return { ...l, doNotContact: Boolean(l.erasure) || stop !== null, newAfterStop: stop !== null && isNewAfterStop(l, stop, events) ? stop : undefined };
+  }
+  async clearStop(leadId: string, actor: string, verification: string) {
+    const l = await this.get(leadId);
+    if (!l?.newAfterStop) return false;
+    await this.record({ leadId, actor, action: "dnc.cleared", detail: { verification, phone: dncHash(l.phone) } });
+    return true;
+  }
+  // One transaction (neon-http runs a batch as one), the "erased" marker last: a failure changes nothing, and a retry works.
+  async eraseLead(leadId: string, actor: string, request: DeletionRequest, tasks: string[] = []) {
+    const l = await this.get(leadId);
+    if (!l) return false;
+    const hash = request.neverContact || (await this.isDoNotContact(l.phone)) ? dncHash(l.phone) : "";
+    const log = (action: AuditAction, detail: Record<string, string>) => db().insert(auditEvents).values({ leadId, actor, action, detail });
+    const shared = await db().select().from(referrals).where(eq(referrals.leadId, leadId));
+    const { utm_term: _term, utm_content: _content, ...utm } = l.source.utm; // eslint-disable-line @typescript-eslint/no-unused-vars
+    const { note: _note, ...codes } = request; // eslint-disable-line @typescript-eslint/no-unused-vars
+    await db().batch([
+      log("consent.pii_erased", {}),
+      log("lead.erased", { requestedBy: request.requestedBy, channel: request.channel, verification: request.verification }),
+      ...(hash ? [log("dnc.hashed", { phone: hash })] : []),
+      db().update(notes).set({ body: ERASED_TEXT }).where(eq(notes.leadId, leadId)),
+      db().update(aiSuggestions).set({ fields: {}, unmapped: {}, transcript: [] }).where(eq(aiSuggestions.leadId, leadId)),
+      db().update(aiSuggestions).set({ status: "rejected" }).where(and(eq(aiSuggestions.leadId, leadId), eq(aiSuggestions.status, "pending"))),
+      ...shared.map((r) => {
+        const snapshot = { ...r.snapshot };
+        for (const k of PERSONAL_FIELDS) if (snapshot[k]) snapshot[k] = ERASED_TEXT;
+        return db().update(referrals).set({ snapshot, note: "" }).where(eq(referrals.id, r.id));
+      }),
+      ...tasks.map((body) => db().insert(notes).values({ leadId, author: actor, body })),
+      db().update(leads).set({
+        name: ERASED_NAME, phone: "", email: "", where: "", description: "", otherPartyCompany: "", consentUserAgent: "", consentIp: "", utm,
+        sourceUrl: noQuery(l.source.url), consentSourceUrl: noQuery(l.consent.sourceUrl),
+        consentProofs: (l.consentProofs ?? []).map(({ record, hash: sealed }) => ({ record, hash: sealed })), clickIds: null,
+        erasure: { ...codes, at: new Date().toISOString(), by: actor }, updatedAt: new Date(),
+      }).where(eq(leads.id, leadId)),
+    ]);
+    return true;
+  }
   // Duplicate cases are sample mode only: they need a duplicate_of column (migration after review).
   async caseOf(leadId: string) { const l = await this.get(leadId); return l ? [l] : []; }
   async duplicateCandidates(): Promise<Lead[]> { return []; }
@@ -235,6 +291,7 @@ export class DbStore implements LeadStore {
   async updateQualifier(id: string, patch: QualifierPatch, actor: string) {
     if (!uuidRe.test(id)) return null;
     const before = await this.get(id);
+    if (before?.erasure) return null;
     const { accidentDate, ...rest } = patch;
     const [r] = await db().update(leads).set({
       ...rest, ...(rest.accidentType !== undefined ? { sourcePractice: practiceSlug("", rest.accidentType) } : {}), ...(accidentDate !== undefined ? { accidentDate: accidentDate || null } : {}),
@@ -270,6 +327,8 @@ export class DbStore implements LeadStore {
     const lead = await this.get(leadId); if (!lead) return "no_lead" as const;
     const a = await this.attorney(attorneyId); if (!a) return "no_attorney" as const;
     if (!lead.consent.given) return "no_consent" as const;
+    if (lead.erasure) return "erased" as const;
+    if (await this.isDoNotContact(lead.phone)) return "do_not_contact" as const;
     if ((await this.audit(leadId)).some((e) => e.action === "sms.opt_out")) return "do_not_contact" as const; // per lead; a by-number store comes with texting
     const [pending] = await db().select({ id: aiSuggestions.id }).from(aiSuggestions).where(and(eq(aiSuggestions.leadId, leadId), eq(aiSuggestions.status, "pending"))).limit(1);
     if (pending) return "needs_review" as const; // AI answers not yet reviewed by staff

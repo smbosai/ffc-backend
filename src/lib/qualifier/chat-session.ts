@@ -34,6 +34,12 @@ function sessions(): Map<string, Session> {
   return m;
 }
 
+export function eraseChat(leadId: string) {
+  const m = sessions();
+  for (const [k, s] of m) if (s.leadId === leadId) m.delete(k);
+  const kept = old().filter((s) => s.leadId !== leadId);
+  old().splice(0, old().length, ...kept);
+}
 export const transcriptFor = (leadId: string) => [...old(), ...sessions().values()].filter((s) => s.leadId === leadId).map((s) => ({ end: s.state.end, lang: s.state.lang, transcript: s.state.transcript }));
 
 /** Step 2 rules (website lead, not referred, inside the window), and not a lead staff already finished with. */
