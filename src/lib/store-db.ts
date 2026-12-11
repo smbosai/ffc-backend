@@ -1,9 +1,10 @@
 import { canComplete, emptyOnly } from "./intake-complete";
 import type { Answers } from "./validate";
+import { ACTIVITY_ACTIONS } from "./activity";
 import { firmAudit } from "./firm-audit";
 import { isReceiving } from "./receiving";
 import { termsOk } from "./billing/terms";
-import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ne, sql, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
 import { referBlock } from "./moves";
@@ -130,6 +131,12 @@ export class DbStore implements LeadStore {
   async audit(leadId: string): Promise<AuditEvent[]> {
     if (!uuidRe.test(leadId)) return [];
     const rows = await db().select().from(auditEvents).where(eq(auditEvents.leadId, leadId)).orderBy(asc(auditEvents.at));
+    return rows.map((e) => ({ id: e.id, leadId: e.leadId, actor: e.actor, action: e.action as AuditEvent["action"], detail: e.detail, at: iso(e.at) }));
+  }
+  async activity(of: { leadId: string } | { attorneyId: string }, limit: number): Promise<AuditEvent[]> {
+    if ("leadId" in of && !uuidRe.test(of.leadId)) return [];
+    const about = "leadId" in of ? eq(auditEvents.leadId, of.leadId) : sql`${auditEvents.detail}->>'attorneyId' = ${of.attorneyId}`;
+    const rows = await db().select().from(auditEvents).where(and(inArray(auditEvents.action, [...ACTIVITY_ACTIONS]), about)).orderBy(desc(auditEvents.at)).limit(limit);
     return rows.map((e) => ({ id: e.id, leadId: e.leadId, actor: e.actor, action: e.action as AuditEvent["action"], detail: e.detail, at: iso(e.at) }));
   }
   // Not built: needs the by-number DNC table (roadmap, with the DB tables). Nothing writes an opt-out in DB mode yet.

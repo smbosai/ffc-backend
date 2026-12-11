@@ -1,0 +1,62 @@
+// The admin "Activity" view: audit events as short old -> new sentences. Nothing from an event is shown unless a line
+// below picks it out, and codes must look like codes, so free text (and with it personal data) cannot leak through.
+import { MOVE_REASONS } from "./moves";
+import { PAUSE_REASONS } from "./receiving";
+import { SPAM_CLEAR_REASONS, SPAM_LABEL, STATUS_LABEL, type AuditAction, type AuditEvent } from "./types";
+
+export const ACTIVITY_ACTIONS = [
+  "attorney.created", "attorney.updated", "firm.paused", "firm.resumed", "billing.terms_published", "billing.terms_accepted",
+  "billing.charged", "billing.credited", "billing.voided", "referral.created", "referral.confirmed_by_staff", "practice.revoked",
+  "lead.status_changed", "lead.move_reason", "lead.spam_cleared",
+] as const satisfies readonly AuditAction[];
+export const ACTIVITY_LIMIT = 100;
+
+export interface ActivityItem { id: string; at: string; who: string; title: string; change: string; leadId: string | null; firm: string }
+
+const code = (v: string | undefined) => (v && /^[A-Za-z0-9_.-]{1,40}$/.test(v) ? v.replace(/_/g, " ") : "");
+const label = (map: Record<string, string>, v: string | undefined) => (v && Object.hasOwn(map, v) ? map[v] : code(v));
+const money = (cents: string | undefined) => (/^\d+$/.test(cents ?? "") ? `$${(Number(cents) / 100).toFixed(2)}` : "?");
+const FEES = [["leadFee", "lead fee"], ["signedFee", "signed fee"], ["monthlyFee", "monthly fee"]] as const;
+
+/** `events` newest first. `who` and `firm` turn ids into names. */
+export function describe(events: AuditEvent[], who: (actor: string) => string, firm: (attorneyId: string) => string): ActivityItem[] {
+  const terms = new Map<string, Record<string, string>>(); // last terms published per firm, for old -> new
+  return [...events].reverse().map((e) => {
+    const d = e.detail, id = d.attorneyId ?? "";
+    let title = e.action as string, change = "";
+    switch (e.action) {
+      case "attorney.created": title = "Firm added"; break;
+      case "attorney.updated":
+        title = "Firm details changed";
+        change = d.changes ? d.changes.replace(/ -> /g, " → ") : `Edited: ${(d.fields ?? "").split(",").map(code).filter(Boolean).join(", ")}`;
+        break;
+      case "firm.paused":
+        title = "Receiving leads: ON → OFF";
+        change = [`${d.by === "firm" ? "Paused by the firm" : "Paused by FFC"}: ${label(PAUSE_REASONS, d.reason)}`, /^\d{4}-\d{2}-\d{2}$/.test(d.resumeOn ?? "") ? `resumes ${d.resumeOn}` : ""].filter(Boolean).join(", ");
+        break;
+      case "firm.resumed": title = "Receiving leads: OFF → ON"; change = d.why === "resume_date" ? "Resume date reached" : "Switched on"; break;
+      case "billing.terms_published": {
+        const old = terms.get(id);
+        title = old ? `Terms v${code(old.version)} → v${code(d.version)}` : `Terms v${code(d.version)} published`;
+        change = [...FEES.map(([k, n]) => (old && old[k] !== d[k] ? `${n} ${money(old[k])} → ${money(d[k])}` : `${n} ${money(d[k])}`)), code(d.effectiveOn) && `from ${d.effectiveOn}`, d.shortNoticeReason ? "short notice" : ""].filter(Boolean).join(", ");
+        terms.set(id, d);
+        break;
+      }
+      case "billing.terms_accepted": title = `Terms v${code(d.version)} accepted`; break;
+      case "billing.charged": case "billing.credited": case "billing.voided":
+        title = e.action === "billing.charged" ? "Charged" : e.action === "billing.credited" ? "Credited" : "Charge voided";
+        change = `${money(d.cents?.replace(/^-/, ""))} ${code(d.type)}`;
+        break;
+      case "referral.created": title = "Lead sent to firm"; change = code(d.method) && `By ${code(d.method)}`; break;
+      case "referral.confirmed_by_staff": title = "Referral: waiting → acknowledged"; change = `Confirmed by ${code(d.how)}`; break;
+      case "practice.revoked":
+        title = "Firm access: on → removed";
+        change = d.reason ? label(MOVE_REASONS, d.reason) : label({ expired: "No answer in time", declined: "Firm declined", firm_paused: "Firm was paused" }, d.why);
+        break;
+      case "lead.status_changed": title = `Status: ${label(STATUS_LABEL, d.from)} → ${label(STATUS_LABEL, d.to)}`; break;
+      case "lead.move_reason": title = "Reason for the move"; change = label(MOVE_REASONS, d.reason); break;
+      case "lead.spam_cleared": title = "Possible spam → cleared"; change = [label(SPAM_LABEL, d.was), label(SPAM_CLEAR_REASONS, d.reason)].filter(Boolean).join("; "); break;
+    }
+    return { id: e.id, at: e.at, who: who(e.actor), title, change, leadId: e.leadId, firm: id ? firm(id) : "" };
+  }).reverse();
+}
