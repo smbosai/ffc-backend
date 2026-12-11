@@ -138,3 +138,9 @@ test("with auto-assign off, a take-back never moves the lead to another firm: it
   assert.equal(routingRecords().find((r) => r.leadId === id)?.queue, "firm_license_revoked");
   assert.equal((await store.get(id))!.status, "qualified");
 });
+
+test("a suspension can be raised to a disbarment, never lowered", async () => {
+  const id = await licensedFirm("FAKE Raised Firm", "NC");
+  const revoke = async (reason: string) => (await licences(req("dev-token", { revoke: { state: "NC", reason } }), ctx(id))).status;
+  assert.deepEqual([await revoke("suspended"), await revoke("suspended"), await revoke("lapsed"), await revoke("disbarred"), await revoke("suspended")], [200, 404, 404, 200, 404]);
+});
