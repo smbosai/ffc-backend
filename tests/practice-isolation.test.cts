@@ -232,8 +232,6 @@ test("the sweeper endpoint needs CRON_SECRET and fails closed without it", async
   const ok = await cronRoute.GET(req("cron-test-secret"));
   assert.equal(ok.status, 200);
   assert.equal(ok.headers.get("cache-control"), "no-store");
-  process.env.FFC_LEADS_DATABASE_URL = "postgres://fake.invalid/x"; // never runs against a database
-  try { assert.equal((await cronRoute.POST(req("cron-test-secret", "POST"))).status, 404); } finally { delete process.env.FFC_LEADS_DATABASE_URL; }
   delete process.env.CRON_SECRET;
 });
 

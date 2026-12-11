@@ -120,7 +120,7 @@ test("the daily purge removes only what has expired", async () => {
   await db.insert(schema.intakeHits).values([{ key: "old", windowStart: at(-2 * DAY), count: 1 }, { key: "new", windowStart: at(0), count: 1 }]);
   await db.insert(schema.rateLimit).values([{ id: "old", key: "203.0.113.1|/x", count: 1, lastRequest: now - 2 * DAY }, { id: "new", key: "203.0.113.2|/x", count: 1, lastRequest: now }]);
   await db.insert(schema.verification).values([{ id: "old", identifier: "a", value: "b", expiresAt: at(-DAY) }, { id: "new", identifier: "c", value: "d", expiresAt: at(DAY) }]);
-  assert.deepEqual(await purgeExpired(db, now), { chats: 0, chatCopies: 0, rateHits: 1, signInLimits: 1, sessions: 0, verifications: 1 });
+  assert.deepEqual(await purgeExpired(db, now), { chats: 0, chatCopies: 0, rateHits: 1, signInLimits: 1, sessions: 0, alertLinks: 0, verifications: 1 });
   assert.equal((await c.states(l.id)).length, 1);
   assert.equal((await purgeExpired(db, now + (chatDays() + 1) * DAY)).chats, 1);
   assert.deepEqual(await c.states(l.id), []);

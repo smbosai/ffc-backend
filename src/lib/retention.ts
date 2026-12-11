@@ -4,6 +4,7 @@
 import { and, eq, lt, sql } from "drizzle-orm";
 import { aiSuggestions, chatSessions, intakeHits, rateLimit, session, verification } from "../db/schema";
 import { CHAT_ACTOR } from "./qualifier/chat-session";
+import { purgeUsedLinks } from "./repo/alerts";
 import type { Db } from "./repo/firm";
 
 /** FFC_CHAT_RETENTION_DAYS, a whole number of days from 1 to 365; anything else means 30. */
@@ -22,6 +23,7 @@ export async function purgeExpired(d: Db, now: number = Date.now()) {
     rateHits: await gone(d.delete(intakeHits).where(lt(intakeHits.windowStart, dayAgo)).returning({ k: intakeHits.key })),
     signInLimits: await gone(d.delete(rateLimit).where(lt(rateLimit.lastRequest, dayAgo.getTime())).returning({ k: rateLimit.id })),
     sessions: await gone(d.delete(session).where(lt(session.expiresAt, new Date(now))).returning({ k: session.id })),
+    alertLinks: await purgeUsedLinks(d, now),
     verifications: await gone(d.delete(verification).where(lt(verification.expiresAt, new Date(now))).returning({ k: verification.id })),
   };
 }

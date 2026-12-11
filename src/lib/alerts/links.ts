@@ -12,16 +12,23 @@ export function makeLink(referralId: string, memberId: string, now = Date.now())
   return `${process.env.FFC_APP_URL ?? ""}/practice#o=${body}.${sign(body)}`;
 }
 
-/** The referral the link points at, spending it; null if forged, expired, used, or made for someone else. */
-export function spendLink(token: string, memberId: string, now = Date.now()): string | null {
+/** What a link says, if it is genuine, in time and made for this member. Whether it was used is the caller's check. */
+export function readLink(token: string, memberId: string, now = Date.now()): { referralId: string; mac: string; expires: number } | null {
   const [body, mac, extra] = token.split(".");
   if (!body || !mac || extra !== undefined) return null;
   const want = Buffer.from(sign(body)), got = Buffer.from(mac);
   if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
   const [referralId, forMember, expires] = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as [string, string, number];
+  return forMember !== memberId || expires < now ? null : { referralId, mac, expires };
+}
+
+/** The referral the link points at, spending it; null if forged, expired, used, or made for someone else. Sample mode
+ * (with a database: ../repo/alerts, spendLinkDb). */
+export function spendLink(token: string, memberId: string, now = Date.now()): string | null {
+  const link = readLink(token, memberId, now);
   const used = state().used;
   for (const [k, until] of used) if (until < now) used.delete(k);
-  if (forMember !== memberId || expires < now || used.has(mac)) return null;
-  used.set(mac, expires);
-  return referralId;
+  if (!link || used.has(link.mac)) return null;
+  used.set(link.mac, link.expires);
+  return link.referralId;
 }

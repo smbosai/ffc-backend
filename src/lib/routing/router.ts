@@ -266,7 +266,7 @@ async function assign(r: Routing, now: number = Date.now()): Promise<Routing> {
  * assignment moves on to the next firm; otherwise, or after MAX_REASSIGNMENTS, the lead goes back to staff.
  */
 export async function release(referralId: string, leadId: string, why: "expired" | "declined", cause: string = why, pausedBy?: "ffc" | "firm"): Promise<boolean> {
-  if (!(await store.revokeReferral(referralId, "system:router", { outcome: why, reason: cause, excused: cause === "firm_paused", pausedBy }))) return false;
+  if (!(await store.revokeReferral(referralId, "system:router", { outcome: why, reason: cause, excused: cause === "firm_paused", pausedBy, unopened: true }))) return false;
   const taken = await store.referral(referralId);
   await store.record({ leadId, actor: "system:router", action: "practice.revoked", detail: { referralId, attorneyId: taken?.attorneyId ?? "", why: cause } });
   const trail = await store.referralTrail(leadId);
