@@ -350,7 +350,7 @@ test("follow-ups: one reminder per step, quiet once the firm speaks, stopped by 
   await sweep(47);
   assert.equal(await reminders(), 0);
   assert.deepEqual(await late(47), []);
-  await sweep(49);
+  await Promise.all([sweep(49), sweep(49)]); // two runners that both saw it due: only one claims the step
   await sweep(50);
   assert.equal(await reminders(), 1, "once per step");
   assert.deepEqual((await late(49)).map((x) => [x.referralId, x.daysSinceAck]), [[ref, 2]], "the unacknowledged one is not a follow-up");

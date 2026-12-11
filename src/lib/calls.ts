@@ -124,10 +124,20 @@ export async function forgetCaller(phone: string) {
   else for (const c of state().calls.values()) if (c.callerHash === hash) { c.callerHash = ""; c.last4 = ""; }
 }
 
-/** Retention (docs/callrail.md): who called is forgotten after 90 days, the call itself after 25 months. */
+/**
+ * How long a call is kept, for tracked calls and the phone console alike: who called for FFC_CALL_NUMBER_DAYS (1 to 365,
+ * else 90), the record for FFC_CALL_RECORD_MONTHS (1 to 60, else 25). [COUNSEL] to confirm.
+ */
+export function callCutoffs(now = Date.now()) {
+  const setting = (name: string, max: number, usual: number) => { const v = Number(process.env[name]); return Number.isInteger(v) && v >= 1 && v <= max ? v : usual; };
+  const gone = new Date(now);
+  gone.setUTCMonth(gone.getUTCMonth() - setting("FFC_CALL_RECORD_MONTHS", 60, 25));
+  return { unnamed: new Date(now - setting("FFC_CALL_NUMBER_DAYS", 365, 90) * 86_400_000), gone };
+}
+
+/** Retention (docs/callrail.md): who called is forgotten first, the call itself much later. */
 export async function purgeCalls(now = Date.now()): Promise<{ forgotten: number; deleted: number }> {
-  const unnamed = new Date(now - 90 * 86_400_000), gone = new Date(now);
-  gone.setUTCMonth(gone.getUTCMonth() - 25);
+  const { unnamed, gone } = callCutoffs(now);
   if (usingDatabase()) {
     const deleted = await db().delete(table).where(lt(table.at, gone)).returning({ id: table.id });
     const forgotten = await db().update(table).set({ callerHash: "", last4: "" }).where(and(lt(table.at, unnamed), or(ne(table.callerHash, ""), ne(table.last4, "")))).returning({ id: table.id });
