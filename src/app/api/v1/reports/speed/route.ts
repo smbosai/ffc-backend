@@ -1,5 +1,6 @@
 import { usingDatabase } from "@/lib/mode";
 import { speedCases, speedReport } from "@/lib/reports/speed";
+import { autoAssignOn } from "@/lib/routing/router";
 import { forbidden, json, requireStaff, unauthorized, unavailable } from "@/lib/session";
 
 // Admin only. Counts, times and lead ids: no claimant details. ?days=7|30|90
@@ -12,5 +13,5 @@ export async function GET(req: Request) {
   const asked = Number(new URL(req.url).searchParams.get("days"));
   const days = [7, 30, 90].includes(asked) ? asked : 30;
   const report = speedReport(await speedCases(), days);
-  return json({ ok: true, days, ...report, missed: report.missed.slice(0, 100), missedTotal: report.missed.length });
+  return json({ ok: true, days, autoAssign: autoAssignOn(), ...report, missed: report.missed.slice(0, 100), missedTotal: report.missed.length });
 }

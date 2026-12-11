@@ -2,8 +2,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 delete process.env.FFC_LEADS_DATABASE_URL;
-import { speedReport, times, type SpeedCase } from "../src/lib/reports/speed";
+import { speedCases, speedReport, times, type SpeedCase } from "../src/lib/reports/speed";
 import { GET } from "../src/app/api/v1/reports/speed/route";
+import { intake } from "../src/lib/intake";
+import { pauseFirm } from "../src/lib/routing/router";
+import { store } from "../src/lib/store";
+import { acceptTerms } from "./terms-helper";
 import type { AuditEvent, Lead } from "../src/lib/types";
 
 const NOW = new Date("2026-12-10T18:00:00Z");
@@ -61,6 +65,37 @@ test("why each miss happened, newest first, with no personal details anywhere", 
   assert.equal(r.groups.Week[0].key, "Week of 2026-12-07");
 });
 
+test("a quick decline is an answer; a firm we paused is not blamed", () => {
+  const declined = { lead: lead(), audit: [], referrals: [{ ...ref("r4", 20, null, 120, "FAKE Firm C"), outcome: "declined" }] } as SpeedCase;
+  const paused = { lead: lead(), audit: [], referrals: [{ ...ref("r5", 20, null, 2000, "FAKE Firm D"), outcome: "expired", excused: true }] } as SpeedCase;
+  const r = speedReport([declined, paused], 30, NOW);
+  assert.deepEqual(r.total.within15, { hit: 1, of: 1 });
+  assert.deepEqual(r.groups.Firm.map((f) => [f.key, f.within15]), [["FAKE Firm C", { hit: 1, of: 1 }], ["FAKE Firm D", { hit: 0, of: 0 }]]);
+  assert.deepEqual(r.total.toAck, { n: 1, median: 120, p90: 120 }); // time to answer = time to decline
+});
+
+test("requests that came in with auto-assign off are counted apart, never as misses", () => {
+  const hand = { lead: lead(), audit: [ev("lead.manual_mode", 0)], referrals: [ref("r6", 600, 700)] } as SpeedCase;
+  const waiting = { lead: lead(), audit: [ev("lead.manual_mode", 0)], referrals: [] } as SpeedCase;
+  const r = speedReport([fast, hand, waiting], 30, NOW);
+  assert.deepEqual([r.total.within90, r.total.toAssign?.n, r.missed.length], [{ hit: 1, of: 1 }, 1, 0]);
+  assert.deepEqual([r.manual.leads, r.manual.toAssign, r.manual.within15], [2, { n: 1, median: 600, p90: 600 }, { hit: 1, of: 1 }]);
+});
+
+test("intake remembers that auto-assign was off, and a pause says who paused", async () => {
+  const made = await intake({ name: "FAKE Hand", phone: "5550100888", consent: true, consentVersion: "2026-12-v1", lang: "en", accidentType: "Car Accidents", source: { url: "https://faultfreeclaims.com/get-started", state: "FL", city: "", practice: "", lang: "en" } }, "website", { ip: "", userAgent: "" } as never);
+  assert.ok(made.ok);
+  assert.ok((await store.audit(made.lead.id)).some((e) => e.action === "lead.manual_mode"));
+
+  const firm = acceptTerms(await store.createAttorney({ firm: "FAKE Paused", contactName: "x", phone: "", email: "", states: ["FL"], cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t"));
+  await store.setStatus(made.lead.id, "qualified", "t");
+  const sent = await store.refer(made.lead.id, firm.id, "t", { fields: null, method: "portal", note: "" });
+  assert.ok(typeof sent === "object", String(sent));
+  await pauseFirm(firm.id, { by: "ffc", reason: "other" as never, note: "", resumeOn: "" }, "t");
+  const row = speedReport(await speedCases(), 30).groups.Firm.find((f) => f.key === "FAKE Paused")!;
+  assert.deepEqual([row.takenBack, row.within15], [{ ffc: 1, firm: 0 }, { hit: 0, of: 0 }]);
+});
+
 test("what firms report, by state and source", () => {
   const f = speedReport(cases, 30, NOW).feedback;
   assert.deepEqual(f.State.map((x) => [x.key, x.signed, x.notSigned, x.reasons]), [["FL", 0, 1, [{ label: "No viable case", n: 1 }]], ["GA", 1, 0, []]]);
@@ -72,5 +107,6 @@ test("admins only", async () => {
   assert.equal((await get("")).status, 401);
   assert.equal((await get("dev-agent-token")).status, 403);
   const ok = await get("dev-token");
-  assert.deepEqual([ok.status, (await ok.json()).days], [200, 7]);
+  const body = await ok.json();
+  assert.deepEqual([ok.status, body.days, body.autoAssign], [200, 7, false]); // tests are not a dev server
 });

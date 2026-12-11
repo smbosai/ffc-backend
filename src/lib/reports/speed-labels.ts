@@ -7,5 +7,5 @@ export type MissReason = keyof typeof MISS_REASONS;
 
 export interface Times { n: number; median: number; p90: number }
 export interface Share { hit: number; of: number }
-export interface SpeedRow { key: string; leads: number; within90: Share; within15: Share; toAssign: Times | null; toAck: Times | null; toOutcome: Times | null }
+export interface SpeedRow { key: string; leads: number; within90: Share; within15: Share; toAssign: Times | null; toAck: Times | null; toOutcome: Times | null; takenBack?: { ffc: number; firm: number } }
 export type { SpeedReport } from "./speed";

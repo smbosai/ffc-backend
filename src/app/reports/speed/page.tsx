@@ -7,7 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api } from "@/lib/client";
 import { MISS_REASONS, type Share, type SpeedReport, type Times } from "@/lib/reports/speed-labels";
 
-type Data = SpeedReport & { days: number; missedTotal: number };
+type Data = SpeedReport & { days: number; missedTotal: number; autoAssign: boolean };
 
 const span = (s: number) => (s < 1 ? "<1s" : s < 120 ? `${s}s` : s < 7200 ? `${Math.round(s / 60)}m` : s < 172800 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`);
 const both = (t: Times | null) => (t ? `${span(t.median)} / ${span(t.p90)}` : "–");
@@ -40,11 +40,17 @@ export default function Page() {
       <div className="flex gap-2" role="group" aria-label="Period">{[7, 30, 90].map((d) => <Button key={d} variant={pill(days === d)} aria-pressed={days === d} className="min-h-11" onClick={() => setDays(d)}>{d} days</Button>)}</div>
       {failed && <p role="alert" className="text-sm">Could not load the report. Admins only, and not yet available with a database.</p>}
       {data && <>
+        {(!data.autoAssign || data.manual.leads > 0) && (
+          <div role="alert" className="rounded-lg bg-amber-100 p-2 text-sm text-amber-900">
+            <p className="font-medium">{data.autoAssign ? "Automatic assignment was off for part of this period." : "Automatic assignment is off."}</p>
+            <p>{data.manual.leads} {data.manual.leads === 1 ? "request" : "requests"} sent by hand are counted apart, not as 90-second misses. Time to assign: {both(data.manual.toAssign)}. Answered in 15 minutes: {pct(data.manual.within15)}.</p>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-2">
           <Headline label="Reached a firm in 90 seconds" share={data.total.within90} />
-          <Headline label="Firm acknowledged in 15 minutes" share={data.total.within15} />
+          <Headline label="Firm answered in 15 minutes" share={data.total.within15} />
         </div>
-        <p className="text-sm text-muted-foreground">{data.total.leads} requests, one per person. Left out: {data.excluded.duplicates} repeat requests and {data.excluded.turnedAway} the rules turned away. Times show median / 90th percentile (9 in 10 were this fast or faster).</p>
+        <p className="text-sm text-muted-foreground">{data.total.leads} requests, one per person. Left out: {data.excluded.duplicates} repeat requests and {data.excluded.turnedAway} the rules turned away. A decline counts as an answer. Times show median / 90th percentile (9 in 10 were this fast or faster).</p>
 
         <section>
           <h2 className="font-semibold">Each step</h2>
@@ -60,9 +66,9 @@ export default function Page() {
           <h2 className="font-semibold">Breakdown</h2>
           <div className="flex flex-wrap gap-2" role="group" aria-label="Break down by">{Object.keys(data.groups).map((k) => <Button key={k} variant={pill(by === k)} aria-pressed={by === k} className="min-h-11" onClick={() => setBy(k)}>{k}</Button>)}</div>
           <Table>
-            <TableHeader><TableRow>{[by, by === "Firm" ? "Sent" : "Leads", "≤90s", "≤15m", "To assign", "To acknowledge", "To first update"].map((h) => <TableHead key={h}>{h}</TableHead>)}</TableRow></TableHeader>
+            <TableHeader><TableRow>{[by, by === "Firm" ? "Sent" : "Leads", "≤90s", "≤15m", "To assign", "To answer", "To first update"].map((h) => <TableHead key={h}>{h}</TableHead>)}</TableRow></TableHeader>
             <TableBody>{(data.groups[by] ?? []).map((r) => (
-              <TableRow key={r.key}><TableCell className={by === "Day" ? "" : "max-w-32 whitespace-normal"}>{r.key}</TableCell><TableCell>{r.leads}</TableCell><TableCell>{pct(r.within90)}</TableCell><TableCell>{pct(r.within15)}</TableCell><TableCell>{both(r.toAssign)}</TableCell><TableCell>{both(r.toAck)}</TableCell><TableCell>{both(r.toOutcome)}</TableCell></TableRow>
+              <TableRow key={r.key}><TableCell className={by === "Day" ? "" : "max-w-32 whitespace-normal"}>{r.key}{r.takenBack?.ffc ? <span className="block text-xs text-muted-foreground">{r.takenBack.ffc} taken back: paused by FFC</span> : null}{r.takenBack?.firm ? <span className="block text-xs text-muted-foreground">{r.takenBack.firm} taken back: firm paused itself</span> : null}</TableCell><TableCell>{r.leads}</TableCell><TableCell>{pct(r.within90)}</TableCell><TableCell>{pct(r.within15)}</TableCell><TableCell>{both(r.toAssign)}</TableCell><TableCell>{both(r.toAck)}</TableCell><TableCell>{both(r.toOutcome)}</TableCell></TableRow>
             ))}</TableBody>
           </Table>
         </section>
