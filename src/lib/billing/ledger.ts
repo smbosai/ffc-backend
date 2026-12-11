@@ -50,8 +50,10 @@ export async function creditDuplicates(leadIds: string[], actor: string) {
   const fees = refs.filter((r) => chargeOf(r.id, "lead_fee")?.status === "accrued" && !chargeOf(r.id, "credit"))
     .sort((a, b) => Number(!!referralState(a.id).revokedAt) - Number(!!referralState(b.id).revokedAt) || a.sentAt.localeCompare(b.sentAt));
   const kept = new Set<string>();
+  // Credited whatever the firm's credit list says: this is our correction of a double bill, not a withdrawal.
   for (const r of fees) {
-    if (kept.has(r.attorneyId)) await creditOnWithdraw(r, "duplicate", actor);
+    const c = chargeOf(r.id, "lead_fee")!;
+    if (kept.has(r.attorneyId)) await add(r, "credit", -c.amountCents, c.termsVersion, actor);
     else kept.add(r.attorneyId);
   }
 }
