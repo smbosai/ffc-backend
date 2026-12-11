@@ -16,6 +16,7 @@ export interface IntakeInput {
   accidentWhen?: AccidentWhen; otherPartyType?: OtherPartyType; otherPartyCompany?: string;
   spamSuspect?: SpamSuspect; // set by the website server; intake() ignores it from anyone else
   consentVersion: string; consentText: string;
+  formId?: string; consentPage?: string; senderText?: string; // for the consent record
   source: { url: string; state: string; city: string; practice: string; lang: Lang; utm: Record<string, string> };
 }
 
@@ -38,11 +39,7 @@ export function parseIntake(data: unknown): Result<IntakeInput> {
   const text = consentText(consentVersion, lang as "en" | "es");
   if (!text) return { ok: false, error: "unknown_consent_version" };
   const s = (d.source && typeof d.source === "object" ? d.source : {}) as Record<string, unknown>;
-  const utm: Record<string, string> = {};
-  for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "gclid", "fbclid"]) {
-    const v = str(s[k], 200);
-    if (v) utm[k] = v;
-  }
+  const utm = parseSource(s, d.attribution);
   return {
     ok: true,
     value: {
@@ -61,12 +58,32 @@ export function parseIntake(data: unknown): Result<IntakeInput> {
       spamSuspect: parseSpam(d),
       consentVersion,
       consentText: text,
+      formId: /^[a-z0-9-]{1,40}$/.test(str(d.formId, 40)) ? str(d.formId, 40) : "",
+      consentPage: path(d.consentPage),
+      senderText: str(d.consentText, 2000),
       source: {
         url: str(s.url, 500), state: /^[A-Za-z]{2}$/.test(str(s.state, 20)) ? str(s.state, 2).toUpperCase() : "", city: str(s.city, 80),
         practice: practiceSlug(str(s.practice, 80), str(d.accidentType, 120) || str(d.type, 120)), lang: lang as "en" | "es", utm,
       },
     },
   };
+}
+
+const path = (v: unknown) => { const p = str(v, 200).split(/[?#]/)[0]; return /^\/[^\s]*$/.test(p) ? p : ""; };
+
+/** Campaign data. First touch wins over the form page's. A click id is kept only as "yes": never its value. */
+function parseSource(s: Record<string, unknown>, attribution: unknown): Record<string, string> {
+  const a = (attribution && typeof attribution === "object" ? attribution : {}) as Record<string, unknown>;
+  const out: Record<string, string> = {};
+  for (const from of [s, a]) {
+    for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"]) { const v = str(from[k], 100); if (v) out[k] = v; }
+    for (const k of ["gclid", "fbclid"]) if (from[k]) out[k] = "yes";
+  }
+  const landing = path(a.landing), referrer = str(a.referrer, 100).toLowerCase(), device = str(a.device, 10);
+  if (landing) out.landing_page = landing;
+  if (/^[a-z0-9.-]+\.[a-z]{2,}$/.test(referrer)) out.referrer_domain = referrer;
+  if (["mobile", "tablet", "desktop"].includes(device)) out.device = device;
+  return out;
 }
 
 // Only a real boolean true flags; nothing in a body can un-flag.

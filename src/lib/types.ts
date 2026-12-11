@@ -52,7 +52,7 @@ export interface Source {
   city: string;
   practice: string;
   lang: Lang;
-  utm: Partial<Record<"utm_source" | "utm_medium" | "utm_campaign" | "utm_term" | "utm_content" | "gclid" | "fbclid", string>>;
+  utm: Partial<Record<"utm_source" | "utm_medium" | "utm_campaign" | "utm_term" | "utm_content" | "gclid" | "fbclid" | "landing_page" | "referrer_domain" | "device", string>>;
   channel: "website" | "call" | "phone_agent" | "ai_qualifier" | "manual"; // phone_agent: a person typed it in during a call
 }
 
@@ -63,6 +63,7 @@ export interface Lead {
   duplicateOf?: string; // id of the first lead of the same person: together they are one case
   relatedTo?: string; // shares a phone or email with that lead but a different name: likely the same crash, own case
   filledFrom?: Record<string, { ref: string; at: string }>; // answers taken from a second request, per field. Staff only
+  consentProofs?: SealedProof[];
   chatEngaged?: boolean; // they wrote or tapped something in the chat
   doNotContact?: boolean; // read from store.isDoNotContact(phone)
   status: LeadStatus;
@@ -102,7 +103,7 @@ export interface Note {
   createdAt: string;
 }
 
-export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added" | "staff.created" | "staff.role_changed" | "staff.password_changed" | "staff.password_reset" | "staff.deactivated" | "staff.reactivated" | "attorney.created" | "attorney.updated" | "referral.created" | "referral.outcome" | "ai.suggestion_created" | "ai.review_approved" | "ai.review_rejected" | "auth.dev_bypass" | "lead.rules_checked" | "lead.assigned" | "lead.queued" | "practice.login" | "practice.invited" | "practice.joined" | "practice.member_deactivated" | "practice.member_reactivated" | "practice.listed" | "practice.viewed" | "practice.acknowledged" | "practice.declined" | "practice.outcome" | "practice.note" | "practice.revoked" | "lead.move_reason" | "firm.paused" | "firm.resumed" | "billing.terms_published" | "billing.terms_accepted" | "billing.charged" | "billing.credited" | "billing.voided" | "billing.signer_unclear" | "referral.confirmed_by_staff" | "message.sent" | "followup.prompted" | "followup.nudged" | "billing.disputed" | "billing.dispute_resolved" | "phone.presence" | "phone.answered" | "phone.declined" | "phone.ended" | "phone.disposition" | "sms.opt_out" | "lead.spam_cleared" | "firm.schedule_changed" | "referral.override" | "lead.warm_call_done" | "lead.auto_assign_cancelled" | "invoice.drafted" | "invoice.changed" | "invoice.issued" | "invoice.paid" | "invoice.voided" | "invoice.credited" | "invoice.payment_unmatched" | "chat.engaged" | "lead.duplicate_linked" | "lead.merged" | "lead.unmerged" | "lead.related_linked";
+export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added" | "staff.created" | "staff.role_changed" | "staff.password_changed" | "staff.password_reset" | "staff.deactivated" | "staff.reactivated" | "attorney.created" | "attorney.updated" | "referral.created" | "referral.outcome" | "ai.suggestion_created" | "ai.review_approved" | "ai.review_rejected" | "auth.dev_bypass" | "lead.rules_checked" | "lead.assigned" | "lead.queued" | "practice.login" | "practice.invited" | "practice.joined" | "practice.member_deactivated" | "practice.member_reactivated" | "practice.listed" | "practice.viewed" | "practice.acknowledged" | "practice.declined" | "practice.outcome" | "practice.note" | "practice.revoked" | "lead.move_reason" | "firm.paused" | "firm.resumed" | "billing.terms_published" | "billing.terms_accepted" | "billing.charged" | "billing.credited" | "billing.voided" | "billing.signer_unclear" | "referral.confirmed_by_staff" | "message.sent" | "followup.prompted" | "followup.nudged" | "billing.disputed" | "billing.dispute_resolved" | "phone.presence" | "phone.answered" | "phone.declined" | "phone.ended" | "phone.disposition" | "sms.opt_out" | "lead.spam_cleared" | "firm.schedule_changed" | "referral.override" | "lead.warm_call_done" | "lead.auto_assign_cancelled" | "invoice.drafted" | "invoice.changed" | "invoice.issued" | "invoice.paid" | "invoice.voided" | "invoice.credited" | "invoice.payment_unmatched" | "chat.engaged" | "lead.duplicate_linked" | "lead.merged" | "lead.unmerged" | "lead.related_linked" | "consent.recorded";
 
 export interface AuditEvent {
   id: string;
@@ -158,6 +159,13 @@ export interface Attorney {
   active: boolean;
   notes: string;
 }
+
+export interface ConsentProof {
+  v: 1; kind: "consent" | "answers"; leadId: string; channel: string; formId: string; language: string; at: string;
+  consentVersion: string; consentText: string; websiteTextMatches: boolean | null; pageUrl: string; ipHash: string; userAgentFamily: string;
+  answers: Record<string, string>; previous: string; // the hash of the record before this one
+}
+export interface SealedProof { record: ConsentProof; hash: string }
 
 export interface Referral {
   id: string;

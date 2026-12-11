@@ -111,7 +111,9 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
         <section className="rounded-xl bg-white p-3 shadow-sm"><h2 className="font-semibold">Consent &amp; source</h2><dl>
           <Row k="Consent given" v={new Date(l.consent.at).toLocaleString()} /><Row k="Channel" v={l.source.channel} />
           <Row k="Page" v={l.consent.sourceUrl} /><Row k="UTM" v={Object.entries(l.source.utm).map(([k, v]) => `${k}=${v}`).join(" ")} /></dl>
-          <p className="mt-2 text-xs text-slate-500">“{l.consent.text}”</p></section>
+          <p className="mt-2 text-xs text-slate-500">“{l.consent.text}”</p>
+          {l.consentProofs?.map((p) => <p key={p.hash} className="mt-1 break-all font-mono text-xs text-slate-500">SHA-256 {p.hash}</p>)}
+          <Link href={`/leads/${l.id}/consent`} className="flex min-h-11 items-center text-sm underline">Consent certificate</Link></section>
         <section className="rounded-xl bg-white p-3 shadow-sm"><h2 className="font-semibold">Notes</h2>
           <ul className="my-2 flex flex-col gap-2">{d.notes.map((n) => <li key={n.id} className="rounded-lg bg-slate-50 p-2 text-sm">{n.body}
             <div className="text-xs text-slate-500">{new Date(n.createdAt).toLocaleString()}</div></li>)}</ul>

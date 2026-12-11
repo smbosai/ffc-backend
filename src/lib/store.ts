@@ -8,6 +8,7 @@ import { pinTerms, termsOk } from "./billing/terms";
 // Repository interface + in-memory implementation with FAKE sample data.
 // Nothing outside this file knows where leads live.
 import { isLive, liveBlock, auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralOutcome, type ReferralMethod, type ShareableField } from "./types";
+import { answersProof, consentProof } from "./consent-proof";
 import { type AttorneyInput, type IntakeInput, type QualifierPatch } from "./validate";
 import { usingDatabase } from "./mode";
 import { referBlock } from "./moves";
@@ -54,7 +55,7 @@ export interface LeadStore {
   setReferralOutcome(id: string, outcome: ReferralOutcome, actor: string, note?: string): Promise<Referral | null>;
   referral(id: string): Promise<Referral | null>;
   /** Website step 2: fill answers that are still empty on the lead saved under this intake key. Never overwrites. */
-  completeIntake(key: string, answers: Answers): Promise<Lead | "not_found" | "closed">;
+  completeIntake(key: string, answers: Answers, formId?: string): Promise<Lead | "not_found" | "closed">;
   /** Staff say a flagged lead is real. Null if there is no such flagged lead. */
   clearSpam(id: string, actor: string, reason: string): Promise<Lead | null>;
   /** AI proposals. The AI never edits the lead: staff accept (optionally with edits) or reject. */
@@ -140,12 +141,17 @@ class MemoryStore implements LeadStore {
       .map((l) => this.mark(l)));
   }
   async get(id: string) { const l = this.leads.get(id); return l ? this.mark(l) : null; }
-  async completeIntake(key: string, answers: Answers) {
+  async completeIntake(key: string, answers: Answers, formId = "get-started-step2") {
     const l = this.leads.get(this.keys.get(key) ?? "");
     if (!l) return "not_found" as const;
     if (!canComplete(l, (await this.referrals(l.id)).length)) return "closed" as const;
     const patch = emptyOnly(l, answers);
     Object.assign(l, patch, { updatedAt: now() });
+    const proof = answersProof(l, answers, formId, now());
+    if (proof) {
+      l.consentProofs = [...(l.consentProofs ?? []), proof];
+      await this.record({ leadId: l.id, actor: "system", action: "consent.recorded", detail: { hash: proof.hash } });
+    }
     await this.record({ leadId: l.id, actor: "intake", action: "lead.updated", detail: { fields: Object.keys(patch).join(",") } });
     return l;
   }
@@ -162,18 +168,22 @@ class MemoryStore implements LeadStore {
     if (dupId) return { ...(this.leads.get(dupId) as Lead), duplicate: true };
     const t = now();
     const place = input.source.state || "";
+    const id = uid();
+    const proof = consentProof(id, input, channel, meta, t);
     const lead: Lead = {
-      id: uid(), createdAt: t, updatedAt: t, status: "new",
+      consentProofs: [proof],
+      id, createdAt: t, updatedAt: t, status: "new",
       name: input.name, phone: input.phone, email: input.email, bestTime: input.bestTime, language: input.source.lang,
       accidentType: input.accidentType, state: place, city: input.source.city, accidentDate: input.date, where: input.where,
       description: input.description, injured: input.injured, treatment: input.treatment, fault: input.fault, represented: input.represented,
       policeReport: input.policeReport, accidentWhen: input.accidentWhen ?? "", otherPartyType: input.otherPartyType ?? "", otherPartyCompany: input.otherPartyCompany ?? "", spamSuspect: input.spamSuspect ?? "", qualifiedAt: null, qualifiedBy: "",
-      consent: { given: true, version: input.consentVersion, text: input.consentText, ip: meta.ip, userAgent: meta.userAgent, at: t, sourceUrl: input.source.url },
+      consent: { given: true, version: input.consentVersion, text: input.consentText, ip: "", userAgent: meta.userAgent, at: t, sourceUrl: input.source.url },
       source: { url: input.source.url, state: input.source.state, city: input.source.city, practice: input.source.practice, lang: input.source.lang, utm: input.source.utm, channel },
     };
     this.leads.set(lead.id, lead);
     if (meta.key) this.keys.set(meta.key, lead.id);
     await this.record({ leadId: lead.id, actor: meta.actor ?? "intake", action: "lead.created", detail: { channel } });
+    await this.record({ leadId: lead.id, actor: "system", action: "consent.recorded", detail: { hash: proof.hash } });
     await this.linkDuplicate(lead);
     return lead;
   }
