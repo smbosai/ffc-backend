@@ -331,7 +331,7 @@ test("closing, moving back to New or Cancel auto-assign ends the hold", async ()
   assert.equal((await store.audit(r.leadId)).filter((e) => e.action === "lead.auto_assign_cancelled").length, 1);
 });
 
-const tap = (id: string, outcome: string, token = "dev-agent-token") => outcomeRoute(new Request("http://x/", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ outcome }) }), { params: Promise.resolve({ id }) });
+const tap = (id: string, outcome: string, token = "dev-agent-token", takeBack?: boolean) => outcomeRoute(new Request("http://x/", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ outcome, takeBack }) }), { params: Promise.resolve({ id }) });
 const actions = async (id: string) => (await store.audit(id)).map((e) => e.action);
 
 test("one tap on a held lead: lawyer or stop ends the hold, closes it and is audited", async () => {
@@ -354,9 +354,18 @@ test("one tap on a held lead: lawyer or stop ends the hold, closes it and is aud
 });
 
 test("one tap on a lead a firm has: taken back for that reason; a signed case stays", async () => {
-  await newFirm("GA", { alone: true });
-  const r = await route("GA");
-  assert.equal((await tap(r.leadId, "asked_to_stop")).status, 200);
+  const f = await newFirm("GA", { alone: true });
+  const lawyer = await route("GA"), r = await route("GA");
+  // First answer names the firm and asks. A lawyer claim writes nothing yet; a stop is already on do-not-contact.
+  for (const [id, outcome] of [[lawyer.leadId, "has_lawyer"], [r.leadId, "asked_to_stop"]]) {
+    const res = await tap(id, outcome);
+    assert.deepEqual([res.status, await res.json()], [409, { ok: false, error: "firm_has_it", firms: [f.firm] }]);
+    assert.equal((await store.referrals(id))[0].outcome, "pending");
+    assert.equal((await store.get(id))!.status, "sent_to_attorney");
+  }
+  assert.notEqual((await store.get(lawyer.leadId))!.represented, "yes");
+  assert.equal(await store.isDoNotContact((await store.get(r.leadId))!.phone), true);
+  assert.equal((await tap(r.leadId, "asked_to_stop", undefined, true)).status, 200);
   const [ref] = await store.referrals(r.leadId);
   assert.equal(ref.outcome, "withdrawn");
   assert.equal((await store.audit(r.leadId)).find((e) => e.action === "practice.revoked")!.detail.reason, "do_not_contact");
