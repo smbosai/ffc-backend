@@ -13,7 +13,7 @@ const stamp = (now: number) => sql`${new Date(now).toISOString()}::timestamptz`;
 
 /** Referrals still waiting for a final answer, with a firm that is receiving. */
 const open = (now: number) => sql`referrals r join leads l on l.id = r.lead_id and l.status = 'sent_to_attorney'
-  join attorneys a on a.id = r.attorney_id
+  join attorneys a on a.id = r.attorney_id and a.active
   left join firm_settings s on s.attorney_id = r.attorney_id
   left join referral_followups f on f.referral_id = r.id
   where r.acknowledged_at is not null and r.revoked_at is null and r.outcome not in ('signed', 'declined', 'expired', 'withdrawn')
