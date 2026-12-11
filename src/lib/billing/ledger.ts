@@ -1,11 +1,11 @@
 // One row per charge, tied to a referral and the terms version it was sent under. Rows are never rewritten except to
 // void or restore a signed-case fee; a refund is a separate negative "credit" row. SAMPLE MODE ONLY.
-import { createHash } from "node:crypto";
 import { containsContact } from "../messaging/threads";
 import { referralState } from "../practice/referral-state";
 import { store } from "../store";
 import type { Referral } from "../types";
 import { ALWAYS_CREDITED } from "./reasons";
+import { leadRef, statusOf } from "./rows";
 import { billingOn, feeFor, namesReason, pinnedTerms, signedFeeOn } from "./terms";
 
 export type ChargeType = "lead_fee" | "signed_fee" | "credit" | "adjustment";
@@ -20,8 +20,7 @@ export interface Charge {
 const g = globalThis as unknown as { __ffcLedger?: Map<string, Charge> }; // key: referral + type, so nothing is charged twice
 const rows = (): Map<string, Charge> => (g.__ffcLedger ??= new Map());
 
-/** The only name for a lead on money screens and invoices: tells nothing about the person. */
-export const leadRef = (referralId: string) => `R-${createHash("sha256").update(referralId).digest("hex").slice(0, 8).toUpperCase()}`;
+export { leadRef };
 export const charges = (attorneyId: string) => [...rows().values()].filter((c) => c.attorneyId === attorneyId).sort((a, b) => b.at.localeCompare(a.at));
 /** What this referral has been billed, net of credits and adjustments. Billed, not necessarily paid. */
 export const billedCents = (referralId: string) => [...rows().values()].filter((c) => c.referralId === referralId && c.status !== "void").reduce((n, c) => n + c.amountCents, 0);
@@ -133,8 +132,5 @@ export async function resolveDispute(attorneyId: string, chargeId: string, resol
 
 /** What a referral shows: owed, under dispute, still open, or nothing to bill. */
 export function billingStatus(referralId: string, final: boolean): "accrued" | "disputed" | "pending_outcome" | "not_billable" {
-  const mine = [...rows().values()].filter((c) => c.referralId === referralId);
-  if (mine.some((c) => c.status === "disputed")) return "disputed";
-  if (mine.filter((c) => c.status === "accrued").reduce((n, c) => n + c.amountCents, 0) > 0) return "accrued";
-  return mine.length || final ? "not_billable" : "pending_outcome";
+  return statusOf([...rows().values()].filter((c) => c.referralId === referralId), final);
 }

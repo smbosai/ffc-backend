@@ -4,6 +4,7 @@ import { charges } from "@/lib/billing/ledger";
 import { acceptanceOf, addTerms, billingOn, inForce, noticeReason, parseTerms, signedFeeOn, termsFor, termsOk, termsText } from "@/lib/billing/terms";
 import { usingDatabase } from "@/lib/mode";
 import type { Db } from "@/lib/repo/firm";
+import { firmCharges } from "@/lib/repo/ledger";
 import { termsRepo } from "@/lib/repo/terms";
 import { forbidden, json, requireStaff, unauthorized, unavailable } from "@/lib/session";
 import { store } from "@/lib/store";
@@ -21,13 +22,12 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/attorneys/[id
   const { id } = await ctx.params;
   const no = await refuse(actor, id);
   if (no) return no;
-  // With a database there is no ledger yet: versions and acceptances only.
   if (usingDatabase()) return withTxDb(async (d) => {
     const repo = termsRepo(d as unknown as Db, id);
     const now = (await repo.inForce())?.version ?? 0;
     const versions = [];
     for (const t of (await repo.history()).reverse()) versions.push({ version: t.version, effectiveOn: t.effectiveOn, current: t.version === now, text: t.renderedText, acceptedAt: (await repo.acceptance(t.version))?.at.toISOString() ?? null, terms: t });
-    return json({ ok: true, versions, receivingAllowed: (await repo.acceptedVersion()) !== null, signedFee: false, ledger: [] });
+    return json({ ok: true, versions, receivingAllowed: (await repo.acceptedVersion()) !== null, signedFee: false, ledger: await firmCharges(d as unknown as Db, id) });
   });
   const current = inForce(id)?.version ?? 0;
   const versions = termsFor(id).reverse().map((t) => ({ version: t.version, effectiveOn: t.effectiveOn, current: t.version === current, text: termsText(t), acceptedAt: acceptanceOf(id, t.version)?.at ?? null, terms: t }));
