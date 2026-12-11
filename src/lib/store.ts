@@ -38,6 +38,12 @@ export interface LeadStore {
   moveAndRelease(id: string, move: { from: LeadStatus; to: LeadStatus }, actor: string, detail: Record<string, string>): Promise<Referral[] | "conflict">;
   /** What each referral of the lead has been through. */
   referralTrail(leadId: string): Promise<Map<string, ReferralTrail>>;
+  // The two below are for jobs that must see EVERYTHING. Never build such a job on list(): it is a screen's list and a
+  // database caps it, so leads would be skipped without a word.
+  /** Every referral ever made, with its lead's status now (the router's counts). */
+  referralHistory(): Promise<{ r: Referral; leadStatus: Lead["status"] }[]>;
+  /** Every referral a firm still holds (not taken back, not declined or expired), with its lead. Staff use only. */
+  heldReferrals(attorneyId?: string): Promise<{ lead: Lead; referral: Referral; all: Referral[] }[]>;
   /** Takes a referral back for good. False if it already was (or, with `unopened`, was opened). */
   revokeReferral(referralId: string, actor: string, o: Revoke): Promise<boolean>;
   notes(leadId: string): Promise<Note[]>;
@@ -439,6 +445,13 @@ class MemoryStore implements LeadStore {
     r.outcome = outcome; r.outcomeAt = now(); if (note) r.note = note;
     await this.record({ leadId: r.leadId, actor, action: "referral.outcome", detail: { referralId: id, outcome } });
     return r;
+  }
+  async referralHistory() {
+    return this._referrals.flatMap((r) => { const l = this.leads.get(r.leadId); return l ? [{ r, leadStatus: l.status }] : []; });
+  }
+  async heldReferrals(attorneyId?: string) {
+    return this._referrals.filter((r) => isLiveReferral(r) && (!attorneyId || r.attorneyId === attorneyId))
+      .flatMap((r) => { const lead = this.leads.get(r.leadId); return lead ? [{ lead, referral: r, all: this._referrals.filter((x) => x.leadId === r.leadId) }] : []; });
   }
   async moveAndRelease(id: string, move: { from: LeadStatus; to: LeadStatus }, actor: string, detail: Record<string, string>) {
     const out = await this.setStatus(id, move.to, actor, move.from);

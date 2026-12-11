@@ -2,7 +2,7 @@
 // firmRepo(db, attorneyId), and every statement filters on that id. The rules are the sample-data ones (../licences).
 // Writes that need more than one statement run in a transaction that locks the firm row first, the same lock sending a
 // lead will take, so a revocation and a send cannot pass each other. The app must use withFirmRepo(): the plain HTTP
-// db() has no transactions and its writes would throw. Nothing in the app calls this yet.
+// db() has no transactions and its writes would throw.
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { withTxDb } from "../../db";
@@ -16,7 +16,7 @@ export type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
 const { attorneys, auditEvents, firmLicenses, firmOnboarding, firmSettings } = schema;
 export type OnboardingRow = typeof firmOnboarding.$inferSelect;
 
-const toLicence = (r: typeof firmLicenses.$inferSelect): Licence => ({
+export const toLicence = (r: typeof firmLicenses.$inferSelect): Licence => ({
   state: r.state, holder: r.holder, number: r.number, verifiedOn: r.verifiedOn, via: r.via, by: r.verifiedBy, reverifyBy: r.reverifyBy ?? "",
   ...(r.revokedAt ? { revoked: { reason: r.revokedReason as RevokeReason, note: r.revokedNote, by: r.revokedBy, at: r.revokedAt.toISOString() } } : {}),
 });

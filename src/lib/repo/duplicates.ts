@@ -4,6 +4,7 @@ import { and, asc, eq, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import * as schema from "../../db/schema";
 import { DUPLICATE_DAYS, sameName, sharedContact } from "../duplicates";
 import { isLive, type ReferralOutcome } from "../types";
+import { TEST_KEY } from "../test-lead";
 import { numberStopped } from "./do-not-contact";
 import type { Db } from "./firm";
 import { caseIds, lockKey } from "./referrals";
@@ -16,14 +17,16 @@ const record = (tx: Db, leadId: string, actor: string, action: (typeof auditEven
   tx.insert(auditEvents).values({ leadId, actor, action, detail });
 const get = async (tx: Db, id: string) => (await tx.select().from(leads).where(eq(leads.id, id)))[0] as Row | undefined;
 const members = async (tx: Db, l: Row) => tx.select().from(leads).where(inArray(leads.id, await caseIds(tx, l.duplicateOf ?? l.id))).orderBy(asc(leads.createdAt));
-/** Leads sharing this one's number or email. */
-export function contactMatches(db: Db, l: Pick<Row, "id" | "phone" | "email">, since?: Date) {
+const realLead = sql`(${leads.utm} ->> ${TEST_KEY}) is distinct from 'yes'`;
+const isTest = (l: { utm?: unknown }) => (l.utm as Record<string, string> | undefined)?.[TEST_KEY] === "yes";
+/** Leads sharing this one's number or email. A smoke-test lead matches nobody and nobody matches it. */
+export function contactMatches(db: Db, l: Pick<Row, "id" | "phone" | "email"> & { utm?: unknown }, since?: Date) {
   const number = l.phone.replace(/\D/g, "").slice(-10), email = l.email.trim().toLowerCase();
   const same = [
     number.length === 10 ? sql`right(regexp_replace(${leads.phone}, '\\D', '', 'g'), 10) = ${number}` : undefined,
     email ? sql`lower(trim(${leads.email})) = ${email}` : undefined,
   ].filter(Boolean);
-  return same.length ? db.select().from(leads).where(and(ne(leads.id, l.id), or(...same), since ? gte(leads.createdAt, since) : undefined)).orderBy(sql`${leads.createdAt} desc`) : Promise.resolve([] as Row[]);
+  return same.length && !isTest(l) ? db.select().from(leads).where(and(ne(leads.id, l.id), or(...same), realLead, since ? gte(leads.createdAt, since) : undefined)).orderBy(sql`${leads.createdAt} desc`) : Promise.resolve([] as Row[]);
 }
 /** Locks the cases of these leads, always in the same order. */
 async function lockCases(tx: Db, ids: string[]) {
@@ -92,6 +95,7 @@ export function mergeCases(db: Db, leadId: string, otherId: string, actor: strin
     await lockCases(tx, [leadId, otherId]);
     const a = await get(tx, leadId), b = await get(tx, otherId);
     if (!a || !b) return "nothing";
+    if (isTest(a) || isTest(b)) return "not_same_person";
     const mine = await members(tx, a), theirs = await members(tx, b);
     if (mine.some((x) => x.id === b.id)) return "nothing";
     if (!sharedContact(a, b) || (!nameDiffers && !sameName(a.name, b.name))) return "not_same_person";
