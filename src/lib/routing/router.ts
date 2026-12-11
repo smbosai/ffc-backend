@@ -9,7 +9,8 @@ import { pauses, resumeDue, type Pause } from "../receiving";
 import { store } from "../store";
 import type { Attorney, Lead } from "../types";
 import { isLive } from "../types";
-import { ACK_WINDOW_MS, referralState } from "../practice/referral-state";
+import { ackDeadline, referralState } from "../practice/referral-state";
+import { alertAssigned, sweepAlerts } from "../alerts/ladder";
 import { qualify, RULES_VERSION, type Outcome } from "./qualify";
 
 export const MAX_ASSIGNMENTS_PER_HOUR = 60; // a flood goes to the staff queue, not to firms
@@ -101,6 +102,7 @@ async function assign(r: Routing): Promise<Routing> {
     const ref = await store.refer(r.leadId, a.id, "system:router", { fields: null, method: "portal", note: `auto-assigned (${RULES_VERSION})` });
     if (typeof ref === "string") continue;
     r.assignedAt ??= ref.sentAt; r.attorneyId = a.id; r.firm = a.firm; r.queue = ""; s.times.push(Date.now());
+    await alertAssigned(ref);
     await store.record({ leadId: r.leadId, actor: "system:router", action: "lead.assigned", detail: { attorneyId: a.id, version: RULES_VERSION } });
     return r;
   }
@@ -178,12 +180,14 @@ export const expect = (leadId: string) => { state().pending.add(leadId); };
 export async function sweep(now: number = Date.now()): Promise<number> {
   for (const [id, pause] of [...pauses()]) if (resumeDue(pause, now)) await resumeFirm(id, "system:router", "resume_date");
   await sweepFollowUps(now);
+  await sweepAlerts(now);
   for (const id of [...state().pending]) { await processLead(id); state().pending.delete(id); }
   let released = 0;
   for (const l of await store.list({ status: "sent_to_attorney" }))
     for (const ref of await store.referrals(l.id)) {
       const st = referralState(ref.id);
-      if (ref.sentBy === "system:router" && !st.acknowledgedAt && !st.revokedAt && now - Date.parse(ref.sentAt) > ACK_WINDOW_MS && (await release(ref.id, l.id, "expired"))) released++;
+      const by = ackDeadline(ref);
+      if (by !== null && !st.acknowledgedAt && !st.revokedAt && now > by && (await release(ref.id, l.id, "expired"))) released++;
     }
   return released;
 }
@@ -191,7 +195,8 @@ export async function sweep(now: number = Date.now()): Promise<number> {
 const timer = globalThis as unknown as { __ffcSweeper?: ReturnType<typeof setInterval> };
 /** Sample mode has no cron, so the dev server runs the sweeper itself. */
 export function startSweeper() {
-  if (autoAssignOn()) timer.__ffcSweeper ??= setInterval(() => void sweep().catch(() => {}), 60_000);
+  // Also needed with auto-assign off: referrals sent by hand still climb the alert ladder.
+  if (!usingDatabase() && process.env.NODE_ENV !== "production") (timer.__ffcSweeper ??= setInterval(() => void sweep().catch(() => {}), 60_000)).unref?.();
 }
 
 /** Median and 90th percentile of submit -> assigned, in seconds. */

@@ -1,8 +1,10 @@
+import { alertAssigned } from "@/lib/alerts/ladder";
 import { billingStatus } from "@/lib/billing/ledger";
 import { isFinal } from "@/lib/messaging/followups";
 import { containsContact, unread } from "@/lib/messaging/threads";
 import { referralState } from "@/lib/practice/referral-state";
 import { practicesOn } from "@/lib/practice/store";
+import { startSweeper } from "@/lib/routing/router";
 import { store } from "@/lib/store";
 import { forbidden, requireStaff, json, unauthorized, unavailable } from "@/lib/session";
 import { parseReferral } from "@/lib/validate";
@@ -56,5 +58,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/r
   if (out === "paused") return json({ ok: false, error: "attorney_paused" }, 409);
   if (out === "no_terms") return json({ ok: false, error: "terms_not_accepted" }, 409);
   if (out === "not_a_match") return json({ ok: false, error: "attorney_not_a_match" }, 409);
+  await alertAssigned(out);
+  startSweeper();
   return json({ ok: true, referral: out }, 201);
 }
