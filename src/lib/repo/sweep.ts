@@ -7,7 +7,7 @@ import { LINK_MINUTES, makeLink } from "../alerts/links";
 import type { Message, Notifier } from "../alerts/notifier";
 import { onDuty } from "../alerts/prefs";
 import { firmAlertLine } from "../mail-templates";
-import { PRACTICES } from "../practices";
+import { alertHead } from "../alerts/head";
 import { alertPrefs } from "./alerts";
 import type { Db } from "./firm";
 
@@ -63,7 +63,7 @@ export async function waitingDb(db: Db) {
 }
 
 /** Only the type from our own list and the state: nothing the person typed. */
-const alertText = (practice: string, state: string) => `New ${PRACTICES.find((p) => p.slug === practice)?.name ?? "accident"} lead in ${/^[A-Z]{2}$/.test(state) ? state : "your area"}`;
+const alertText = alertHead;
 
 export interface Recipient { id: string; email: string; role: "owner" | "staff"; active: boolean }
 export interface Sender { notifier: Notifier; members: (attorneyId: string) => Promise<Recipient[]>; staffEmail: string }

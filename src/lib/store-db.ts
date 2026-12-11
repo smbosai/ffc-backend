@@ -1,5 +1,5 @@
 import { isTestLead, TEST_KEY } from "./test-lead";
-import { canComplete, emptyOnly } from "./intake-complete";
+import { canComplete, emptyOnly, practiceFor } from "./intake-complete";
 import type { Answers } from "./validate";
 import { ACTIVITY_ACTIONS } from "./activity";
 import { firmAudit } from "./firm-audit";
@@ -101,9 +101,17 @@ export class DbStore implements LeadStore {
     }));
     const proof = answersProof(l, answers, formId, new Date().toISOString());
     const added = proof ? { consentProofs: sql`${leads.consentProofs} || ${JSON.stringify([proof])}::jsonb` } : {};
-    const [r] = await db().update(leads).set({ ...set, ...added, updatedAt: new Date() }).where(eq(leads.id, l.id)).returning();
-    if (proof) await this.record({ leadId: l.id, actor: "system", action: "consent.recorded", detail: { hash: proof.hash } });
-    await this.record({ leadId: l.id, actor: "intake", action: "lead.updated", detail: { fields: Object.keys(patch).join(",") } });
+    // The practice is set like the other answers: only if still empty, inside the UPDATE. Routing and fees read it.
+    const practice = practiceFor(l, answers);
+    const slug = practice ? { sourcePractice: sql`case when ${leads.sourcePractice} = '' then ${practice} else ${leads.sourcePractice} end` } : {};
+    const fields = [...Object.keys(patch), ...(practice ? ["practice"] : [])].join(",");
+    // The update and its audit rows commit together, or not at all. Nothing is sent from in here (it may run twice on a deadlock).
+    const r = await withTxDb((d) => d.transaction(async (tx) => {
+      const [row2] = await tx.update(leads).set({ ...set, ...added, ...slug, updatedAt: new Date() }).where(eq(leads.id, l.id)).returning();
+      if (proof) await tx.insert(auditEvents).values({ leadId: l.id, actor: "system", action: "consent.recorded", detail: { hash: proof.hash } });
+      await tx.insert(auditEvents).values({ leadId: l.id, actor: "intake", action: "lead.updated", detail: { fields } });
+      return row2;
+    }));
     return toLead(r);
   }
   async clearSpam(id: string, actor: string, reason: string) {
