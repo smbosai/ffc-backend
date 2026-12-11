@@ -1,3 +1,4 @@
+import { licenceOk } from "./licences";
 import { canComplete, emptyOnly } from "./intake-complete";
 import type { Answers } from "./validate";
 import { ACTIVITY_ACTIONS } from "./activity";
@@ -49,7 +50,7 @@ export interface LeadStore {
   /** Active attorneys whose states/cities/types/languages cover this lead. */
   matches(lead: Lead): Promise<Attorney[]>;
   /** Snapshots the chosen fields, records the referral, moves the lead to sent_to_attorney. */
-  refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string; alsoReason?: string }): Promise<Referral | "no_lead" | "no_attorney" | "no_consent" | "represented" | "inactive" | "paused" | "no_terms" | "not_a_match" | "needs_review" | "not_qualified" | "do_not_contact" | "possible_spam" | "already_referred" | "other_firm" | "duplicate">;
+  refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string; alsoReason?: string }): Promise<Referral | "no_lead" | "no_attorney" | "no_consent" | "represented" | "inactive" | "paused" | "no_terms" | "not_a_match" | "needs_review" | "not_qualified" | "do_not_contact" | "possible_spam" | "already_referred" | "other_firm" | "duplicate" | "no_license">;
   referrals(leadId: string): Promise<Referral[]>;
   setReferralOutcome(id: string, outcome: ReferralOutcome, actor: string, note?: string): Promise<Referral | null>;
   referral(id: string): Promise<Referral | null>;
@@ -328,6 +329,7 @@ class MemoryStore implements LeadStore {
     if (!isReceiving(a.id)) return "paused" as const;
     if (!termsOk(a.id)) return "no_terms" as const;
     if (!matchAttorneys([a], l).length) return "not_a_match" as const; // must cover the lead's state, language, type, city
+    if (!licenceOk(a.id, l.state)) return "no_license" as const;
     // One case, one referral: while any other lead of the same person is with a firm, this one goes to nobody.
     const others = new Set(this.members(l).filter((x) => x !== l).map((x) => x.id));
     if (this._referrals.some((r) => others.has(r.leadId) && isLiveReferral(r))) return "duplicate" as const;

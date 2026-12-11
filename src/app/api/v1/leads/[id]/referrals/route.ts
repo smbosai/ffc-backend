@@ -1,9 +1,10 @@
+import { alertAssigned } from "@/lib/alerts/ladder";
 import { billingStatus } from "@/lib/billing/ledger";
 import { isFinal } from "@/lib/messaging/followups";
 import { containsContact, unread } from "@/lib/messaging/threads";
 import { referralState } from "@/lib/practice/referral-state";
 import { practicesOn } from "@/lib/practice/store";
-import { endHoldIfTaken, manualWarnings } from "@/lib/routing/router";
+import { endHoldIfTaken, manualWarnings, startSweeper } from "@/lib/routing/router";
 import { BLOCKER_LABEL } from "@/lib/routing/router-labels";
 import { store } from "@/lib/store";
 import { forbidden, requireStaff, json, unauthorized, unavailable } from "@/lib/session";
@@ -59,11 +60,14 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/r
   if (out === "not_qualified") return json({ ok: false, error: "not_qualified" }, 409);
   if (out === "already_referred") return json({ ok: false, error: "already_referred" }, 409);
   if (out === "other_firm") return json({ ok: false, error: "live_with_another_firm" }, 409);
+  if (out === "no_license") return json({ ok: false, error: "attorney_not_licensed" }, 409);
   if (out === "inactive") return json({ ok: false, error: "attorney_inactive" }, 409);
   if (out === "paused") return json({ ok: false, error: "attorney_paused" }, 409);
   if (out === "no_terms") return json({ ok: false, error: "terms_not_accepted" }, 409);
   if (out === "not_a_match") return json({ ok: false, error: "attorney_not_a_match" }, 409);
   if (unavailableNow.length) await store.record({ leadId: id, actor: actor.id, action: "referral.override", detail: { attorneyId: r.value.attorneyId, why: unavailableNow.join(",") } });
   await endHoldIfTaken(id);
+  await alertAssigned(out);
+  startSweeper();
   return json({ ok: true, referral: out }, 201);
 }

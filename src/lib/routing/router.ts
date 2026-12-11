@@ -12,7 +12,8 @@ import { isMinor, isThirdParty } from "../qualifier/keywords";
 import { isLiveReferral, store } from "../store";
 import type { Attorney, Lead, Referral } from "../types";
 import { isLive } from "../types";
-import { ACK_WINDOW_MS, referralState } from "../practice/referral-state";
+import { ackDeadline, referralState } from "../practice/referral-state";
+import { alertAssigned, sweepAlerts } from "../alerts/ladder";
 import { qualify, RULES_VERSION, type Outcome } from "./qualify";
 import { BLOCKER_LABEL, type Blocker, type CancelReason } from "./router-labels";
 import { closedNow, localTime, MAX_HOLD_MS, opensAt, scheduleOf } from "./schedule";
@@ -245,6 +246,7 @@ async function assign(r: Routing, now: number = Date.now()): Promise<Routing> {
     }
     s.lastAt.set(a.id, ref.sentAt);
     r.assignedAt ??= ref.sentAt; r.attorneyId = a.id; r.firm = a.firm; r.queue = ""; r.retryAt = r.heldSince = r.warmCallAt = undefined; s.times.push(Date.now());
+    await alertAssigned(ref);
     await store.record({ leadId: r.leadId, actor: "system:router", action: "lead.assigned", detail: { attorneyId: a.id, version: RULES_VERSION } });
     return r;
   }
@@ -323,17 +325,22 @@ export function acknowledged(leadId: string, at: string) {
 /** Intake notes the lead here first, so the sweeper can retry it if processing never ran. */
 export const expect = (leadId: string) => { state().pending.add(leadId); };
 
-/** The once-a-minute job: retry unprocessed leads, take back unanswered automatic assignments. Safe to run twice. */
-export async function sweep(now: number = Date.now()): Promise<number> {
+/**
+ * The once-a-minute job: reminders and staff alerts, retry unprocessed leads, and, only while auto-assign is on,
+ * assign held leads and take back unanswered automatic assignments. Safe to run twice.
+ */
+export async function sweep(now: number = Date.now(), reassign: boolean = autoAssignOn()): Promise<number> {
   for (const [id, pause] of [...pauses()]) if (resumeDue(pause, now)) await resumeFirm(id, "system:router", "resume_date");
   await sweepFollowUps(now);
+  await sweepAlerts(now);
   for (const id of [...state().pending]) { await processLead(id); state().pending.delete(id); }
-  for (const r of routingRecords()) if (r.queue === WAITING) await retryWaiting(r, now);
+  for (const r of reassign ? routingRecords() : []) if (r.queue === WAITING) await retryWaiting(r, now);
   let released = 0;
-  for (const l of await store.list({ status: "sent_to_attorney" }))
+  for (const l of reassign ? await store.list({ status: "sent_to_attorney" }) : [])
     for (const ref of await store.referrals(l.id)) {
       const st = referralState(ref.id);
-      if (ref.sentBy === "system:router" && !st.acknowledgedAt && !st.revokedAt && now - Date.parse(ref.sentAt) > ACK_WINDOW_MS && (await release(ref.id, l.id, "expired"))) released++;
+      const by = ackDeadline(ref);
+      if (by !== null && !st.acknowledgedAt && !st.revokedAt && now > by && (await release(ref.id, l.id, "expired"))) released++;
     }
   return released;
 }
@@ -341,7 +348,8 @@ export async function sweep(now: number = Date.now()): Promise<number> {
 const timer = globalThis as unknown as { __ffcSweeper?: ReturnType<typeof setInterval> };
 /** Sample mode has no cron, so the dev server runs the sweeper itself. */
 export function startSweeper() {
-  if (autoAssignOn()) timer.__ffcSweeper ??= setInterval(() => void sweep().catch(() => {}), 60_000);
+  // Also needed with auto-assign off: referrals sent by hand still climb the alert ladder.
+  if (!usingDatabase() && process.env.NODE_ENV !== "production") (timer.__ffcSweeper ??= setInterval(() => void sweep().catch(() => {}), 60_000)).unref?.();
 }
 
 /** Median and 90th percentile of submit -> assigned, in seconds. */

@@ -228,14 +228,14 @@ test("closed firms: the lead waits, then the sweeper assigns it at opening", asy
   assert.equal(localTime(opens, "America/New_York").time, "00:00");
   await reprocess(r.leadId); // new answers meanwhile must not lose the retry
   assert.equal(r.queue, WAITING);
-  await sweep(opens - 60_000);
+  await sweep(opens - 60_000, true);
   assert.equal((await store.referrals(r.leadId)).length, 0);
   t.mock.timers.enable({ apis: ["Date"], now: opens }); // so the referral is sent "at opening", not long ago
-  await sweep(opens);
+  await sweep(opens, true);
   const refs = await store.referrals(r.leadId);
   assert.deepEqual(refs.map((x) => x.attorneyId), [f.id]);
   assert.equal(r.queue, "");
-  await sweep(opens + 60_000);
+  await sweep(opens + 60_000, true);
   assert.equal((await store.referrals(r.leadId)).length, 1);
 });
 
@@ -246,7 +246,7 @@ test("looking at a waiting lead is not acting on it", async (t) => {
   await store.record({ leadId: r.leadId, actor: "dev", action: "lead.viewed", detail: {} });
   const opens = Date.parse(r.retryAt!);
   t.mock.timers.enable({ apis: ["Date"], now: opens });
-  await sweep(opens);
+  await sweep(opens, true);
   assert.equal((await store.referrals(r.leadId)).length, 1);
 });
 
@@ -268,7 +268,7 @@ test("holds do not chain: the limit counts from the first time the lead was held
   r.heldSince = new Date(opens - 4 * 86_400_000).toISOString();
   setSchedule(f.id, { ...DEFAULT_SCHEDULE, vacations: [{ from: day(Date.now()), to: day(opens + 3_600_000) }] });
   t.mock.timers.enable({ apis: ["Date"], now: opens });
-  await sweep(opens);
+  await sweep(opens, true);
   assert.equal(r.queue, "no_eligible_firm");
   assert.equal(r.retryAt, undefined);
 });
@@ -294,7 +294,7 @@ test("a held lead gets a warm call with a script; done is audited and changes no
   assert.deepEqual([r.queue, r.retryAt], [WAITING, before]);
   assert.equal((await store.audit(r.leadId)).filter((e) => e.action === "lead.warm_call_done").length, 1);
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse(before!) });
-  await sweep(Date.parse(before!));
+  await sweep(Date.parse(before!), true);
   assert.deepEqual((await store.referrals(r.leadId)).map((x) => x.attorneyId), [f.id]); // still assigned at opening
 });
 
@@ -304,11 +304,11 @@ test("a note or Contacted keeps the hold, and the lead is still assigned at open
   const r = await route("SC");
   await store.addNote(r.leadId, "dev", "called them");
   await store.setStatus(r.leadId, "contacted", "dev");
-  await sweep();
+  await sweep(Date.now(), true);
   assert.equal(r.queue, WAITING);
   const opens = Date.parse(r.retryAt!);
   t.mock.timers.enable({ apis: ["Date"], now: opens });
-  await sweep(opens);
+  await sweep(opens, true);
   assert.deepEqual((await store.referrals(r.leadId)).map((x) => x.attorneyId), [f.id]);
   assert.equal((await store.get(r.leadId))!.status, "sent_to_attorney");
   assert.equal(r.heldSince, undefined);
@@ -320,7 +320,7 @@ test("closing, moving back to New or Cancel auto-assign ends the hold", async ()
   for (const to of ["closed_lost", "new"] as const) {
     const r = await route("MS");
     await store.setStatus(r.leadId, to, "dev");
-    await sweep();
+    await sweep(Date.now(), true);
     assert.equal(r.queue, "staff_got_there_first", to);
   }
   const r = await route("MS");
