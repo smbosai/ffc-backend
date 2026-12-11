@@ -81,6 +81,10 @@ async function honour(leadId: string, how: "lawyer" | "stop"): Promise<string> {
   if (how === "lawyer" && (await store.get(leadId))?.represented !== "yes") await store.updateQualifier(leadId, { represented: "yes" }, "ai");
   // Same event the text-message flow records; refer() refuses a lead (or phone number) that has it.
   if (how === "stop") await store.record({ leadId, actor: CHAT_ACTOR, action: "sms.opt_out", detail: { channel: "chat" } });
+  // The same person's other leads are not changed by what was typed here (a shared phone is possible): staff are told.
+  for (const other of await store.caseOf(leadId))
+    if (other.id !== leadId && (await store.referrals(other.id)).length)
+      await store.addNote(other.id, CHAT_ACTOR, `URGENT: a linked request from this person ${how === "lawyer" ? "says they have a lawyer" : "asked not to be contacted"}. Check the referral on this lead.`);
   if (held) return HELD_TASK[how];
   await takeBack(leadId, how);
   return TASK[how]!;
@@ -152,6 +156,7 @@ export async function chatTurn(key: string, lang: Lang, input: { text?: string; 
   if (!input.text && !input.choice) return view(s.state, s.state.transcript.filter((m) => m.role === "ai").slice(-1).map((m) => ({ template: m.template!, text: m.text })));
   s.busy = true;
   try {
+    if (!s.state.transcript.some((m) => m.role !== "ai")) await store.record({ leadId: s.leadId, actor: CHAT_ACTOR, action: "chat.engaged", detail: {} });
     const step = await chatStep(s.state, input, mockModel);
     await apply(s.leadId, key, step); // write first: if it fails, the question is still pending
     s.state = step.state;

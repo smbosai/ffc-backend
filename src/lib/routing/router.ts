@@ -7,7 +7,8 @@ import { moveError } from "../moves";
 import { termsOk } from "../billing/terms";
 import { covers } from "../referrals";
 import { isReceiving, pauses, resumeDue, type Pause } from "../receiving";
-import { store } from "../store";
+import { isMinor, isThirdParty } from "../qualifier/keywords";
+import { isLiveReferral, store } from "../store";
 import type { Attorney, Lead, Referral } from "../types";
 import { isLive } from "../types";
 import { ACK_WINDOW_MS, referralState } from "../practice/referral-state";
@@ -160,6 +161,22 @@ async function retryWaiting(r: Routing, now: number): Promise<void> {
 }
 
 /** Runs once per lead. Never throws and never drops: anything not assigned ends in the staff queue with a reason. */
+/** A second request can complete the first one, while no firm has the case: empty answers only, then qualify and route it. */
+async function feedFirst(dup: Lead) {
+  const members = await store.caseOf(dup.id);
+  const first = members.find((x) => x.id === dup.duplicateOf);
+  if (!first || dup.spamSuspect || (first.status !== "new" && first.status !== "qualified")) return;
+  for (const m of members) if ((await store.referrals(m.id)).some(isLiveReferral)) return;
+  // What needs a person is not copied over silently: the first lead waits for staff.
+  const check = dup.represented === "yes" && first.represented === "no" ? "says they have a lawyer"
+    : isMinor(dup.description) || isThirdParty(dup.description) ? "may be about a minor or another person" : "";
+  if (check) {
+    await store.addNote(first.id, "system", `URGENT: a second request from this person ${check}. Check before sending this one.`);
+    return;
+  }
+  if ((await store.fillFromDuplicate(first.id, dup.id)).length && first.status === "new") await reprocess(first.id);
+}
+
 export async function processLead(leadId: string): Promise<Routing | null> {
   const s = state();
   const lead = await store.get(leadId);
@@ -167,9 +184,11 @@ export async function processLead(leadId: string): Promise<Routing | null> {
   const r: Routing = { leadId, submittedAt: lead.createdAt, qualifiedAt: null, assignedAt: null, acknowledgedAt: null, outcome: "error", reasons: [], attorneyId: "", firm: "", queue: "", reassigned: 0 };
   s.records.set(leadId, r); // claimed before any await below, so a second run does nothing
   try {
+    if (lead.duplicateOf) await feedFirst(lead);
     const q = qualify(lead);
     r.outcome = q.outcome; r.reasons = q.reasons;
     await store.record({ leadId, actor: "system:rules", action: "lead.rules_checked", detail: { version: RULES_VERSION, outcome: q.outcome, reasons: q.reasons.join(",") } });
+    if (lead.duplicateOf) return await toQueue(r, "duplicate"); // never sent itself: the first lead of this person leads
     if (q.outcome !== "qualified") return await toQueue(r, q.outcome);
     if (moveError(lead, "qualified", "system") || (await store.setStatus(leadId, "qualified", "system:rules", "new")) === "conflict") return await toQueue(r, "staff_got_there_first");
     r.qualifiedAt = new Date().toISOString();
@@ -200,7 +219,11 @@ async function assign(r: Routing, now: number = Date.now()): Promise<Routing> {
   const had = await store.referrals(r.leadId);
   if (had.some((x) => isLive(x.outcome))) return toQueue(r, "already_referred"); // a firm holds it: staff decide
   const tried = new Set(had.map((x) => x.attorneyId));
-  const field = (await ranked((await store.get(r.leadId))!, now)).filter((x) => !tried.has(x.a.id));
+  const lead = (await store.get(r.leadId))!;
+  // A related lead (likely the same crash) goes to the firm already holding the other one, when that firm fits.
+  const theirs = new Set<string>();
+  if (lead.relatedTo) for (const m of await store.caseOf(lead.relatedTo)) for (const x of await store.referrals(m.id)) if (isLiveReferral(x)) theirs.add(x.attorneyId);
+  const field = (await ranked(lead, now)).filter((x) => !tried.has(x.a.id)).sort((x, y) => Number(theirs.has(y.a.id)) - Number(theirs.has(x.a.id)));
   const total = field.reduce((n, x) => n + x.weight, 0);
   for (const { a } of field) {
     // take the turn before awaiting

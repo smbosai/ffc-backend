@@ -5,7 +5,7 @@ import { CASE, STATE } from "../phone/script";
 import { CALL_US } from "../qualifier/templates";
 import { store } from "../store";
 import type { Lead } from "../types";
-import { callbackOrder } from "../value/lead-value";
+import { callbackOrder } from "../value/lead-score";
 import { routingRecords, WAITING } from "./router";
 
 /**

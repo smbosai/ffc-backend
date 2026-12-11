@@ -32,8 +32,11 @@ async function firm(name: string) {
   const token = (await (await login(new Request("http://x/", { method: "POST", body: JSON.stringify({ email, password: PASSWORD }) }))).json()).token as string;
   return { id: a.id, token };
 }
+// Each fake person gets their own number and email: the same ones would link them into one case.
+let people = 0;
 async function send(firmId: string, token: string, acknowledge = true) {
-  const l = await store.create({ name: "FAKE Talk Person", phone: "(555) 010-0160", email: "talk@example.com", bestTime: "", accidentType: "Car Accidents", date: today(), where: "", description: "", policeReport: "", injured: "yes", treatment: "", fault: "no", represented: "no", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state: "AL", city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
+  people++;
+  const l = await store.create({ name: "FAKE Talk Person", phone: `(555) 016-${1000 + people}`, email: `talk${people}@example.com`, bestTime: "", accidentType: "Car Accidents", date: today(), where: "", description: "", policeReport: "", injured: "yes", treatment: "", fault: "no", represented: "no", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state: "AL", city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
   await store.setStatus(l.id, "qualified", "t");
   const r = await store.refer(l.id, firmId, "t", { fields: null, method: "portal", note: "" });
   assert.equal(typeof r, "object", String(r));
@@ -62,7 +65,7 @@ test("a thread is only for the firm holding the lead: not before acknowledge, ne
   assert.equal((await post(b.token, s.ref, { action: "message", body: "hi" })).status, 404);
   assert.equal((await staffThread(req(a.token), two(s.lead.id, s.ref))).status, 401);
 
-  for (const body of ["call 555-010-0160 please", "mail talk@example.com"]) {
+  for (const body of [`call ${s.lead.phone} please`, `mail ${s.lead.email}`]) {
     assert.deepEqual(await error(await post(a.token, s.ref, { action: "message", body })), [422, "has_contact"]);
     assert.deepEqual(await error(await staffSend(req("dev-token", "POST", { body }), two(s.lead.id, s.ref))), [422, "has_contact"]);
   }
@@ -127,7 +130,7 @@ test("an owner disputes their own charge; only an admin settles it; a voided cha
   const fee = (ref: string, type = "lead_fee") => charges(f.id).find((c) => c.referralId === ref && c.type === type)!;
   const dispute = (token: string, chargeId: string, note: string) => myBilling(req(token, "POST", { action: "dispute", chargeId, note }));
   assert.equal((await dispute(other.token, fee(s.ref).id, "mine")).status, 404);
-  assert.deepEqual(await error(await dispute(f.token, fee(s.ref).id, "number 5550100160 is wrong")), [422, "has_contact"]);
+  assert.deepEqual(await error(await dispute(f.token, fee(s.ref).id, `number ${s.lead.phone.replace(/\D/g, "")} is wrong`)), [422, "has_contact"]);
   assert.equal((await dispute(f.token, fee(s.ref).id, "Number did not work")).status, 200);
   assert.equal(billingStatus(s.ref, false), "disputed");
   assert.equal((await dispute(f.token, fee(s.ref).id, "again")).status, 409);
