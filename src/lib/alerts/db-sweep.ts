@@ -5,6 +5,7 @@ import { beat } from "../ops/state";
 import { firmRecipients } from "../repo/recipients";
 import { ladderFrom } from "../repo/alerts";
 import type { Db } from "../repo/firm";
+import { sweepFollowUpsDb } from "../repo/followups";
 import { cannotSend, flushOutbox, lateAssignments, sweepSteps, waitingDb, type Sender } from "../repo/sweep";
 import { autoAssignOn, release } from "../routing/router";
 import { store } from "../store";
@@ -25,9 +26,10 @@ export async function runDbSweep(now = Date.now(), reassign = autoAssignOn(), se
       await store.addNote(r.leadId, "system", "URGENT: the firm did not answer in time and the lead was taken back. Send it to another firm.");
     }
   }
+  const followUps = await withTxDb((d) => sweepFollowUpsDb(d as unknown as Db, now));
   const sent = await flushOutbox(plain(), sender, now);
   await beat("sweep", now); // after the work: a sweep that fails every time must look stalled
-  return { ...swept, released, sent };
+  return { ...swept, released, followUps, sent };
 }
 
 export const dbLadder = async () => ({ waiting: await waitingDb(plain()), settings: await ladderFrom(plain()), notSending: cannotSend(firmNotifier()) });
