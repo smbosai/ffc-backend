@@ -49,10 +49,22 @@ Generate each secret separately with `openssl rand -base64 32`, straight into th
 | `CRON_SECRET` | protects the cron routes | generate |
 | `FFC_LEADS_TRUSTED_ORIGINS` | optional extra origins (mobile shell, section 10) | leave unset for web only |
 
+**Email from the app** (with the firm portal branches, `db-alerts` and later). `RESEND_API_KEY` plus a sender on a domain
+verified in Resend:
+
+| Name | Sends | Without it |
+|---|---|---|
+| `FFC_ACCOUNT_EMAIL_FROM` | staff and firm invites, password resets, two-step and new-device notices | FFC admins get the link or temporary password on screen; **a firm owner cannot invite or reset anyone** |
+| `FFC_FIRM_ALERT_FROM` | alerts to firms about new leads | no firm is told by email |
+| `FFC_ALERT_LINK_SECRET` (generate) | signs the one-tap link in an alert | the link in an alert says it has expired |
+| `FFC_APP_URL` | the app's public https address, used in that link | the link has no domain |
+
+Account links are built from `FFC_LEADS_AUTH_URL`, which must be https.
+
 Migrations only, on the trusted machine, **never in Vercel**: `FFC_LEADS_DATABASE_URL_UNPOOLED` (direct URL, owner role).
 
 Do **not** set: `FFC_DEV_NO_AUTH`, `FFC_DEV_ORIGINS`, `FFC_SAMPLE_DATA`, `FFC_AI_MOCK`, `FFC_FIRM_SMS`,
-`FFC_ALERT_LINK_SECRET`, `FFC_APP_URL`, `FFC_BILLING_WEBHOOK_SECRET`, `FFC_CALLRAIL_SIGNING_KEY` (features that are off; each is added by the slice
+`FFC_BILLING_WEBHOOK_SECRET`, `FFC_CALLRAIL_SIGNING_KEY` (features that are off; each is added by the slice
 that turns it on). Optional tuning, defaults are fine: `FFC_ROUTING_*`, `NEXT_PUBLIC_FFC_CALLBACK_MAX_WAIT_MIN`, and (once
 `coderb/db-slices` is merged) `FFC_CHAT_RETENTION_DAYS`: days a chat transcript is kept, 1 to 365, default 30.
 
