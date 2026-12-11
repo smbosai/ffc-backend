@@ -7,6 +7,9 @@ import { PAUSE_REASONS } from "./receiving";
 import { BLOCKER_LABEL } from "./routing/router-labels";
 import { SPAM_CLEAR_REASONS, SPAM_LABEL, STATUS_LABEL, type AuditAction, type AuditEvent } from "./types";
 
+// Written by the system only, so it is not in the list staff pick from.
+const REASONS = { ...MOVE_REASONS, deletion_request: "The person asked us to delete their details" };
+
 export const ACTIVITY_ACTIONS = [
   "attorney.created", "attorney.updated", "firm.schedule_changed", "firm.paused", "firm.resumed", "billing.terms_published", "billing.terms_accepted",
   "billing.charged", "billing.credited", "billing.voided", "referral.created", "referral.override", "referral.confirmed_by_staff", "practice.revoked",
@@ -57,14 +60,14 @@ export function describe(events: AuditEvent[], who: (actor: string) => string, f
       case "referral.confirmed_by_staff": title = "Referral: waiting → acknowledged"; change = `Confirmed by ${code(d.how)}`; break;
       case "practice.revoked":
         title = "Firm access: on → removed";
-        change = d.reason ? label(MOVE_REASONS, d.reason) : label({ expired: "No answer in time", declined: "Firm declined", firm_paused: "Firm was paused" }, d.why);
+        change = d.reason ? label(REASONS, d.reason) : label({ expired: "No answer in time", declined: "Firm declined", firm_paused: "Firm was paused" }, d.why);
         break;
       case "lead.auto_assign_cancelled": title = "Auto-assign cancelled"; change = label({ ...CANCEL_REASONS, ...CREDIT_REASONS }, d.why); break;
       case "firm.notified_stop": title = "Firm notified"; change = "The client asked us to stop contacting them"; break;
       case "lead.outcome_recorded": title = d.outcome === "asked_to_stop" ? "Asked us to stop" : "Says they have a lawyer"; if (d.left === "with_firm") change = "Left with the firm"; break;
       case "lead.warm_call_done": title = "Warm call done"; change = "Waiting for the firm to open"; break;
       case "lead.status_changed": title = `Status: ${label(STATUS_LABEL, d.from)} → ${label(STATUS_LABEL, d.to)}`; break;
-      case "lead.move_reason": title = "Reason for the move"; change = label(MOVE_REASONS, d.reason); break;
+      case "lead.move_reason": title = "Reason for the move"; change = label(REASONS, d.reason); break;
       case "lead.spam_cleared": title = "Possible spam → cleared"; change = [label(SPAM_LABEL, d.was), label(SPAM_CLEAR_REASONS, d.reason)].filter(Boolean).join("; "); break;
       case "alert.settings": title = "Firm alert timings changed"; change = [["remind", "reminder"], ["staff", "staff alert"], ["reassign", "reassign"]].map(([k, l]) => `${l} ${code(d[k])} min`).join(", "); break;
     }

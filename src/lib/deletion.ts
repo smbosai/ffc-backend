@@ -11,7 +11,7 @@ import { eraseFirmNotes } from "./practice/store";
 import { eraseChat } from "./qualifier/chat-session";
 import { cancelHold, withdraw } from "./routing/router";
 import { isLiveReferral, store } from "./store";
-import type { DeletionRequest, Lead, Referral } from "./types";
+import { isLive, type DeletionRequest, type Lead, type Referral } from "./types";
 
 export type DeletionResult = "not_found" | "already" | "no_key" | "note_has_details" | { erased: number; firms: string[]; toCheck: string[] };
 
@@ -37,10 +37,6 @@ export async function deleteOnRequest(leadId: string, actor: string, request: De
     const referrals = await store.referrals(m.id);
     // A firm that has opened the lead has the details. One that has not saw none, so its referral is simply taken back.
     const opened = (r: Referral) => Boolean(referralState(r.id).acknowledgedAt) || r.outcome === "accepted" || r.outcome === "signed";
-    const live = referrals.filter(isLiveReferral);
-    const holding = live.filter(opened).map((r) => r.firm);
-    const unopened = live.filter((r) => !opened(r));
-    holding.forEach((f) => firms.add(f));
     await cancelHold(m.id, actor, "do_not_contact");
     eraseThreads(referrals.map((r) => r.id));
     eraseFirmNotes(referrals.map((r) => r.id));
@@ -49,15 +45,23 @@ export async function deleteOnRequest(leadId: string, actor: string, request: De
     eraseAlerts(referrals.map((r) => r.id));
     // An erased lead never moves to another firm by itself, and can never be sent again (see refer()).
     for (const r of referrals) referralState(r.id).autoReassign = false;
-    if (unopened.length) {
-      await withdraw(m.id, actor, { reason: "deletion_request" }, (r) => unopened.some((u) => u.id === r.id)); // checked again as each is claimed
+    // Judged as each one is claimed, so a firm that opens it meanwhile keeps it and gets the urgent note.
+    const taken: string[] = [];
+    await withdraw(m.id, actor, { reason: "deletion_request" }, (r) => {
+      const take = isLive(r.outcome) && !opened(r);
+      if (take) taken.push(r.firm);
+      return take;
+    });
+    const holding = (await store.referrals(m.id)).filter(isLiveReferral).map((r) => r.firm); // what is left was opened
+    holding.forEach((f) => firms.add(f));
+    if (taken.length) {
       if (!holding.length && m.status === "sent_to_attorney" && (await store.setStatus(m.id, "closed_lost", "system", m.status)) !== "conflict")
         await store.record({ leadId: m.id, actor: "system", action: "lead.move_reason", detail: { from: m.status, to: "closed_lost", reason: "deletion_request" } });
     }
     // Last, because it marks the lead erased. Its notes (staff task, request note) go in with it.
     await store.eraseLead(m.id, actor, request, [
       ...(holding.length ? [`URGENT: deletion request. ${holding.join(", ")} holds this lead: tell the firm. Counsel decides what the firm must do.`] : []),
-      ...(unopened.length ? [`Deletion request: the referral to ${unopened.map((r) => r.firm).join(", ")} was withdrawn before the firm opened it.`] : []),
+      ...(taken.length ? [`Deletion request: the referral to ${taken.join(", ")} was withdrawn before the firm opened it.`] : []),
       ...(request.note && m.id === leadId ? [`Deletion request note: ${request.note}`] : []),
     ]);
   }

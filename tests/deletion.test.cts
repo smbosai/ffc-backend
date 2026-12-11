@@ -159,3 +159,19 @@ test("alerts for an erased lead are removed, reminders stop and it does not move
   assert.equal(await store.refer(l.id, (await firm()).id, "t", { fields: null, method: "portal", note: "" }), "erased");
   assert.ok(!(await store.notes(l.id)).some((n) => n.body.startsWith("URGENT")));
 });
+
+test("a firm that opens the lead while it is being erased keeps it and gets the urgent note", async (t) => {
+  const l = await make("5550199010", { email: "erase10@example.com" }), f = await firm();
+  await store.setStatus(l.id, "qualified", "t");
+  const r = await store.refer(l.id, f.id, "t", { fields: null, method: "portal", note: "" });
+  assert.ok(typeof r !== "string", String(r));
+  const read = store.referrals.bind(store);
+  let opened = false;
+  // It opens right after the erase first reads the referrals.
+  t.mock.method(store, "referrals", async (id: string) => { const out = await read(id); if (!opened && id === l.id) { opened = true; referralState(r.id).acknowledgedAt = new Date().toISOString(); } return out; });
+  const result = await deleteOnRequest(l.id, "admin-1", ASK);
+  assert.ok(typeof result !== "string");
+  assert.deepEqual(result.firms, [f.firm]);
+  assert.equal(referralState(r.id).revokedAt, null);
+  assert.ok((await store.notes(l.id)).some((n) => n.body.startsWith("URGENT")));
+});
