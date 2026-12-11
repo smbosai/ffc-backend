@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BellRing, Bell, Building2, CalendarDays, Inbox, ListChecks, LogOut, Phone, Receipt, Send, Settings, Sparkles, UserCog, Users, type LucideIcon, MapPinOff, Timer, PhoneMissed, Upload } from "lucide-react";
+import { BellRing, Bell, Building2, CalendarDays, Inbox, ListChecks, LogOut, Phone, Receipt, Send, Settings, Sparkles, UserCog, Users, type LucideIcon, MapPinOff, Timer, PhoneMissed, HeartPulse, Upload } from "lucide-react";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { PresenceSwitch } from "@/components/PresenceSwitch";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -23,6 +23,7 @@ const MAIN: Item[] = [
 ];
 const TEAM: Item[] = [
   { label: "Speed to lead", icon: Timer, href: "/reports/speed", adminOnly: true },
+  { label: "System health", icon: HeartPulse, href: "/ops", adminOnly: true },
   { label: "Ad conversions", icon: Upload, href: "/reports/conversions", adminOnly: true },
   { label: "Calls", icon: PhoneMissed, href: "/calls", staffOnly: true },
   { label: "Coverage gaps", icon: MapPinOff, href: "/gaps", adminOnly: true },
@@ -38,7 +39,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [me, setMe] = useState<{ role?: string; name?: string }>({});
   const [fresh, setFresh] = useState(0);
   const [unread, setUnread] = useState(0);
-  const bare = path === "/sign-in" || path.startsWith("/practice"); // firm users never see the staff shell
+  const bare = path === "/sign-in" || path === "/account/reset" || path.startsWith("/practice"); // firm users never see the staff shell
 
   useEffect(() => {
     if (bare || !getToken()) return;

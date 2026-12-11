@@ -21,11 +21,14 @@ export async function intake(body: unknown, channel: Lead["source"]["channel"], 
   if (test) Object.assign(r.value, { source: { ...r.value.source, utm: { ...r.value.source.utm, [TEST_KEY]: "yes" } }, clickIds: {}, spamSuspect: "" });
   // Save first, alert second: persist before anything else (notifications, forwarding) can fail.
   const lead = await store.create(r.value, channel, meta);
+  const stopped = lead.duplicate ? undefined : (await store.get(lead.id))?.newAfterStop;
+  if (stopped) await store.record({ leadId: lead.id, actor: "system:intake", action: "lead.held_stop", detail: { stoppedOn: stopped.slice(0, 10) } });
+  if (stopped) await store.addNote(lead.id, "system", `URGENT: this number asked to stop on ${stopped.slice(0, 10)}. This is a new request. Wait for the person to contact us, then lift do-not-contact on this lead if it was them.`);
   // Qualify and assign after the reply is sent: the website waits at most 3 s per try.
   if (test) {
     if (!lead.duplicate) await store.setStatus(lead.id, "closed_lost", "system:smoke");
   } else if (!lead.duplicate && autoAssignOn()) {
-    expect(lead.id); startSweeper();
+    await expect(lead.id); startSweeper();
     after(() => processLead(lead.id));
   } else if (!lead.duplicate) {
     // Remembered per lead, so reports do not count it as a miss of the automatic path. Never fails the intake.

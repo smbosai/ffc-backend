@@ -1,5 +1,7 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { DECLINE_AFTER_ACK } from "@/lib/messaging/update-rules";
+import { InviteResult, type Mail } from "@/components/MailNote";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { Phone } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,6 +21,9 @@ import { AlertSettings } from "./AlertSettings";
 import { Billing } from "./Billing";
 import { Onboarding } from "./Onboarding";
 import { PRACTICE_KEY, practiceApi } from "./client";
+import { Devices } from "./Devices";
+import { DbSignIn } from "./DbSignIn";
+import { Enrol, Verify } from "./TwoStep";
 
 type Row = { id: string; ref: string; final: boolean; unread: number; billing: string | null; assignedAt: string; acknowledgeBy: string | null; acknowledgedAt: string | null; outcome: string; summary: Record<string, string> };
 type Detail = Row & { contact: Record<string, string> | null; notes: { body: string; at: string; by: string }[]; messages: ThreadMessage[] };
@@ -29,7 +34,7 @@ const control = "min-h-11 text-base";
 const LINK_KEY = "ffc-alert-link";
 const yes = (v: string) => (v === "yes" ? "yes" : v === "no" ? "no" : v === "notyet" ? "not yet" : "unknown");
 
-export default function Portal({ samplePassword }: { samplePassword: string }) {
+export default function Portal({ samplePassword, devKey, database = false }: { samplePassword: string; devKey: string; database?: boolean }) {
   const [me, setMe] = useState<Me | null>(null);
   const [signedOut, setSignedOut] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -53,18 +58,26 @@ export default function Portal({ samplePassword }: { samplePassword: string }) {
   }, [signedIn]);
   useEffect(() => { if (focus) document.getElementById(`ref-${focus}`)?.scrollIntoView({ block: "center" }); }, [focus]);
 
+  const fullSession = useRef(false);
   const load = useCallback(async () => {
     const { status, data } = await practiceApi<Me>("/referrals");
+    fullSession.current = status === 200;
     if (status !== 200) { localStorage.removeItem(PRACTICE_KEY); setMe(null); setSignedOut(true); return; }
     setMe(data); setSignedOut(false); setNow(Date.now());
   }, []);
   useEffect(() => {
     void load(); // eslint-disable-line react-hooks/set-state-in-effect -- fetch on mount; state is set after the await
-    const t = setInterval(() => { if (localStorage.getItem(PRACTICE_KEY)) void load(); }, 20_000);
+    const t = setInterval(() => { if (fullSession.current && localStorage.getItem(PRACTICE_KEY)) void load(); }, 20_000);
     return () => clearInterval(t);
   }, [load]);
 
-  if (signedOut) return <SignIn samplePassword={samplePassword} onDone={load} />;
+  const signOut = () => {
+    // With a database the session also ends on the server.
+    if (database) void fetch("/api/auth/sign-out", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${localStorage.getItem(PRACTICE_KEY) ?? ""}` }, body: "{}" });
+    localStorage.removeItem(PRACTICE_KEY); setMe(null); setSignedOut(true);
+  };
+
+  if (signedOut) return database ? <DbSignIn onDone={load} /> : <SignIn samplePassword={samplePassword} devKey={devKey} onDone={load} />;
   if (!me) return <main className="p-6 text-sm text-muted-foreground">Loading…</main>;
   const waiting = me.referrals.filter((r) => !r.acknowledgedAt).length;
   const unread = me.referrals.reduce((n, r) => n + r.unread, 0);
@@ -74,7 +87,7 @@ export default function Portal({ samplePassword }: { samplePassword: string }) {
       <header className="pt-safe sticky top-0 z-10 border-b bg-background">
         <div className="mx-auto flex min-h-14 w-full max-w-3xl items-center gap-2 px-3">
           <div className="mr-auto min-w-0"><h1 className="truncate font-semibold">{me.firm}</h1><p className="text-xs text-muted-foreground">{me.name} · {me.role === "owner" ? "Owner" : "Intake"}</p></div>
-          <Button variant="outline" className="h-9" onClick={() => { localStorage.removeItem(PRACTICE_KEY); setMe(null); setSignedOut(true); }}>Sign out</Button>
+          <Button variant="outline" className="h-9" onClick={signOut}>Sign out</Button>
         </div>
       </header>
       <main className="mx-auto w-full max-w-3xl p-3 pb-16">
@@ -91,13 +104,16 @@ export default function Portal({ samplePassword }: { samplePassword: string }) {
         {me.role === "owner" && <Onboarding onChanged={load} />}
         {linkMsg && <p role="status" className="mb-3 text-sm">{linkMsg}</p>}
         <Tabs defaultValue="leads">
-          <TabsList className="max-w-full justify-start overflow-x-auto"><TabsTrigger value="leads" aria-label={waiting ? `Leads, ${waiting} waiting` : "Leads"}>Leads{waiting ? ` (${waiting})` : ""}{unread ? <Badge className="bg-red-600 text-white" aria-label={`${unread} new messages`}>{unread}</Badge> : null}</TabsTrigger>{me.role === "owner" && <><TabsTrigger value="billing">Billing</TabsTrigger><TabsTrigger value="hours">Hours</TabsTrigger><TabsTrigger value="team">Team</TabsTrigger></>}<TabsTrigger value="alerts">Alerts</TabsTrigger></TabsList>
+          <TabsList className="max-w-full justify-start overflow-x-auto"><TabsTrigger value="leads" aria-label={waiting ? `Leads, ${waiting} waiting` : "Leads"}>Leads{waiting ? ` (${waiting})` : ""}{unread ? <Badge className="bg-red-600 text-white" aria-label={`${unread} new messages`}>{unread}</Badge> : null}</TabsTrigger>{me.role === "owner" && <TabsTrigger value="billing">Billing</TabsTrigger>}{me.role === "owner" && <TabsTrigger value="hours">Hours</TabsTrigger>}{me.role === "owner" && <TabsTrigger value="team">Team</TabsTrigger>}<TabsTrigger value="alerts">Alerts</TabsTrigger><TabsTrigger value="devices">Devices</TabsTrigger></TabsList>
+          <TabsContent value="devices"><Devices database={database} /></TabsContent>
           <TabsContent value="leads">
             {me.referrals.length === 0 && <p className="p-2 text-sm text-muted-foreground">No leads have been referred to your firm yet.</p>}
             <ul className="flex flex-col gap-3">{me.referrals.map((r) => <li key={r.id} id={`ref-${r.id}`} className={focus === r.id ? "rounded-xl ring-2 ring-primary" : ""}><LeadRow row={r} owner={me.role === "owner"} now={now} reload={load} /></li>)}</ul>
           </TabsContent>
           <TabsContent value="alerts"><AlertSettings /></TabsContent>
-          {me.role === "owner" && <><TabsContent value="billing"><Billing onAccepted={load} /></TabsContent><TabsContent value="hours"><Hours /></TabsContent><TabsContent value="team"><Team /></TabsContent></>}
+          {me.role === "owner" && <TabsContent value="billing"><Billing onAccepted={load} /></TabsContent>}
+          {me.role === "owner" && <TabsContent value="hours"><Hours /></TabsContent>}
+          {me.role === "owner" && <TabsContent value="team"><Team database={database} /></TabsContent>}
         </Tabs>
       </main>
     </div>
@@ -163,7 +179,7 @@ function LeadRow({ row, owner, now, reload }: { row: Row; owner: boolean; now: n
   );
 }
 
-const UPDATE_ERRORS: Record<string, string> = { bad_date: "Enter a date between the referral and today.", bad_reason: "Choose a reason.", already_signed: "This lead is already marked signed. Message us.", final: "This lead already has a final answer." };
+const UPDATE_ERRORS: Record<string, string> = { already_acknowledged: DECLINE_AFTER_ACK, bad_date: "Enter a date between the referral and today.", bad_reason: "Choose a reason.", already_signed: "This lead is already marked signed. Message us.", final: "This lead already has a final answer." };
 
 function UpdateForm({ final, outcome, onSave }: { final: boolean; outcome: string; onSave: (body: Record<string, string>) => Promise<void> }) {
   const [kind, setKind] = useState("");
@@ -188,19 +204,26 @@ function UpdateForm({ final, outcome, onSave }: { final: boolean; outcome: strin
   );
 }
 
-function Team() {
+const TEAM_ERRORS: Record<string, string> = {
+  email_taken: "That email already has an account.",
+  mail_unavailable: "We could not send the email, so nothing was changed. Ask FaultFreeClaims.",
+  unverified: "Their email address is not confirmed. Ask FaultFreeClaims to reset it.",
+  rate_limited: "Too many tries. Wait an hour.",
+};
+
+function Team({ database }: { database: boolean }) {
   const [list, setList] = useState<Member[]>([]);
   const [f, setF] = useState({ email: "", name: "", role: "staff" });
-  const [link, setLink] = useState("");
+  const [link, setLink] = useState<{ mail: Mail; token?: string } | null>(null);
   const [msg, setMsg] = useState("");
   const load = useCallback(async () => { const r = await practiceApi<{ members: Member[] }>("/members"); if (r.status === 200) setList(r.data.members); }, []);
   useEffect(() => { void load(); }, [load]); // eslint-disable-line react-hooks/set-state-in-effect -- fetch on mount
 
   async function send(e: React.FormEvent) {
-    e.preventDefault(); setLink(""); setMsg("");
-    const r = await practiceApi<{ token?: string; error?: string }>("/members", { method: "POST", body: JSON.stringify(f) });
-    if (r.status === 201) { setLink(`${location.origin}/practice/invite#${r.data.token}`); setF({ email: "", name: "", role: "staff" }); }
-    else setMsg(r.data.error === "email_taken" ? "That email already has an account." : "Check the name and email.");
+    e.preventDefault(); setLink(null); setMsg("");
+    const r = await practiceApi<{ mail?: Mail; token?: string; error?: string }>("/members", { method: "POST", body: JSON.stringify(f) });
+    if (r.status === 201) { setLink({ mail: r.data.mail!, token: r.data.token }); setF({ email: "", name: "", role: "staff" }); }
+    else setMsg(TEAM_ERRORS[r.data.error ?? ""] ?? "Check the name and email.");
   }
   async function toggle(m: Member) {
     const r = await practiceApi<{ error?: string }>(`/members/${m.id}`, { method: "PATCH", body: JSON.stringify({ active: !m.active }) });
@@ -213,6 +236,11 @@ function Team() {
       <ul className="flex flex-col gap-2">{list.map((m) => (
         <li key={m.id} className="flex items-center gap-2 rounded-xl p-3 text-sm ring-1 ring-foreground/10">
           <div className="mr-auto min-w-0"><p className="truncate font-medium">{m.name} {!m.active && <Badge variant="secondary">Deactivated</Badge>}</p><p className="truncate text-muted-foreground">{m.email} · {m.role === "owner" ? "Owner" : "Intake"}</p></div>
+          {database && m.role === "staff" && m.active && <Button variant="outline" className="min-h-11" onClick={async () => {
+            if (!confirm(`Email ${m.name} a link to choose a new password? They are signed out now.`)) return;
+            const r = await practiceApi<{ error?: string }>(`/members/${m.id}/reset-password`, { method: "POST" });
+            setMsg(r.status === 200 ? `Reset link emailed to ${m.email}. It works once, for 1 hour.` : TEAM_ERRORS[r.data.error ?? ""] ?? "That did not work.");
+          }}>Reset password</Button>}
           <Button variant="outline" className="min-h-11" onClick={() => void toggle(m)}>{m.active ? "Deactivate" : "Reactivate"}</Button>
         </li>))}</ul>
       <Card size="sm"><CardContent>
@@ -224,35 +252,39 @@ function Team() {
             <NativeSelectOption value="staff">Intake</NativeSelectOption><NativeSelectOption value="owner">Owner</NativeSelectOption>
           </NativeSelect>
           <Button type="submit" className="min-h-11 self-start px-4">Create invite</Button>
-          {link && <div className="rounded-lg border border-dashed p-2"><p className="text-xs text-muted-foreground">Sample mode sends no email. Copy this one-time link now (valid 48 hours):</p><p className="font-mono text-xs break-all">{link}</p></div>}
+          {link && <InviteResult {...link} />}
         </form>
-        {msg && <p role="status" className="mt-2 text-sm text-red-700">{msg}</p>}
+        {msg && <p role="status" className="mt-2 text-sm">{msg}</p>}
       </CardContent></Card>
     </div>
   );
 }
 
-function SignIn({ samplePassword, onDone }: { samplePassword: string; onDone: () => Promise<void> }) {
+function SignIn({ samplePassword, devKey, onDone }: { samplePassword: string; devKey: string; onDone: () => Promise<void> }) {
   const [email, setEmail] = useState("owner1@example.com");
   const [password, setPassword] = useState("");
   const [err, setErr] = useState("");
+  const [step, setStep] = useState<{ challenge: string } | "enrol" | null>(null);
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setErr("");
-    const r = await practiceApi<{ token?: string }>("/login", { method: "POST", body: JSON.stringify({ email, password }) });
-    if (r.status !== 200 || !r.data.token) { setErr(r.status === 429 ? "Too many attempts. Wait a few minutes." : "Wrong email or password."); return; }
-    localStorage.setItem(PRACTICE_KEY, r.data.token);
-    await onDone();
+    const r = await practiceApi<{ token?: string; challenge?: string; enrol?: boolean }>("/login", { method: "POST", body: JSON.stringify({ email, password }) });
+    if (r.status !== 200 || (!r.data.token && !r.data.challenge)) { setErr(r.status === 429 ? "Too many attempts. Wait a few minutes." : "Wrong email or password."); return; }
+    setPassword("");
+    if (r.data.challenge) { setStep({ challenge: r.data.challenge }); return; }
+    localStorage.setItem(PRACTICE_KEY, r.data.token!);
+    if (r.data.enrol) setStep("enrol"); else await onDone();
   }
   return (
     <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-3 px-6">
       <h1 className="text-2xl font-bold">Firm portal</h1>
+      {step === "enrol" ? <Enrol onDone={onDone} /> : step ? <Verify challenge={step.challenge} onDone={onDone} /> :
       <form onSubmit={submit} className="flex flex-col gap-3">
         <Input aria-label="Email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} className={control} />
         <Input aria-label="Password" type="password" autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} className={control} />
         {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
         <Button type="submit" className="min-h-11" disabled={!password}>Sign in</Button>
-      </form>
-      <p className="rounded-lg border border-dashed p-2 text-xs text-muted-foreground">Fake sample accounts: owner1@example.com to owner5@example.com and intake1@ to intake5@, password <span className="font-mono">{samplePassword}</span>. Firms: 1 Florida, 2 Georgia, 3 North Carolina, 4 Louisiana (paused), 5 Tennessee (terms not accepted yet).</p>
+      </form>}
+      <p className="rounded-lg border border-dashed p-2 text-xs text-muted-foreground">Fake sample accounts: owner1@example.com to owner5@example.com and intake1@ to intake5@, password <span className="font-mono">{samplePassword}</span>. Firms: 1 Florida, 2 Georgia, 3 North Carolina, 4 Louisiana (paused), 5 Tennessee (terms not accepted yet).{devKey ? <> Dev server only: these accounts are already set up with the key <span className="font-mono break-all">{devKey}</span>.</> : " Each asks you to set up two-step sign-in the first time."}</p>
     </main>
   );
 }

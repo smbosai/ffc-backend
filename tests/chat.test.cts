@@ -1,4 +1,5 @@
 // Web chat: same result as the form for the same answers, guardrails, human hand-off, nothing personal in logs.
+import { firmSignIn } from "./practice-helper";
 import { acceptTerms } from "./terms-helper";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -14,7 +15,6 @@ import { charges, syncSigned } from "../src/lib/billing/ledger";
 import { PATCH as staffPatch } from "../src/app/api/v1/leads/[id]/route";
 import { createFirstOwner } from "../src/lib/practice/store";
 import { POST as join } from "../src/app/api/v1/practice/invites/accept/route";
-import { POST as login } from "../src/app/api/v1/practice/login/route";
 import { POST as act } from "../src/app/api/v1/practice/referrals/[id]/route";
 import { parseAnswers, parseIntake } from "../src/lib/validate";
 
@@ -146,7 +146,7 @@ test("personal details: redacted in the transcript, never logged", async () => {
     await say(l.key, {});
     await say(l.key, { text: "no, call 555-010-4242 or zed@example.com" });
     await say(l.key, { text: "yes" });
-    const t = JSON.stringify(transcriptFor(l.id));
+    const t = JSON.stringify(await transcriptFor(l.id));
     assert.doesNotMatch(t, /010-4242|zed@example\.com/);
   } finally { kinds.forEach((k, i) => { console[k] = original[i]; }); }
   assert.deepEqual(seen, []);
@@ -212,7 +212,7 @@ async function referred(tag: string) {
   const email = `${tag}@example.com`;
   const invited = await createFirstOwner(f.id, email, "FAKE Owner", "staff-1");
   await join(asFirm("", { token: invited, password: "sample-password-1" }));
-  const token = (await (await login(asFirm("", { email, password: "sample-password-1" }))).json()).token as string;
+  const token = (await firmSignIn(email, "sample-password-1"))!.token;
   const l = await newLead();
   await say(l.key, {});
   await say(l.key, { choice: "no" });
@@ -284,5 +284,5 @@ test("a 'stop' from a tab left open past two hours is still recorded", async (t)
   const r = await say(l.key, { text: "stop contacting me" });
   assert.equal(r.messages[0].template, "chat_stopped");
   assert.ok((await store.audit(l.id)).some((e) => e.action === "sms.opt_out"));
-  assert.equal(transcriptFor(l.id).length, 1);
+  assert.equal((await transcriptFor(l.id)).length, 1);
 });

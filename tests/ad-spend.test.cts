@@ -48,7 +48,7 @@ test("costs per step by month and channel; missing spend stays missing", () => {
 
 test("entering spend: admin only, validated, replaced not doubled, audited", async () => {
   const ok = { month: "2026-11", channel: "meta", campaign: "FL cars", amount: "250.50" };
-  for (const bad of [{ ...ok, amount: "0" }, { ...ok, amount: "-5" }, { ...ok, amount: "1,000" }, { ...ok, month: "2026-13" }, { ...ok, channel: "tv" }]) assert.equal(saveSpend(bad), null, JSON.stringify(bad));
+  for (const bad of [{ ...ok, amount: "0" }, { ...ok, amount: "-5" }, { ...ok, amount: "1,000" }, { ...ok, month: "2026-13" }, { ...ok, channel: "tv" }]) assert.equal(await saveSpend(bad, "t"), null, JSON.stringify(bad));
   assert.equal((await POST(req("dev-agent-token", "POST", ok))).status, 403);
   assert.equal((await DELETE(req("dev-agent-token", "DELETE", undefined, "http://x/?id=1"))).status, 403);
   assert.equal((await POST(req("dev-token", "POST", ok))).status, 200);

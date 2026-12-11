@@ -1,4 +1,6 @@
 import { termsOk, upcomingTerms } from "@/lib/billing/terms";
+import { usingDatabase } from "@/lib/mode";
+import { databaseFirmUser, databasePortal } from "@/lib/practice/db-portal";
 import { members, noPractice, practiceStore, requirePractice } from "@/lib/practice/store";
 import { pauseOf } from "@/lib/receiving";
 import { store } from "@/lib/store";
@@ -6,6 +8,10 @@ import { json } from "@/lib/session";
 
 // Takes no filters or ids: the firm comes from the session.
 export async function GET(req: Request) {
+  if (usingDatabase()) {
+    const user = await databaseFirmUser(req);
+    return user ? json({ ok: true, ...(await databasePortal(user).home()) }) : noPractice();
+  }
   const actor = await requirePractice(req);
   if (!actor) return noPractice();
   const record = await store.attorney(actor.practiceId);

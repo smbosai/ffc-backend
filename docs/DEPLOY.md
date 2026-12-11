@@ -5,22 +5,30 @@ only when Carlos says "go". Names only in this file: never write a value here or
 
 ## 0. Read before booking a date
 
-**What works with a database today:** website intake, staff login and 2-role staff admin, the lead inbox and lead
-screens, firm records, consent records, the click-id retention job. Sending a referral by hand works on main today and
-is **refused in database mode once `coderc/db-slice-1` merges**, until slice 2.
+Written for the combined database branch (`codera/db-golive`), with all its migrations.
 
-**What is OFF with a database** (sample mode only until its database slice is built and reviewed): the firm portal and
-firm sign-up, firm alerts, auto-assignment, billing and invoices, firm messaging, the chat, the sweeper. Nobody should
-expect them at launch.
+**On with a database:** website intake; staff sign-in with two-step; the inbox and lead screens; deletion on request; firm
+records, licenses and terms; sending a lead to a firm (license, duplicate-person and do-not-contact checks); the firm
+portal (invite, sign-in, accept or decline, updates, team, messages, disputes, credits, pause); the lead fee ledger and
+invoices (marked paid by hand, no card payments); firm alerts by email and follow-up reminders (sweeper); reports; health
+checks; call tracking (once CallRail is connected).
+
+**Off with a database:** auto-assignment, the signed-case fee, the payment webhook, coverage gaps, texts and push. The
+chat and the phone console are **never on in a production build**, previews included.
 
 **Blockers (do not take a real lead until each is done or Carlos has accepted it in writing):**
-- [ ] Referrals with a database have **no state-license check, no duplicate-person check, and do-not-contact only per
-      lead** (`memory/coderc/db-step.md`). `coderc/db-slice-1` refuses them until those checks exist; it must be merged,
-      or slice 2 built.
-- [ ] Two-factor sign-in for all staff (`codera/two-factor`) is merged.
-- [ ] Database code has not been tested against real Postgres (DB QA).
-- [ ] In-app deletion (`coderb/deletion-request`) is merged, and `docs/DELETION-PROCEDURE.md` is agreed.
-- [ ] Counsel has approved the consent text, the privacy page and the retention periods.
+- [ ] The code has **never run against real Postgres**: a throwaway Neon project for the rehearsal below, the checks in
+      section 8 and the screens in a browser.
+- [ ] Security has reviewed every migration from 0009 up.
+- [ ] Resend: an API key and verified senders (section 2). Without them no firm is told about a lead.
+- [ ] `docs/DELETION-PROCEDURE.md` is agreed.
+- [ ] Counsel has approved the consent text, the privacy page, the firm terms and the retention periods.
+
+**Rehearse first** (fake people only; PASS or FAIL per step): `node scripts/rehearse-deploy.mjs` runs sections 3, 4, 5
+and 8 on an in-memory database. For Neon, set `FFC_LEADS_QA_DATABASE_URL` (owner role, direct URL, database name with
+`qa` in it). **Rehearse on a SEPARATE throwaway branch (or project) and delete it afterwards**, never on the production
+branch: roles are shared by a whole branch. The script refuses a database that is on the same host as
+`FFC_LEADS_DATABASE_URL` when that is set. Keep its output with the go-live record.
 
 ## 1. Accounts
 - [ ] **GitHub:** a new private repository for the leads app (it has no remote today). Add it the same way as the
@@ -28,7 +36,7 @@ expect them at launch.
       `git log --all --name-only | grep -i env` shows no env file.
 - [ ] **Vercel Pro** project linked to that repository (Pro: commercial use, and per-minute crons later). Production
       branch `main`. Set the function region near the Neon region.
-- [ ] Vercel project **Node.js version: 24.x**. `engines` in `package.json` must allow it (`>=22 <25`): Vercel follows
+- [ ] Vercel project **Node.js version: 26.x**. `engines` in `package.json` must allow it (`>=24 <27`): Vercel follows
       `engines` over the project setting.
 - [ ] Turn on Vercel Deployment Protection for preview deployments.
 - [ ] **Neon:** a production database that starts **empty**: its own project, or an empty database. Never a child branch
@@ -49,7 +57,7 @@ Generate each secret separately with `openssl rand -base64 32`, straight into th
 | `CRON_SECRET` | protects the cron routes | generate |
 | `FFC_LEADS_TRUSTED_ORIGINS` | optional extra origins (mobile shell, section 10) | leave unset for web only |
 
-**Email from the app** (with the firm portal branches, `db-alerts` and later). `RESEND_API_KEY` plus a sender on a domain
+**Email from the app.** `RESEND_API_KEY` plus a sender on a domain
 verified in Resend:
 
 | Name | Sends | Without it |
@@ -64,9 +72,11 @@ Account links are built from `FFC_LEADS_AUTH_URL`, which must be https.
 Migrations only, on the trusted machine, **never in Vercel**: `FFC_LEADS_DATABASE_URL_UNPOOLED` (direct URL, owner role).
 
 Do **not** set: `FFC_DEV_NO_AUTH`, `FFC_DEV_ORIGINS`, `FFC_SAMPLE_DATA`, `FFC_AI_MOCK`, `FFC_FIRM_SMS`,
-`FFC_BILLING_WEBHOOK_SECRET`, `FFC_CALLRAIL_SIGNING_KEY` (features that are off; each is added by the slice
-that turns it on). Optional tuning, defaults are fine: `FFC_ROUTING_*`, `NEXT_PUBLIC_FFC_CALLBACK_MAX_WAIT_MIN`, and (once
-`coderb/db-slices` is merged) `FFC_CHAT_RETENTION_DAYS`: days a chat transcript is kept, 1 to 365, default 30.
+`FFC_BILLING_WEBHOOK_SECRET`, `FFC_CALLRAIL_SIGNING_KEY` (not used at launch; the CallRail
+key is added at hookup). Optional tuning, defaults are fine: `FFC_ROUTING_*`, `NEXT_PUBLIC_FFC_CALLBACK_MAX_WAIT_MIN`
+`FFC_CHAT_RETENTION_DAYS` (days a chat transcript is kept, 1 to 365, default 30),
+`FFC_CALL_NUMBER_DAYS` (days a caller's number and call notes are kept, default 90) and `FFC_CALL_RECORD_MONTHS` (months
+a call record is kept, default 25).
 
 **The build or start fails on purpose when:**
 - `FFC_DEV_NO_AUTH` is set in production or on Vercel;
@@ -81,6 +91,9 @@ missing. Cron routes answer 401 without `CRON_SECRET`.
 ## 3. Migrations
 - [ ] Before the first run, compare `src/db/auth-schema.ts` (hand written) with Better Auth's schema generator.
 - [ ] Security reviews the SQL of **every** migration not yet reviewed for production, from 0009 up.
+- [ ] **If production already has rows**, before migrating: (1) take a Neon restore point; (2) run this and require `0`,
+      or the unique index `referrals_one_live` (0017) fails:
+      `SELECT count(*) FROM (SELECT lead_id, attorney_id FROM referrals WHERE outcome NOT IN ('declined','expired','withdrawn') GROUP BY 1,2 HAVING count(*) > 1) d;`
 - [ ] On the trusted machine, put `FFC_LEADS_DATABASE_URL_UNPOOLED` for **production** in a temporary env file outside
       the repository (not the workspace `.env`, which points at development), then:
 ```bash
@@ -88,31 +101,30 @@ node --env-file=<temp env file> node_modules/drizzle-kit/bin.cjs migrate
 ```
 - [ ] Delete the temporary file. Never run `drizzle-kit push`.
 
-A new database applies everything from 0000, in order. Since 0009:
+A new database applies everything from 0000, in order, in that one command. Since 0009:
 
-| No. | Adds | State on 2026-12-10 |
-|---|---|---|
-| 0009 | qualifier columns (accident timing, other party) | on main |
-| 0010 | spam flag | on main |
-| 0011 | audit index by firm | on main |
-| 0012 | consent proofs, click ids | on main |
-| 0013 | erasure marker, audit index by action | `coderb/deletion-request` |
-| 0014 | two-factor (renumbered from 0013) | codera's branch |
-| 0015-0020 | database slices 1-6: firms, referrals, terms and ledger, invoices, messaging, chat and phone | planned, `db-step.md` |
+| No. | Adds |
+|---|---|
+| 0009-0012 | qualifier columns, spam flag, audit index, consent proofs (already on main) |
+| 0013 | deletion on request |
+| 0014 | two-step sign-in |
+| 0015 | health checks |
+| 0016 | firm licenses, onboarding and settings, chat, do-not-contact |
+| 0017 | firm terms and acceptances |
+| 0018-0020 | **hand-written locks:** terms insert-only, audit log insert-only, changed email is unverified |
+| 0021-0022 | lead fee ledger, and its lock |
+| 0023-0024 | invoices, and their lock |
+| 0025 | firm portal: alerts and messages |
+| 0026 | reports: ad spend, calls, tracking numbers |
+| 0027 | follow-up reminders |
+| 0028 | phone console |
+| 0029 | lead routing and firm turns |
 
-All are additive. Run migrations **before** deploying the code that needs them.
-
-**Firm sign-in (`coderc/db-firm-auth`) changes the user table: apply the user-table migration (firm auth) before
-deploying that code, or nobody can sign in.**
-
-**Do-not-contact backfill (once, right after the migration that creates `do_not_contact`, before the new code takes
-requests):** the app reads stops only from that table. This copies earlier stops from the audit log into it. In the
-temporary env file put `FFC_LEADS_DATABASE_URL` and the **same** `FFC_IP_HASH_SALT` as the app, then:
-```bash
-node --env-file=<temp env file> node_modules/tsx/dist/cli.mjs scripts/backfill-dnc.cts
-```
-It prints counts only, adds nothing already listed, and is safe to run again (on an empty database it reports 0). Without
-the key it writes nothing. Delete the file.
+Run migrations **before** deploying the code that needs them; the new code does not work without them. These files were
+generated for this merge: a database that applied an earlier build of them cannot be upgraded, so start from an empty one.
+- [ ] After applying them to a database that is kept (production), tag the commit: `git tag db-applied-production`. The
+      rebuild script then refuses to rewrite them. A tag exists only on the machine that made it, so whoever publishes
+      also runs `git push origin db-applied-production`.
 
 ## 4. Database roles (the audit log is insert-only)
 The consent seals are only tamper-evident if the app cannot change the audit table. **`ffc_app` must not own any table or trigger function:**
@@ -128,7 +140,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ffc_app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ffc_app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ffc_app;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC, ffc_app;   -- the app never creates (and so never owns) a table
-REVOKE UPDATE, DELETE, TRUNCATE ON audit_events FROM ffc_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON audit_events, firm_terms, terms_acceptances FROM ffc_app;
 ```
 Check (every value in the first two queries must be `f`, the count `0`):
 ```sql
@@ -146,18 +158,27 @@ SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND pro
 SELECT count(*) FROM pg_namespace WHERE nspname = 'public' AND pg_has_role('ffc_app', nspowner, 'member');
 SELECT count(*) FROM pg_database WHERE datname = current_database() AND pg_has_role('ffc_app', datdba, 'member');
 ```
-- [ ] Run **after** the first migration.
+- [ ] Run **after** the migrations.
 - [ ] Connect with the exact string put in `FFC_LEADS_DATABASE_URL` and run `SELECT current_user;` → `ffc_app`. The owner's
       string is only for migrations and never goes into Vercel.
-- [ ] After the migration that creates `firm_terms` and `terms_acceptances` (database slice 2):
-      `REVOKE UPDATE, DELETE, TRUNCATE ON firm_terms, terms_acceptances FROM ffc_app;` then repeat the first check row for
-      both, and `SELECT tgrelid::regclass, tgname FROM pg_trigger WHERE tgfoid = 'ffc_insert_only'::regproc;` → 4 rows.
+- [ ] The role block above runs after the migrations, so run its `REVOKE` lines too (the guarded ones inside the migrations
+      only act when `ffc_app` already exists). Repeat the first check row for `firm_terms` and `terms_acceptances`.
+- [ ] All locks are in place: `SELECT tgrelid::regclass, tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1, 2;`
+      → 11 rows (audit_events, firm_terms, terms_acceptances, charges, invoices: two each; `user`: one).
 - [ ] `ffc_maintenance` is the only role the triggers let delete. Create it separately (`CREATE ROLE ffc_maintenance
       NOLOGIN;`), never grant it to `ffc_app`, never give the app its password. Nothing uses it until a purge is built.
-- [ ] Insert-only tables today: `audit_events`. Database slice 2 adds `firm_terms` and `terms_acceptances`. The default privileges above grant
-      UPDATE and DELETE on every new table, so **each migration that creates an insert-only table carries its own
-      `REVOKE`** (guarded, so it also runs where `ffc_app` does not exist), **plus a trigger** that raises on UPDATE or
-      DELETE as a second layer. The audit trigger is planned in `db-step.md`, not built yet. Security checks both.
+- [ ] Insert-only tables: `audit_events`, `firm_terms`, `terms_acceptances`. `charges` and `invoices` are guarded by
+      triggers (only their status fields may move). The default privileges above grant UPDATE and DELETE on every new
+      table, so **a later insert-only table carries its own guarded `REVOKE` and a trigger** in its migration.
+
+**Do-not-contact backfill** (once, **after the role above exists** and before the new code takes requests): the app reads
+stops only from the `do_not_contact` table, and this copies earlier stops into it from the audit log. In a temporary env
+file put `FFC_LEADS_DATABASE_URL` (the `ffc_app` string) and the **same** `FFC_IP_HASH_SALT` as the app, then:
+```bash
+node --env-file=<temp env file> node_modules/tsx/dist/cli.mjs scripts/backfill-dnc.cts
+```
+It prints counts only, adds nothing already listed, and is safe to run again (on an empty database it reports 0). Without
+the key it writes nothing. Delete the file.
 
 ## 5. First admin
 Sign-up is off. Once, from the trusted machine, with `FFC_LEADS_DATABASE_URL` for production in a temporary env file:
@@ -167,7 +188,7 @@ STAFF_ROLE=admin STAFF_EMAIL=<email> STAFF_NAME="<name>" \
 ```
 Delete the file. Add the others on the **Staff** screen (one-time password, shown once).
 
-**Two-factor (required for everyone, once `codera/two-factor` is merged):** at first sign-in each person changes the
+**Two-factor (required for everyone):** at first sign-in each person changes the
 password, then sets up an authenticator app on `/account/two-factor` and stores the backup codes in the password
 manager. The first admin does this immediately. Add a second admin early: another admin can reset a lost authenticator.
 
@@ -177,9 +198,20 @@ There is no `vercel.json` yet. Add this one in a reviewed commit before launch:
 { "crons": [{ "path": "/api/v1/cron/retention", "schedule": "17 6 * * *" }] }
 ```
 Vercel sends `Authorization: Bearer $CRON_SECRET` by itself when the variable is set.
-- **Retention (daily):** removes ad click ids older than 90 days.
-- **Sweeper (`/api/v1/cron/sweep`, every minute): do not schedule yet.** With a database it answers 404. Add
-  `{ "path": "/api/v1/cron/sweep", "schedule": "* * * * *" }` with the slice that turns it on (needs Pro).
+- **Health checks (`/api/v1/cron/ops`, every minute, needs Pro):** add `{ "path": "/api/v1/cron/ops", "schedule": "* * * * *" }`.
+  On a plan with daily crons only, set `FFC_CRON_DAILY_ONLY=1`: health then warns instead of failing. Alerts are emailed only when `RESEND_API_KEY`, `FFC_OPS_ALERT_EMAIL` and
+  `FFC_OPS_ALERT_FROM` are set; otherwise they are only listed on `/ops`.
+- **Outside monitor:** point an uptime service at `/api/v1/health` (503 = database down or a cron stopped). It is the only
+  thing that notices if the whole app or all crons stop: nothing inside the app can.
+- **Retention (daily):** removes ad click ids after 90 days, who called after 90 days (the call record after 25
+  months), old chat transcripts and expired working rows.
+- **Sweeper (`/api/v1/cron/sweep`, every minute, needs Pro):**
+  `{ "path": "/api/v1/cron/sweep", "schedule": "* * * * *" }`. It reminds at 5 minutes, flags staff at 10, and posts the
+  follow-up reminders (auto-assign is off with a database, so nothing is taken back). Safe to run
+  twice. Firm emails go out only when `RESEND_API_KEY`, `FFC_FIRM_ALERT_FROM` (a verified sender), `FFC_ALERT_LINK_SECRET`
+  (long, random) and an https `FFC_APP_URL` are all set; until then `/alerts` and `/ops` say firms are not being emailed.
+  The 10-minute staff email goes to `FFC_OPS_ALERT_EMAIL`. Only members with a **verified** email address are written to.
+  Turn click and open tracking **off** for the sending domain in Resend, so the one-tap link is not rewritten. No texts.
 
 ## 7. The website
 **Check first, today:** the website's pushed `origin/main` (as last fetched) has an `/api/lead` that **logs the whole
@@ -211,13 +243,12 @@ Order matters: a production website with these branches and **no** working intak
 4. The website's `CONSENT_VERSION` must exist in the leads app's `src/lib/consent.ts`; an unknown version is rejected.
 
 ## CallRail (when Carlos has the admin login; steps in `callrail.md`)
-- **Do not point CallRail at a database deployment until the calls table exists:** calls are refused there, CallRail never
-  resends, so they are lost.
+- Point CallRail at the app only after the migrations and `FFC_CALLRAIL_SIGNING_KEY` are in place: it never resends, so a
+  refused call is lost.
 - At hookup, make **one real test call** and see it appear on `/calls`.
 
 ## 8. Smoke test (fake person only: "TEST Smoke", a 555-01xx number, an address you control)
-**Scripted go-live check** (needs `codera/smoke` in the leads app and `codera/smoke-passthrough` on the website; run it
-after the website is published):
+**Scripted go-live check** (needs `codera/smoke-passthrough` on the website; run it after the website is published):
 1. Set `FFC_SMOKE_TOKEN` (random, 32+ characters) on the **leads app only**, then redeploy it.
 2. From the leads repo, with the token in a temporary env file outside the repository (not typed on the command line):
    `FFC_SMOKE_SITE_URL=https://faultfreeclaims.com FFC_SMOKE_APP_URL=https://<leads app> node --env-file=<temp env file> scripts/smoke.mjs`
@@ -239,14 +270,15 @@ Then by hand:
 
 ### Transactions on the real database (before the first real lead)
 Tests use an in-memory Postgres. The transaction path (`withTxDb`, a WebSocket pool) has **never run against Neon**.
-Once `coderb/db-slices` is deployed to a Neon test branch, with fake data, QA checks:
+With the app deployed to a separate Neon test project, with fake data, QA checks:
 1. **Erase** a lead: it succeeds, the details are gone, one `do_not_contact` row appears.
 2. **Stop**: record "do not contact" on a lead; the row and the audit event both appear. Lift it; `lifted_at` is set.
 3. **A firm write** (`firmRepo`, for example saving a license): saved with its audit row. If no screen calls it yet,
    run it from a script against the test branch.
 4. No "connection" or "pool" errors in the logs after a burst of these.
-5. Database slice 2: **two sends of the same lead at the same moment** (two firms) → exactly one referral; the other is
+5. **Two sends of the same lead at the same moment** (two firms) → exactly one referral; the other is
    refused. The locks have never run on Neon.
+6. Sweeper: call `/api/v1/cron/sweep` twice at the same moment with one referral past 5 minutes → one reminder row.
 
 ## 9. Rollback
 - **Code:** Vercel → Deployments → promote the last good one. This does not undo variables or migrations, and does not

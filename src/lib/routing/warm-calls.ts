@@ -6,7 +6,8 @@ import { CALL_US } from "../qualifier/templates";
 import { store } from "../store";
 import type { Lead } from "../types";
 import { callbackOrder } from "../value/lead-score";
-import { HELD_STATUSES, routingRecords, WAITING } from "./router";
+import { book } from "./book";
+import { HELD_STATUSES, WAITING } from "./router";
 
 /**
  * What staff say, in the person's language. No firm is named, and no contact is promised: the firm can still decline.
@@ -27,11 +28,11 @@ export function warmScript(l: Lead, opensAt: string, tz: string): string {
 export interface WarmCall { leadId: string; name: string; phone: string; language: Lead["language"]; opensAt: string; script: string; calledAt: string | null; status: Lead["status"] }
 
 export async function warmCalls(now: number = Date.now()): Promise<WarmCall[]> {
-  const waiting = new Map(routingRecords().filter((r) => r.queue === WAITING).map((r) => [r.leadId, r]));
+  const waiting = new Map((await book().inQueue(WAITING)).map((r) => [r.leadId, r]));
   const found = (await Promise.all([...waiting.keys()].map((id) => store.get(id)))).filter((l): l is Lead => Boolean(l));
   // Asked, not read off the lead: the database store does not put do-not-contact on the lead it returns.
   const dnc = await Promise.all(found.map((l) => store.isDoNotContact(l.phone)));
-  const leads = found.filter((l, i) => !dnc[i] && HELD_STATUSES.includes(l.status));
+  const leads = found.filter((l, i) => !dnc[i] && !l.erasure && HELD_STATUSES.includes(l.status));
   // The same order as every other call list (it also leaves out do-not-contact). It ranks "new" leads, so say so here.
   const items = callbackOrder(leads.map((l) => ({ ...l, status: "new" as const })), new Date(now)).map((l) => {
     const r = waiting.get(l.id)!;
@@ -41,9 +42,7 @@ export async function warmCalls(now: number = Date.now()): Promise<WarmCall[]> {
 }
 
 export async function warmCallDone(leadId: string, actor: string): Promise<boolean> {
-  const r = routingRecords().find((x) => x.leadId === leadId);
-  if (!r || r.queue !== WAITING || r.warmCallAt) return false;
-  r.warmCallAt = new Date(Date.now()).toISOString(); // claimed before any await
+  if (!(await book().markCalled(leadId, WAITING, new Date(Date.now()).toISOString()))) return false; // once, and only while held
   await store.record({ leadId, actor, action: "lead.warm_call_done", detail: {} });
   return true;
 }

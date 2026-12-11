@@ -1,4 +1,5 @@
 // "Receiving leads: ON / OFF" per firm.
+import { firmSignIn } from "./practice-helper";
 import { acceptTerms } from "./terms-helper";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -6,7 +7,6 @@ delete process.env.FFC_LEADS_DATABASE_URL;
 import { store } from "../src/lib/store";
 import { POST as staffSwitch } from "../src/app/api/v1/attorneys/[id]/receiving/route";
 import { POST as firmSwitch } from "../src/app/api/v1/practice/receiving/route";
-import { POST as login } from "../src/app/api/v1/practice/login/route";
 import { GET as list } from "../src/app/api/v1/practice/referrals/route";
 import { POST as act } from "../src/app/api/v1/practice/referrals/[id]/route";
 import { POST as accept } from "../src/app/api/v1/practice/invites/accept/route";
@@ -22,7 +22,7 @@ const firm = async (n: string) => {
   setProfile(a.id, { capacity: 20, licenseVerified: true });
   const email = `${n}@example.com`.toLowerCase();
   await accept(req("", { token: await createFirstOwner(a.id, email, "FAKE", "t"), password: "sample-password-1" }));
-  const token = (await (await login(new Request("http://x/", { method: "POST", body: JSON.stringify({ email, password: "sample-password-1" }) }))).json()).token as string;
+  const token = (await firmSignIn(email, "sample-password-1"))!.token;
   return { a, token };
 };
 // Each fake person gets their own number and email: the same ones would link them into one case.

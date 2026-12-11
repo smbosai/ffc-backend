@@ -1,3 +1,4 @@
+import { usingDatabase } from "@/lib/mode";
 import { practicesOn } from "@/lib/practice/store";
 import { parsePause } from "@/lib/receiving";
 import { pauseFirm, resumeFirm } from "@/lib/routing/router";
@@ -9,7 +10,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/attorneys/[i
   const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   if (actor.role !== "admin") return forbidden();
-  if (!practicesOn()) return json({ ok: false, error: "not_available" }, 404); // sample mode until it is stored in the database
+  if (!practicesOn() && !usingDatabase()) return json({ ok: false, error: "not_available" }, 404);
   const { id } = await ctx.params;
   if (!(await store.attorney(id))) return json({ ok: false, error: "not_found" }, 404);
   const b = await req.json().catch(() => null);

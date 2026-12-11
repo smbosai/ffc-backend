@@ -28,7 +28,7 @@ function CardBody({ l, now, handle }: { l: Lead; now: number; handle?: React.Rea
           {l.represented === "yes" && <Badge className="h-auto bg-amber-100 py-0.5 text-amber-900"><Scale />Has a lawyer</Badge>}
           {isTestLead(l) && <Badge className="h-auto bg-violet-100 py-0.5 text-violet-900">TEST</Badge>}
           {l.spamSuspect && <Badge className="h-auto bg-amber-100 py-0.5 text-amber-900">Possible spam</Badge>}
-          {l.doNotContact && <Badge className="h-auto bg-red-100 py-0.5 text-red-900">Do not contact</Badge>}
+          {l.doNotContact && <Badge className="h-auto bg-red-100 py-0.5 text-red-900">{l.newAfterStop ? "Asked to stop before: new request" : "Do not contact"}</Badge>}
           {l.duplicateOf && <Badge className="h-auto bg-slate-200 py-0.5 text-slate-800">Duplicate</Badge>}
           {l.relatedTo && <Badge className="h-auto whitespace-normal bg-amber-100 py-0.5 text-amber-900">Related lead: check if same person</Badge>}<ValueBadge l={l} /></span>
         <Sla id={l.id} now={now} />

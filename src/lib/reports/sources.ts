@@ -1,6 +1,6 @@
 // Where signed cases and billed fees come from. Counts only. One case per person (duplicates are folded into their
 // first lead, whose first touch is the one counted); possible spam is left out.
-import { callIsFrom, type Call, type CallChannel } from "../calls";
+import { callIndex, type Call, type CallChannel } from "../calls";
 import type { Lead, Referral } from "../types";
 
 export function marketingChannel(l: Lead): string {
@@ -33,6 +33,7 @@ export interface CaseRow { lead: Lead; referrals: (Referral & { acknowledged: bo
 export function caseFacts(rows: CaseRow[], calls: Call[] = []) {
   const cases = new Map<string, CaseRow[]>();
   for (const r of rows) { const id = r.lead.duplicateOf || r.lead.id; cases.set(id, [...(cases.get(id) ?? []), r]); }
+  const callsOf = callIndex(calls);
   return [...cases].flatMap(([id, members]) => {
     const head = (members.find((m) => m.lead.id === id) ?? members[0]).lead;
     if (head.spamSuspect) return [];
@@ -41,7 +42,7 @@ export function caseFacts(rows: CaseRow[], calls: Call[] = []) {
     // First touch: their earliest tracked call, if it came before the website request. A call or staff entry has no
     // source of its own, so there it may also be up to a day after (typed in while the call was on); a later call is
     // how they came back, not how they found us.
-    const earliest = calls.filter((c) => members.some((m) => callIsFrom(c, m.lead))).sort((a, b) => a.at.localeCompare(b.at))[0];
+    const earliest = members.flatMap((m) => callsOf(m.lead)).sort((a, b) => a.at.localeCompare(b.at))[0];
     const latest = Date.parse(head.createdAt) + (head.source.channel === "website" ? -1 : 86_400_000);
     const call = earliest && Date.parse(earliest.at) <= latest ? earliest : null;
     return [{

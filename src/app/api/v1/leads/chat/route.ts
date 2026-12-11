@@ -1,3 +1,4 @@
+import { rateKey } from "@/lib/consent-proof";
 import { chatOn, chatTurn } from "@/lib/qualifier/chat-session";
 import { store } from "@/lib/store";
 import { clientMeta, idempotencyKey, isIntake, json, unauthorized, unavailable } from "@/lib/session";
@@ -10,7 +11,7 @@ export async function POST(req: Request) {
   const key = idempotencyKey(req);
   if (!key) return json({ ok: false, error: "missing_key" }, 422);
   const { ip } = clientMeta(req, true);
-  const okIp = ip ? await store.allow(`chat:ip:${ip}`, 80, 600) : true;
+  const okIp = ip ? await store.allow(`chat:ip:${rateKey(ip)}`, 80, 600) : true;
   if (!okIp || !(await store.allow("chat:all", 2000, 600))) return json({ ok: false, error: "rate_limited" }, 429);
   let b: Record<string, unknown>;
   try { b = (await req.json()) as Record<string, unknown>; } catch { return json({ ok: false, error: "invalid_json" }, 400); }

@@ -89,8 +89,8 @@ const int = (v: unknown, min: number, max: number, dflt: number) => (v === undef
 export const noticeReason = (b: Record<string, unknown>) => (typeof b.noticeReason === "string" ? b.noticeReason.trim().slice(0, 200) : "");
 
 /** Reads a new version from a request. Returns an error code instead when something is wrong. */
-export function parseTerms(b: Record<string, unknown>, attorneyId: string, now = Date.now()): TermsInput | string {
-  const last = termsFor(attorneyId).at(-1);
+export function parseTerms(b: Record<string, unknown>, attorneyId: string, now = Date.now(), history: Terms[] = termsFor(attorneyId), signed = signedFeeOn()): TermsInput | string {
+  const last = history.at(-1);
   if (!isDate(b.effectiveOn) || b.effectiveOn < today(now) || (last && b.effectiveOn < last.effectiveOn)) return "effective_date"; // never backdated
   const leadFeeCents = cents(b.leadFeeCents ?? 0), signedFeeCents = cents(b.signedFeeCents ?? 0), monthlyFeeCents = cents(b.monthlyFeeCents ?? 0);
   if (leadFeeCents === null || signedFeeCents === null || monthlyFeeCents === null) return "amount";
@@ -108,11 +108,11 @@ export function parseTerms(b: Record<string, unknown>, attorneyId: string, now =
     if ((o.leadFeeCents != null && lead === null) || (o.signedFeeCents != null && signed === null) || (lead === null && signed === null)) return "override";
     overrides.push({ state: st, practice, leadFeeCents: lead, signedFeeCents: signed });
   }
-  if (!signedFeeOn() && (signedFeeCents || overrides.some((o) => o.signedFeeCents))) return "signed_fee_off";
+  if (!signed && (signedFeeCents || overrides.some((o) => o.signedFeeCents))) return "signed_fee_off";
   const chosen = Array.isArray(b.creditReasons) ? b.creditReasons : BILLING_DEFAULTS.creditReasons;
   const creditReasons = Object.keys(CREDIT_REASONS).filter((k) => ALWAYS_CREDITED.includes(k) || chosen.includes(k)); // known codes only
   // A firm already receiving leads gets notice. (With no terms in force it receives nothing, so there is nothing to protect.)
-  if (inForce(attorneyId, now) && b.effectiveOn < today(now + NOTICE_DAYS * 86_400_000) && !noticeReason(b)) return "notice_required";
+  if (history.some((t) => t.effectiveOn <= today(now)) && b.effectiveOn < today(now + NOTICE_DAYS * 86_400_000) && !noticeReason(b)) return "notice_required";
   return { effectiveOn: b.effectiveOn, leadFeeCents, signedFeeCents, monthlyFeeCents, monthlyStart, monthlyEnd, billingDay, dueDays, prorate: b.prorate !== false, creditReasons, overrides, notes: typeof b.notes === "string" ? b.notes.trim().slice(0, 1000) : "" };
 }
 

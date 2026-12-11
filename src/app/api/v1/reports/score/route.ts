@@ -1,4 +1,4 @@
-import { store } from "@/lib/store";
+import { reportCases } from "@/lib/reports/read";
 import { json, requireStaff, unauthorized, unavailable } from "@/lib/session";
 import { calibration } from "@/lib/value/calibration";
 
@@ -6,6 +6,5 @@ import { calibration } from "@/lib/value/calibration";
 export async function GET(req: Request) {
   const down = unavailable(); if (down) return down;
   if (!(await requireStaff(req))) return unauthorized(req);
-  const rows = await Promise.all((await store.list({})).map(async (lead) => ({ lead, referrals: await store.referrals(lead.id) })));
-  return json({ ok: true, ...calibration(rows) });
+  return json({ ok: true, ...calibration(await reportCases()) });
 }

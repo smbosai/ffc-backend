@@ -1,5 +1,5 @@
 // Create a staff user. Usage:
-//   node --env-file=<path to .env> node_modules/tsx/dist/cli.mjs scripts/create-staff.cts
+//   node --env-file=<temp env file for that database> node_modules/tsx/dist/cli.mjs scripts/create-staff.cts
 // Reads STAFF_EMAIL / STAFF_NAME / STAFF_PASSWORD (and optional STAFF_ROLE = admin|agent, default agent)
 // from the environment, or prompts. Nothing is hard-coded.
 import { createInterface } from "node:readline/promises";
@@ -22,10 +22,8 @@ if (password.length < 12) { console.error("Password must be at least 12 characte
 
 const res = await makeAuth({ allowSignUp: true }).api.signUpEmail({ body: { email, name, password } });
 const role = process.env.STAFF_ROLE === "admin" ? "admin" : "agent";
-  if (role === "admin") {
-    const { changeRole } = await import("../src/lib/staff");
-    await changeRole(email, role, "cli:create-staff");
-  }
+  const { makeStaff } = await import("../src/lib/staff");
+  await makeStaff(res.user.id, role);
   console.log("Created staff user", res.user.id, "role", role);
 process.exit(0);
 }

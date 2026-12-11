@@ -11,6 +11,9 @@ type Threads = { messages: Message[]; read: Map<string, number>; seq: number };
 const g = globalThis as unknown as { __ffcThreads?: Threads };
 const state = (): Threads => (g.__ffcThreads ??= { messages: [], read: new Map(), seq: 0 });
 
+export function eraseThreads(referralIds: string[]) {
+  for (const m of state().messages) if (referralIds.includes(m.referralId) && m.from !== "system") m.body = "[erased on request]";
+}
 export const thread = (referralId: string) => state().messages.filter((m) => m.referralId === referralId);
 export function addMessage(r: Pick<Referral, "id">, from: From, author: string, body: string): Message {
   const m: Message = { seq: ++state().seq, referralId: r.id, from, author, body, at: new Date(Date.now()).toISOString() };

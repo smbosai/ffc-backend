@@ -49,12 +49,15 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/leads/[id]"
     if (!(await store.addNote(id, actor.id, b.note.trim().slice(0, 4000)))) return json({ ok: false, error: "not_found" }, 404);
   }
   if (move) {
-    const out = await store.setStatus(id, move.to, actor.id, move.from); // only if nobody moved it meanwhile
+    // Only if nobody moved it meanwhile. A move that releases the firm goes through withdraw(), which credits it.
+    const releasing = needsReason(move.from, move.to) && releasesFirm(move.from, move.to);
+    const out = releasing
+      ? (await withdraw(id, actor.id, { from: move.from, to: move.to, reason: String(b.reason) }, { move })) === "conflict" ? ("conflict" as const) : await store.get(id)
+      : await store.setStatus(id, move.to, actor.id, move.from);
     if (out === "conflict") return json({ ok: false, error: "status_changed", message: "Someone else just moved this lead. Check it and try again." }, 409);
     if (!out) return json({ ok: false, error: "not_found" }, 404);
     if (needsReason(move.from, move.to)) {
       const detail = { from: move.from, to: move.to, reason: String(b.reason) };
-      if (releasesFirm(move.from, move.to)) await withdraw(id, actor.id, detail);
       await store.record({ leadId: id, actor: actor.id, action: "lead.move_reason", detail });
       if (typeof b.reasonNote === "string" && b.reasonNote.trim()) await store.addNote(id, actor.id, `${STATUS_LABEL[move.to]}: ${b.reasonNote.trim().slice(0, 1000)}`);
     }

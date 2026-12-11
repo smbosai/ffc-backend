@@ -1,16 +1,15 @@
 // Reminders to a firm that has acknowledged a lead and not given a final answer, and the staff list of who is late.
-// They stop when the answer is final, the referral is withdrawn, or the firm is paused. SAMPLE MODE ONLY.
+// They stop when the answer is final, the referral is withdrawn, or the firm is paused. Sample data (with a database:
+// ../repo/followups).
 import { usingDatabase } from "../mode";
 import { referralState } from "../practice/referral-state";
 import { isReceiving } from "../receiving";
 import { store } from "../store";
 import type { Referral } from "../types";
 import { addMessage, thread } from "./threads";
+import { FOLLOW_UP_HOURS, isFinal, NUDGE, PROMPT } from "./update-rules";
 
-export const FOLLOW_UP_HOURS = [48, 7 * 24, 30 * 24, 60 * 24]; // after the firm acknowledges
-const PROMPT = "How is this lead going? Please record an update: contacted, consultation set, signed, not signed, or unable to reach.";
-const NUDGE = "FaultFreeClaims is asking for an update on this lead.";
-export const isFinal = (r: Pick<Referral, "outcome">) => ["signed", "declined", "expired", "withdrawn"].includes(r.outcome);
+export { FOLLOW_UP_HOURS, isFinal };
 
 const g = globalThis as unknown as { __ffcFollowUps?: { steps: Map<string, number>; nudged: Map<string, number>; updated: Map<string, number> } };
 const state = () => (g.__ffcFollowUps ??= { steps: new Map(), nudged: new Map(), updated: new Map() });
@@ -21,11 +20,10 @@ export const firmUpdated = (referralId: string) => { state().updated.set(referra
 async function open() {
   const out: { r: Referral; ackAt: number }[] = [];
   if (usingDatabase()) return out;
-  for (const l of await store.list({ status: "sent_to_attorney" }))
-    for (const r of await store.referrals(l.id)) {
-      const st = referralState(r.id);
-      if (st.acknowledgedAt && !st.revokedAt && !isFinal(r) && isReceiving(r.attorneyId)) out.push({ r, ackAt: Date.parse(st.acknowledgedAt) });
-    }
+  for (const { lead, referral: r } of await store.heldReferrals()) {
+    const st = referralState(r.id);
+    if (lead.status === "sent_to_attorney" && st.acknowledgedAt && !isFinal(r) && isReceiving(r.attorneyId)) out.push({ r, ackAt: Date.parse(st.acknowledgedAt) });
+  }
   return out;
 }
 const dueSteps = (ackAt: number, now: number) => FOLLOW_UP_HOURS.filter((h) => now - ackAt >= h * 3600_000).length;

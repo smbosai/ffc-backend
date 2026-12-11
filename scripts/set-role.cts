@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 // Set a staff user's app role (audited; the last admin cannot be demoted). Usage:
-//   node --env-file=<workspace .env> node_modules/tsx/dist/cli.mjs scripts/set-role.cts <email> <admin|agent>
+//   node --env-file=<temp env file for that database> node_modules/tsx/dist/cli.mjs scripts/set-role.cts <email> <admin|agent>
 const { changeRole } = require("../src/lib/staff");
 
 async function main() {

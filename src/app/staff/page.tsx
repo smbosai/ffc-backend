@@ -1,4 +1,5 @@
 "use client";
+import { mailWhy, twoStepNote, type Mail } from "@/components/MailNote";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -13,7 +14,8 @@ export default function StaffPage() {
   const [denied, setDenied] = useState(false);
   const [f, setF] = useState({ name: "", email: "", role: "agent" });
   const [err, setErr] = useState("");
-  const [created, setCreated] = useState<{ email: string; password: string } | null>(null);
+  const [created, setCreated] = useState<{ email: string; mail: Mail; password?: string } | null>(null);
+  const [note, setNote] = useState("");
 
   const load = useCallback(async () => {
     const { status, data } = await api<{ staff: Staff[] }>("/api/v1/staff");
@@ -27,17 +29,23 @@ export default function StaffPage() {
   }, [load, router]);
 
   async function create(e: React.FormEvent) {
-    e.preventDefault(); setErr("");
-    const { status, data } = await api<{ tempPassword?: string; error?: string }>("/api/v1/staff", { method: "POST", body: JSON.stringify(f) });
-    if (status === 201 && data.tempPassword) { setCreated({ email: f.email, password: data.tempPassword }); setF({ name: "", email: "", role: "agent" }); await load(); }
+    e.preventDefault(); setErr(""); setNote("");
+    const { status, data } = await api<{ mail?: Mail; tempPassword?: string; error?: string }>("/api/v1/staff", { method: "POST", body: JSON.stringify(f) });
+    if (status === 201 && data.mail) { setCreated({ email: f.email, mail: data.mail, password: data.tempPassword }); setF({ name: "", email: "", role: "agent" }); await load(); }
     else setErr(data.error === "exists" ? "That email already has an account." : "Could not create the user.");
   }
   async function reset(s: Staff) {
-    if (!confirm(`Issue a new one-time password for ${s.name}? They are signed out everywhere and must choose a new password.`)) return;
-    setErr("");
-    const { status, data } = await api<{ tempPassword?: string }>(`/api/v1/staff/${s.id}/reset-password`, { method: "POST" });
-    if (status === 200 && data.tempPassword) setCreated({ email: s.email, password: data.tempPassword }); else setErr("Could not reset the password.");
+    if (!confirm(`Reset the password for ${s.name}? They are signed out everywhere and must choose a new password.`)) return;
+    setErr(""); setNote("");
+    const { status, data } = await api<{ mail?: Mail; tempPassword?: string }>(`/api/v1/staff/${s.id}/reset-password`, { method: "POST" });
+    if (status === 200 && data.mail) setCreated({ email: s.email, mail: data.mail, password: data.tempPassword }); else setErr("Could not reset the password.");
     await load();
+  }
+  async function resetTwoStep(s: Staff) {
+    if (!confirm(`Remove two-step sign-in for ${s.name}? Only do this after checking it is really them asking. They are signed out and must set it up again.`)) return;
+    const { status, data } = await api<{ mail?: Mail; error?: string }>(`/api/v1/staff/${s.id}/reset-two-factor`, { method: "POST" });
+    setNote(status === 200 && data.mail ? twoStepNote(data.mail) : "");
+    setErr(status === 200 ? "" : data.error === "cannot_reset_self" ? "Another admin must reset yours." : "Could not reset two-step sign-in.");
   }
   async function patch(id: string, body: { role?: string; active?: boolean }) {
     setErr("");
@@ -67,11 +75,14 @@ export default function StaffPage() {
               {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
               <button disabled={!f.name || !f.email} className={btn}>Create user</button>
             </form>
+            {note && <p role="status" className="rounded-xl border border-slate-300 p-3 text-sm">{note}</p>}
             {created && (
               <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm">
-                <p>One-time password for <b>{created.email}</b>. It is shown only now and is not stored. Give it to them privately.</p>
-                <p className="my-2 break-all rounded bg-white p-2 font-mono text-base select-all">{created.password}</p>
-                <button onClick={() => setCreated(null)} className="min-h-11 rounded-lg border border-slate-300 px-3">I copied it</button>
+                {created.password ? <>
+                  <p><b>{mailWhy(created.mail)}.</b> One-time password for <b>{created.email}</b>: it is shown only now and is not stored. Give it to them privately.</p>
+                  <p className="my-2 break-all rounded bg-white p-2 font-mono text-base select-all">{created.password}</p>
+                </> : <p className="mb-2">A link to choose a password was emailed to <b>{created.email}</b>. It works once, for 1 hour. If it expires, press “Reset password”.</p>}
+                <button onClick={() => setCreated(null)} className="min-h-11 rounded-lg border border-slate-300 px-3">{created.password ? "I copied it" : "OK"}</button>
               </div>
             )}
             {staff === null && <p className="text-sm text-slate-500">Loading…</p>}
@@ -84,6 +95,7 @@ export default function StaffPage() {
                   <select aria-label={`Role for ${s.name}`} value={s.role} onChange={(e) => patch(s.id, { role: e.target.value })} className={field}><option value="agent">Agent</option><option value="admin">Admin</option></select>
                   <button onClick={() => patch(s.id, { active: !s.active })} className="min-h-11 shrink-0 rounded-lg border border-slate-300 px-3 text-sm">{s.active ? "Deactivate" : "Reactivate"}</button>
                   <button onClick={() => reset(s)} className="min-h-11 shrink-0 rounded-lg border border-slate-300 px-3 text-sm">Reset password</button>
+                  <button onClick={() => void resetTwoStep(s)} className="min-h-11 shrink-0 rounded-lg border border-slate-300 px-3 text-sm">Reset two-step</button>
                 </div>
               </li>))}</ul>
           </>

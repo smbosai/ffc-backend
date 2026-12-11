@@ -1,0 +1,98 @@
+// A whole deletion request on a real Postgres (PGlite): the app's own store is the database one in this file.
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { eq } from "drizzle-orm";
+import { testDb } from "./pg-helper";
+
+// Before anything loads the store: it is chosen once, by this variable. The address is never dialled.
+process.env.FFC_LEADS_DATABASE_URL = "postgres://not-dialled";
+process.env.FFC_IP_HASH_SALT = "test-salt-not-a-secret";
+/* eslint-disable @typescript-eslint/no-require-imports */
+const { useTestDb } = require("../src/db") as typeof import("../src/db");
+const schema = require("../src/db/schema") as typeof import("../src/db/schema");
+const { deleteOnRequest } = require("../src/lib/deletion") as typeof import("../src/lib/deletion");
+const { firmRepo } = require("../src/lib/repo/firm") as typeof import("../src/lib/repo/firm");
+const { numberStopped } = require("../src/lib/repo/do-not-contact") as typeof import("../src/lib/repo/do-not-contact");
+const { firmReferrals, sendReferral } = require("../src/lib/repo/referrals") as typeof import("../src/lib/repo/referrals");
+const { termsRepo } = require("../src/lib/repo/terms") as typeof import("../src/lib/repo/terms");
+const { store } = require("../src/lib/store") as typeof import("../src/lib/store");
+const { DbStore } = require("../src/lib/store-db") as typeof import("../src/lib/store-db");
+const { parseIntake } = require("../src/lib/validate") as typeof import("../src/lib/validate");
+
+type Db = import("../src/lib/repo/firm").Db;
+let env: Awaited<ReturnType<typeof testDb>>, db: Db;
+before(async () => { env = await testDb(); db = env.db as unknown as Db; useTestDb(env.db); });
+after(() => useTestDb(null));
+
+const ASK = { requestedBy: "person", channel: "phone", verification: "called_back", note: "", neverContact: true } as const;
+const today = () => new Date().toISOString().slice(0, 10);
+
+async function ready(name: string) {
+  const [{ id }] = await env.db.insert(schema.attorneys).values({ firm: name, states: ["FL"], languages: ["en"] }).returning();
+  await firmRepo(db, id).saveLicence({ state: "FL", holder: "FAKE Lawyer", number: "1", verifiedOn: today(), via: "bar site", by: "admin", reverifyBy: "" });
+  const t = termsRepo(db, id);
+  await t.publish({ effectiveOn: today(), leadFeeCents: 10000 }, "admin");
+  await t.accept(1, (await t.history())[0].textHash, { memberId: "owner-1", ip: "203.0.113.5", userAgent: "test" });
+  return id;
+}
+async function qualified(phone: string) {
+  const p = parseIntake({ name: `FAKE Erase ${phone}`, phone, email: `p${phone}@example.com`, consent: true, consentVersion: "2026-12-v1", lang: "en", accidentType: "Car Accidents", description: "FAKE story", source: { state: "FL", lang: "en", url: "/x" } });
+  assert.ok(p.ok);
+  const l = await store.create(p.value, "website", { ip: "203.0.113.5", userAgent: "ua" });
+  await env.db.update(schema.leads).set({ status: "qualified" }).where(eq(schema.leads.id, l.id));
+  return l.id;
+}
+async function send(lead: string, firm: string, alsoReason?: string) {
+  const r = await sendReferral(db, lead, firm, "staff-1", { fields: null, method: "portal", note: "", ...(alsoReason ? { alsoReason } : {}) });
+  assert.ok(typeof r === "object", String(r));
+  return r;
+}
+const row = async (id: string) => (await env.db.select().from(schema.referrals).where(eq(schema.referrals.id, id)))[0];
+const notes = async (lead: string) => (await store.notes(lead)).map((n) => n.body).join("\n");
+
+test("opened and unopened: one firm keeps it and staff are told, the other is withdrawn and cannot open it", async () => {
+  assert.ok(store instanceof DbStore);
+  const lead = await qualified("5550188001"), a = await ready("FAKE Opened Firm"), b = await ready("FAKE Unopened Firm");
+  const first = await send(lead, a), second = await send(lead, b, "co_counsel");
+  assert.equal(await firmReferrals(db, a).acknowledge(first.id, "member-a"), "ok");
+
+  const out = await deleteOnRequest(lead, "admin-1", ASK);
+  assert.ok(typeof out === "object", String(out));
+  assert.deepEqual(out.firms, ["FAKE Opened Firm"]);
+  assert.equal((await row(first.id)).revokedAt, null);
+  const gone = await row(second.id);
+  assert.ok(gone.revokedAt);
+  assert.deepEqual([gone.outcome, gone.revokedReason], ["withdrawn", "deletion_request"]);
+  assert.notEqual(await firmReferrals(db, b).acknowledge(second.id, "member-b"), "ok");
+  assert.equal((await row(second.id)).acknowledgedAt, null);
+  assert.match(await notes(lead), /URGENT[\s\S]*FAKE Opened Firm/);
+  assert.match(await notes(lead), /FAKE Unopened Firm was withdrawn before the firm opened it/);
+
+  assert.doesNotMatch(JSON.stringify([await row(first.id), await row(second.id), await store.get(lead), await store.audit(lead)]), /5550188001|FAKE Erase|FAKE story/);
+  assert.equal(await numberStopped(db, "5550188001"), true);
+});
+
+test("a firm that opens it while the erase is under way keeps it and is counted as holding it", async (t) => {
+  const lead = await qualified("5550188002"), a = await ready("FAKE Late Firm");
+  const r = await send(lead, a);
+  const revoke = store.revokeReferral.bind(store);
+  t.mock.method(store, "revokeReferral", async (...args: Parameters<typeof revoke>) => {
+    assert.equal(await firmReferrals(db, a).acknowledge(r.id, "member-a"), "ok");
+    return revoke(...args);
+  });
+  const out = await deleteOnRequest(lead, "admin-1", ASK);
+  assert.ok(typeof out === "object", String(out));
+  assert.deepEqual(out.firms, ["FAKE Late Firm"]);
+  assert.equal((await row(r.id)).revokedAt, null);
+  assert.match(await notes(lead), /URGENT[\s\S]*FAKE Late Firm/);
+  assert.doesNotMatch(await notes(lead), /withdrawn before the firm opened it/);
+});
+
+test("a lead nobody opened is withdrawn and closed", async () => {
+  const lead = await qualified("5550188003");
+  const r = await send(lead, await ready("FAKE Quiet Firm"));
+  const out = await deleteOnRequest(lead, "admin-1", ASK);
+  assert.ok(typeof out === "object" && out.firms.length === 0);
+  assert.ok((await row(r.id)).revokedAt);
+  assert.equal((await store.get(lead))!.status, "closed_lost");
+});

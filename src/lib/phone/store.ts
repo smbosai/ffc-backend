@@ -1,9 +1,10 @@
-// Presence and calls. SAMPLE MODE ONLY: kept in memory, so no database migration happens before the design is
-// reviewed. With a database the phone API answers 404 (see ./guard). Caller numbers are PII: never log them.
+// Presence and calls with sample data, kept in memory (with a database: ../repo/phone). Caller numbers are PII: never
+// log them.
 import { telephony } from "../telephony/provider";
 import { store } from "../store";
 import type { AuditAction } from "../types";
-import { TRANSFER_TARGETS, type Call, type CallView, type Disposition, type Presence } from "./types";
+import { TRANSFER_TARGETS, type Call, type Disposition, type Presence } from "./types";
+import { mask, view } from "./view";
 
 type State = { presence: Map<string, Presence>; calls: Call[] };
 const g = globalThis as unknown as { __ffcPhone?: State };
@@ -32,14 +33,12 @@ export function ring(from: string, lang: "en" | "es"): Call {
   return c;
 }
 
+export function eraseCalls(numbers: string[]) {
+  const mine = new Set(numbers.map((n) => n.replace(/\D/g, "").slice(-10)).filter(Boolean));
+  for (const c of state().calls) if (mine.has(c.from.replace(/\D/g, "").slice(-10))) { c.from = ""; c.notes = ""; }
+}
 export const getCall = (id: string) => state().calls.find((c) => c.id === id) ?? null;
-export const mask = (n: string) => `(•••) •••-••${n.replace(/\D/g, "").slice(-2)}`;
-export const view = (c: Call, me: string): CallView => {
-  const { declinedBy, ...rest } = c;
-  void declinedBy; // who passed on a call stays on the server
-  const mine = c.agentId === me;
-  return { ...rest, mine, from: mine ? c.from : mask(c.from), notes: mine ? c.notes : "" };
-};
+export { mask, view };
 
 /** Calls this agent should see: ringing for them, their open call, and the recent log. */
 export function board(me: string) {
