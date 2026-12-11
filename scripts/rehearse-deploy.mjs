@@ -12,9 +12,7 @@ import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-
-/** The Neon endpoint a URL points at: its host, pooled or not. "" if it cannot be read. */
-const endpoint = (url) => { try { return new URL(url).hostname.toLowerCase().replace(/^([^.]+)-pooler(?=\.|$)/, "$1"); } catch { return ""; } };
+import { endpoint, urlRefusal } from "./db-guard.mjs";
 
 /** Why this database may not be used, or "" if it may. Never echoes the URL. */
 export function refusal(url, env = {}) {
@@ -31,9 +29,10 @@ export function refusal(url, env = {}) {
 
 function main() {
   const url = (process.env.FFC_LEADS_QA_DATABASE_URL ?? "").trim();
-  const why = url ? refusal(url, process.env) : "";
-  if (why) { console.log(`FAIL  database: refused, ${why}. Nothing was touched.\nRESULT: FAIL`); return 1; }
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+  // The second check also reads the .env files above this folder, so production is known even if this shell has no name for it.
+  const why = url ? refusal(url, process.env) || urlRefusal(url, root, process.env) : "";
+  if (why) { console.log(`FAIL  database: refused, ${why}. Nothing was touched.\nRESULT: FAIL`); return 1; }
   const secret = () => randomBytes(32).toString("base64url");
   // A clean environment: nothing from this shell reaches the rehearsal except the QA database.
   const env = {

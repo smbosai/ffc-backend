@@ -37,15 +37,20 @@ Staff routes need `Authorization: Bearer <token>`; no token means 401.
 
 ## Staff accounts, tests, dev server
 - Create a staff user (prompts, hidden password; or `STAFF_EMAIL`/`STAFF_NAME`/`STAFF_PASSWORD`):
-  `node --env-file=<workspace .env> node_modules/tsx/dist/cli.mjs scripts/create-staff.cts`
+  `node --env-file=<temp env file for that database> node_modules/tsx/dist/cli.mjs scripts/create-staff.cts`
 - Fake dev data: `scripts/seed-fake.cts` (skips if leads exist). Tests: `npm test` (dev-token gating, consent, intake validation).
-- Dev server with the workspace `.env`: `node scripts/dev.mjs -p 3220`. `FFC_SAMPLE_DATA=1` skips the `.env`: in-memory fake data and the dev login (password `dev-password`), no database. Do not `source` the `.env` in bash (the URLs contain `&`); use `node --env-file`.
+- Dev server: `node scripts/dev.mjs -p 3220` runs on in-memory fake data with the dev login (password `dev-password`): no `.env`, no database.
+  For a database, ask for it: `--db=qa` (uses `FFC_LEADS_QA_DATABASE_URL` only) or `FFC_DEV_DATABASE_URL=…` in the shell; the rest of the
+  workspace `.env` is then read, never its database settings, and a production host is refused. `scripts/seed-fake.cts` takes the same two.
+  Never make a dev or QA database as a Neon branch of production: it gets its own host, so nothing here can catch it, and it holds real people's data.
+  Email is always off in this dev server: the mail key, senders and alert addresses are blanked, even if your shell has them.
+  Do not `source` the `.env` in bash (the URLs contain `&`).
 - **Production fails closed:** with no `FFC_LEADS_DATABASE_URL` (or a database but no `FFC_LEADS_AUTH_SECRET`) every `/api/v1` route returns 503. The in-memory store and dev token exist only in dev with no database configured.
 
 ## Roles
 `admin` (manage attorney clients and staff) and `agent` (work leads, send referrals). Server-enforced; the role lives on the Better Auth user (`role`, default `agent`, never settable by a client). `GET /api/v1/me` returns the caller's role.
-- New staff: `STAFF_ROLE=admin node --env-file=<.env> node_modules/tsx/dist/cli.mjs scripts/create-staff.cts` (default agent).
-- Change a role: `node --env-file=<.env> node_modules/tsx/dist/cli.mjs scripts/set-role.cts <email> <admin|agent>`. The last admin cannot be demoted; every change is audited (`staff.role_changed`: who, whom, from, to). After migration 0004 everyone is an agent, so promote the first admin with this command.
+- New staff: `STAFF_ROLE=admin node --env-file=<temp env file> node_modules/tsx/dist/cli.mjs scripts/create-staff.cts` (default agent).
+- Change a role: `node --env-file=<temp env file> node_modules/tsx/dist/cli.mjs scripts/set-role.cts <email> <admin|agent>`. The last admin cannot be demoted; every change is audited (`staff.role_changed`: who, whom, from, to). After migration 0004 everyone is an agent, so promote the first admin with this command.
 - Dev stub tokens: `dev-token` acts as admin, `dev-agent-token` as agent (in-memory mode only).
 
 ## Staff management (admin only, needs the database)

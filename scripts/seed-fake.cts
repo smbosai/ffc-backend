@@ -1,10 +1,18 @@
 // Insert OBVIOUSLY FAKE sample leads into the dev database (555 numbers, example.test emails).
-// Skips if any lead already exists. Never run against production data.
+// Skips if any lead already exists. The database is named as for scripts/dev.mjs, never taken from a .env by itself:
+//   FFC_DEV_DATABASE_URL=… npx tsx scripts/seed-fake.cts      or: npx tsx scripts/seed-fake.cts --db=qa
+// (scripts/db-guard.mjs refuses a production host.)
+import { join } from "node:path";
 import { count } from "drizzle-orm";
 import { db } from "../src/db";
 import { leads } from "../src/db/schema";
 
 async function main() {
+const root = join(__dirname, "..");
+const { chooseDatabase } = await import("./db-guard.mjs" as string);
+const target = chooseDatabase({ argv: process.argv.slice(2), env: process.env, root, files: [join(root, "../../../.env"), join(root, "../.env")] });
+if (target.error || !target.url) { console.error(target.error ?? "no database named: set FFC_DEV_DATABASE_URL or use --db=qa"); process.exit(1); }
+process.env.FFC_LEADS_DATABASE_URL = target.url; // db() reads it on first use, below
 const [{ n }] = await db().select({ n: count() }).from(leads);
 if (n > 0) { console.log(`leads table has ${n} rows; not seeding.`); process.exit(0); }
 
