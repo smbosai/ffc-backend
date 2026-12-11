@@ -2,10 +2,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 delete process.env.FFC_LEADS_DATABASE_URL;
-import { store } from "../src/lib/store";
-import { addTerms, parseTerms } from "../src/lib/billing/terms";
+import { SAMPLE_ATTORNEYS, store } from "../src/lib/store";
+import { addAcceptance, addTerms, parseTerms, textHash } from "../src/lib/billing/terms";
+import { licencesOf } from "../src/lib/licences";
 import { onboardingOf, status } from "../src/lib/practice/onboarding";
-import { processLead, profileOf } from "../src/lib/routing/router";
+import { processLead, profileOf, setProfile } from "../src/lib/routing/router";
 import { POST as send } from "../src/app/api/v1/leads/[id]/referrals/route";
 import { firmSignIn } from "./practice-helper";
 import { POST as join } from "../src/app/api/v1/practice/invites/accept/route";
@@ -13,6 +14,7 @@ import { GET as mine, POST as step } from "../src/app/api/v1/practice/onboarding
 import { GET as billing, POST as accept } from "../src/app/api/v1/practice/billing/route";
 import { GET as list, POST as invite } from "../src/app/api/v1/onboarding/route";
 import { POST as decide } from "../src/app/api/v1/onboarding/[id]/route";
+import { POST as addLicence } from "../src/app/api/v1/attorneys/[id]/licences/route";
 
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) }) as never;
 const req = (token: string, body?: unknown) => new Request("http://x/", { method: body ? "POST" : "GET", headers: { authorization: `Bearer ${token}` }, body: body ? JSON.stringify(body) : undefined });
@@ -111,14 +113,15 @@ test("a licence covers only its own state", async () => {
   await store.updateAttorney(f.id, { states: ["AL", "MS"] }, "staff-1");
   assert.equal(typeof (await refer(f.id)), "object");
   assert.equal(await refer(f.id, "MS"), "no_license");
-  assert.equal((await decide(req("dev-token", { licence: { ...LICENCE, state: "MS" } }), ctx(f.id))).status, 200);
+  assert.equal((await addLicence(req("dev-agent-token", { ...LICENCE, state: "MS" }), ctx(f.id))).status, 403);
+  assert.equal((await addLicence(req("dev-token", { ...LICENCE, state: "MS" }), ctx(f.id))).status, 201);
   assert.equal(typeof (await refer(f.id, "MS")), "object");
 });
 
 test("done means it receives: a signed-up, approved firm gets an automatic lead in its licensed state", async () => {
   const f = await signUp("signup-routed@example.com");
   const profile = (email: string) => step(req(f.token, { step: "profile", firm: "FAKE Routed Firm", contactName: "FAKE Owner", phone: "5550100199", email }));
-  assert.equal((await profile("signup-owner@example.com")).status, 422); // another firm's login
+  assert.equal((await profile("signup-owner@example.com")).status, 409); // another firm's login
   assert.equal((await profile("signup-routed@example.com")).status, 200);
   await step(req(f.token, { step: "coverage", states: ["SC"], languages: ["en"], allAccidentTypes: true }));
   await decide(req("dev-token", { approve: true, requestedAt: onboardingOf(f.id)!.request!.requestedAt, licences: [{ ...LICENCE, state: "SC" }] }), ctx(f.id));
@@ -128,4 +131,23 @@ test("done means it receives: a signed-up, approved firm gets an automatic lead 
   await store.setStatus(id, "new", "t");
   const routed = await processLead(id);
   assert.deepEqual([routed?.queue, routed?.attorneyId], ["", f.id]);
+});
+
+test("the licence rule is for every firm: one added by hand gets nothing, by router or by hand, until it is recorded", async () => {
+  const a = await store.createAttorney({ firm: "FAKE Hand Added", contactName: "", phone: "", email: "", states: ["NC"], cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "staff-1");
+  const terms = parseTerms({ effectiveOn: new Date().toISOString().slice(0, 10), leadFeeCents: 10000 }, a.id, Date.now()) as never;
+  const t = addTerms(a.id, terms, "staff-1");
+  addAcceptance({ attorneyId: a.id, version: t.version, memberId: "t", ip: "", userAgent: "t", textHash: textHash(t) });
+  setProfile(a.id, { ...profileOf(a.id), licenseVerified: true }); // even with the old single flag set
+  assert.equal(await refer(a.id, "NC"), "no_license");
+  const id = await lead("NC");
+  await store.setStatus(id, "new", "t");
+  assert.equal((await processLead(id))?.attorneyId, "");
+  assert.equal((await addLicence(req("dev-token", { ...LICENCE, state: "NC", number: "" }), ctx(a.id))).status, 422);
+  assert.equal((await addLicence(req("dev-token", { ...LICENCE, state: "NC" }), ctx(a.id))).status, 201);
+  assert.equal(typeof (await refer(a.id, "NC")), "object");
+});
+
+test("the sample firms carry clearly fake licenses", () => {
+  for (const f of SAMPLE_ATTORNEYS) for (const state of f.states) assert.match(licencesOf(f.id).find((l) => l.state === state)!.number, /^SAMPLE-/);
 });
