@@ -36,10 +36,10 @@ export async function recordOutcome(leadId: string, outcome: Outcome, actor: str
   // A signed case stays with its firm: we stop contacting the person, we do not take their case away.
   if (from !== "closed_lost" && from !== "signed") {
     const detail = { from, to: "closed_lost", reason };
-    const release = live.length || releasesFirm(from, "closed_lost") ? detail : undefined;
-    const out = await store.setStatus(leadId, "closed_lost", actor, from, release);
-    if (out === "conflict" || !out) return "conflict";
-    if (release) await withdraw(leadId, actor, detail); // the firm is credited
+    const out = live.length || releasesFirm(from, "closed_lost")
+      ? await withdraw(leadId, actor, detail, { move: { from, to: "closed_lost" } }) // the firm is credited
+      : await store.setStatus(leadId, "closed_lost", actor, from);
+    if (out === "conflict" || out === null) return "conflict";
     await store.record({ leadId, actor, action: "lead.move_reason", detail });
   }
   if (outcome === "has_lawyer") await log();

@@ -169,9 +169,10 @@ test("junk sent with someone's number never heads their case", async () => {
 test("taking back through the store: with the status change in one step, and never from a firm that opened it first", async () => {
   const firm = await ready("FAKE Release A");
   const lead = await qualified(), r = await sent(lead, firm);
-  assert.equal(await store.setStatus(lead, "closed_lost", "admin", "qualified", { reason: "not_a_fit" }), "conflict"); // moved since: nothing happens
+  assert.equal(await store.moveAndRelease(lead, { from: "qualified", to: "closed_lost" }, "admin", { reason: "not_a_fit" }), "conflict"); // moved since: nothing happens
   assert.equal((await store.referralTrail(lead)).get(r.id)!.revokedAt, null);
-  assert.ok(await store.setStatus(lead, "closed_lost", "admin", "sent_to_attorney", { from: "sent_to_attorney", to: "closed_lost", reason: "not_a_fit" }));
+  const taken = await store.moveAndRelease(lead, { from: "sent_to_attorney", to: "closed_lost" }, "admin", { from: "sent_to_attorney", to: "closed_lost", reason: "not_a_fit" });
+  assert.deepEqual((taken as { id: string }[]).map((x) => x.id), [r.id]); // what withdraw() puts to the credit rules
   assert.ok((await store.referralTrail(lead)).get(r.id)!.revokedAt);
   assert.equal((await store.referral(r.id))!.outcome, "withdrawn");
   assert.ok((await store.audit(lead)).some((e) => e.action === "practice.revoked" && e.detail.referralId === r.id && e.detail.reason === "not_a_fit"));
