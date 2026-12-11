@@ -1,17 +1,19 @@
 import { pendingRequests, startOnboarding } from "@/lib/practice/onboarding";
 import { practicesOn } from "@/lib/practice/store";
-import { forbidden, json, requireStaff, unauthorized } from "@/lib/session";
+import { forbidden, json, requireStaff, unauthorized, unavailable } from "@/lib/session";
 
 // FFC admin only: invite a new firm, and see who is still signing up.
 const refuse = (actor: { role: string }) => (actor.role !== "admin" ? forbidden() : practicesOn() ? null : json({ ok: false, error: "not_available" }, 404));
 
 export async function GET(req: Request) {
+  const down = unavailable(); if (down) return down;
   const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   return refuse(actor) ?? json({ ok: true, firms: await pendingRequests() });
 }
 
 export async function POST(req: Request) {
+  const down = unavailable(); if (down) return down;
   const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   const no = refuse(actor);

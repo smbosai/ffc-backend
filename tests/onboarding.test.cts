@@ -5,6 +5,8 @@ delete process.env.FFC_LEADS_DATABASE_URL;
 import { store } from "../src/lib/store";
 import { addTerms, parseTerms } from "../src/lib/billing/terms";
 import { onboardingOf, status } from "../src/lib/practice/onboarding";
+import { processLead, profileOf } from "../src/lib/routing/router";
+import { POST as send } from "../src/app/api/v1/leads/[id]/referrals/route";
 import { POST as login } from "../src/app/api/v1/practice/login/route";
 import { POST as join } from "../src/app/api/v1/practice/invites/accept/route";
 import { GET as mine, POST as step } from "../src/app/api/v1/practice/onboarding/route";
@@ -15,12 +17,13 @@ import { POST as decide } from "../src/app/api/v1/onboarding/[id]/route";
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) }) as never;
 const req = (token: string, body?: unknown) => new Request("http://x/", { method: body ? "POST" : "GET", headers: { authorization: `Bearer ${token}` }, body: body ? JSON.stringify(body) : undefined });
 const PASSWORD = "sample-password-1";
-const lead = async () => {
-  const l = await store.create({ name: "FAKE Signup Person", phone: "5550100195", email: "", bestTime: "", accidentType: "Car Accidents", date: "", where: "", description: "", policeReport: "", injured: "yes", treatment: "", fault: "no", represented: "no", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state: "AL", city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
+const LICENCE = { state: "AL", holder: "FAKE Attorney", number: "FAKE-0001", verifiedOn: "2026-01-02", via: "FAKE state bar lookup" };
+const lead = async (state = "AL") => {
+  const l = await store.create({ name: "FAKE Signup Person", phone: "5550100195", email: "", bestTime: "", accidentType: "Car Accidents", date: "", where: "", description: "", policeReport: "", injured: "yes", treatment: "", fault: "no", represented: "no", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state, city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
   await store.setStatus(l.id, "qualified", "t");
   return l.id;
 };
-const refer = async (firmId: string) => store.refer(await lead(), firmId, "t", { fields: null, method: "portal", note: "" });
+const refer = async (firmId: string, state?: string) => store.refer(await lead(state), firmId, "t", { fields: null, method: "portal", note: "" });
 
 async function signUp(email: string) {
   const made = await (await invite(req("dev-token", { firm: "FAKE Signup Firm", name: "FAKE Owner", email }))).json();
@@ -56,9 +59,19 @@ test("no leads until coverage is approved and terms are accepted", async () => {
   const [row] = (await (await list(req("dev-token"))).json()).firms.filter((x: { attorneyId: string }) => x.attorneyId === f.id);
   assert.equal((await decide(req("dev-agent-token", { approve: true, requestedAt: row.request.requestedAt }), ctx(f.id))).status, 403);
   assert.equal((await decide(req("dev-token", { approve: true, requestedAt: "2000-01-01" }), ctx(f.id))).status, 409);
-  assert.equal((await decide(req("dev-token", { approve: true, requestedAt: row.request.requestedAt }), ctx(f.id))).status, 200);
+  assert.equal((await decide(req("dev-token", { approve: true, requestedAt: row.request.requestedAt }), ctx(f.id))).status, 422); // no licence
+  assert.equal((await decide(req("dev-token", { approve: true, requestedAt: row.request.requestedAt, licences: [{ ...LICENCE, verifiedOn: "2999-01-01" }] }), ctx(f.id))).status, 422);
+  assert.equal((await decide(req("dev-token", { approve: true, requestedAt: row.request.requestedAt, licences: [LICENCE] }), ctx(f.id))).status, 200);
   assert.equal(typeof (await refer(f.id)), "object");
   assert.equal((await step(req(f.token, { step: "coverage", states: ["FL"], languages: ["en"], allAccidentTypes: true }))).status, 409);
+  // A rename after approval waits for an admin; the old name stays in use.
+  assert.equal((await step(req(f.token, { step: "profile", firm: "FAKE Other Name", contactName: "FAKE Owner", phone: "5550100198", email: "office@example.com" }))).status, 200);
+  assert.equal((await store.attorney(f.id))!.firm, "FAKE Signup Firm");
+  const change = onboardingOf(f.id)!.profileChange!;
+  assert.equal((await decide(req("dev-agent-token", { profile: true, approve: true, requestedAt: change.requestedAt }), ctx(f.id))).status, 403);
+  assert.equal((await decide(req("dev-token", { profile: true, approve: true, requestedAt: "2000-01-01" }), ctx(f.id))).status, 409);
+  assert.equal((await decide(req("dev-token", { profile: true, approve: true, requestedAt: change.requestedAt }), ctx(f.id))).status, 200);
+  assert.equal((await store.attorney(f.id))!.firm, "FAKE Other Name");
   await step(req(f.token, { step: "2fa" }));
   assert.equal(status(onboardingOf(f.id)!).done, true);
 });
@@ -72,6 +85,32 @@ test("approved coverage without accepted terms still receives nothing; a sent-ba
   assert.equal((await decide(req("dev-token", { approve: false, note: "FAKE only one state", requestedAt: when() }), ctx(f.id))).status, 200);
   assert.equal((await (await mine(req(f.token))).json()).onboarding.changesNote, "FAKE only one state");
   await ask();
-  await decide(req("dev-token", { approve: true, requestedAt: when() }), ctx(f.id));
+  await decide(req("dev-token", { approve: true, requestedAt: when(), licences: [LICENCE] }), ctx(f.id));
   assert.equal(await refer(f.id), "no_terms");
+});
+
+test("a new firm covering a state with no checked licence gets nothing, by router or by hand", async () => {
+  const f = await signUp("signup-unlicensed@example.com");
+  await acceptTermsInPortal(f);
+  await store.updateAttorney(f.id, { states: ["MS"], languages: ["en"] }, "staff-1"); // coverage set outside the sign-up approval
+  assert.equal(await refer(f.id, "MS"), "no_license");
+  const id = await lead("MS");
+  await store.setStatus(id, "new", "t");
+  await processLead(id);
+  assert.equal((await store.referrals(id)).some((r) => r.attorneyId === f.id), false);
+  const sent = await send(req("dev-token", { attorneyId: f.id }), ctx(await lead("MS")));
+  assert.deepEqual([sent.status, (await sent.json()).error], [409, "attorney_not_licensed"]);
+});
+
+test("a licence covers only its own state", async () => {
+  const f = await signUp("signup-onestate@example.com");
+  await step(req(f.token, { step: "coverage", states: ["AL"], languages: ["en"], allAccidentTypes: true }));
+  await decide(req("dev-token", { approve: true, requestedAt: onboardingOf(f.id)!.request!.requestedAt, licences: [LICENCE] }), ctx(f.id));
+  await acceptTermsInPortal(f);
+  assert.equal(profileOf(f.id).licenseVerified, true);
+  await store.updateAttorney(f.id, { states: ["AL", "MS"] }, "staff-1");
+  assert.equal(typeof (await refer(f.id)), "object");
+  assert.equal(await refer(f.id, "MS"), "no_license");
+  assert.equal((await decide(req("dev-token", { licence: { ...LICENCE, state: "MS" } }), ctx(f.id))).status, 200);
+  assert.equal(typeof (await refer(f.id, "MS")), "object");
 });

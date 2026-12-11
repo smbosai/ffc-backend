@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { PRACTICES, STATES } from "@/lib/practices";
 import { practiceApi } from "./client";
 
-type Status = { profileAt: string; request: { requestedAt: string } | null; approvedAt: string; changesNote: string; twoFactorAt: string; termsSent: boolean; termsAccepted: boolean; done: boolean };
+type Status = { profileAt: string; request: { requestedAt: string } | null; approvedAt: string; changesNote: string; twoFactorAt: string; termsSent: boolean; termsAccepted: boolean; done: boolean; profileChange: { requestedAt: string } | null };
 type Profile = { firm: string; contactName: string; phone: string; email: string };
 const check = "flex min-h-11 items-center gap-2 text-sm";
 const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
@@ -35,13 +35,29 @@ export function Onboarding({ onChanged }: { onChanged: () => Promise<void> }) {
     const t = setInterval(() => void load(), 20_000);
     return () => clearInterval(t);
   }, [load]);
-  if (!o || o.done) return null;
+  if (!o) return null;
 
   async function step(body: object) {
     const r = await practiceApi("/onboarding", { method: "POST", body: JSON.stringify(body) });
     setMsg(r.status === 200 ? "" : "Check the fields and try again.");
     await load(); await onChanged();
   }
+  const profileForm = (button: string) => (
+          <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void step({ step: "profile", ...profile }); }}>
+            {([["firm", "Firm name", "text"], ["contactName", "Contact name", "text"], ["phone", "Office phone", "tel"], ["email", "Office email", "email"]] as const).map(([k, label, type]) => (
+              <Input key={k} aria-label={label} placeholder={label} type={type} required value={profile[k]} onChange={(e) => setProfile({ ...profile, [k]: e.target.value })} className="min-h-11 text-base" />))}
+            <Button type="submit" className="min-h-11 self-start px-4">{button}</Button>
+          </form>
+  );
+  // Signed up: only the profile stays here. A change to it waits for FaultFreeClaims.
+  if (o.done) return (
+    <details className="mb-3 text-sm">
+      <summary className="flex min-h-11 cursor-pointer items-center">Firm profile{o.profileChange ? " (change waiting for FaultFreeClaims)" : ""}</summary>
+      <p className="mb-2 text-muted-foreground">Your current details stay in use until we approve a change.</p>
+      {profileForm("Ask for this change")}
+      {msg && <p role="status" className="text-red-700">{msg}</p>}
+    </details>
+  );
   const ready = cover.states.length && cover.languages.length && (cover.allAccidentTypes || cover.accidentTypes.length);
 
   return (
@@ -49,13 +65,7 @@ export function Onboarding({ onChanged }: { onChanged: () => Promise<void> }) {
       <h2 className="font-semibold">Set up your firm</h2>
       <p className="text-sm text-muted-foreground">You start receiving leads once FaultFreeClaims approves your coverage and you accept your terms.</p>
       <Step n={1} title="Firm profile" done={Boolean(o.profileAt)}>
-        {!o.profileAt && (
-          <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void step({ step: "profile", ...profile }); }}>
-            {([["firm", "Firm name", "text"], ["contactName", "Contact name", "text"], ["phone", "Office phone", "tel"], ["email", "Office email", "email"]] as const).map(([k, label, type]) => (
-              <Input key={k} aria-label={label} placeholder={label} type={type} required value={profile[k]} onChange={(e) => setProfile({ ...profile, [k]: e.target.value })} className="min-h-11 text-base" />))}
-            <Button type="submit" className="min-h-11 self-start px-4">Save profile</Button>
-          </form>
-        )}
+        {!o.profileAt && profileForm("Save profile")}
       </Step>
       <Step n={2} title="Coverage" done={Boolean(o.approvedAt)} waiting={o.request && !o.approvedAt ? "Waiting for FaultFreeClaims" : undefined}>
         {o.changesNote && <p role="alert" className="rounded-lg bg-amber-100 p-2 text-sm text-amber-900">Please change your request: {o.changesNote}</p>}
