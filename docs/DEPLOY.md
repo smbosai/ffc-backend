@@ -91,6 +91,9 @@ missing. Cron routes answer 401 without `CRON_SECRET`.
 ## 3. Migrations
 - [ ] Before the first run, compare `src/db/auth-schema.ts` (hand written) with Better Auth's schema generator.
 - [ ] Security reviews the SQL of **every** migration not yet reviewed for production, from 0009 up.
+- [ ] **If production already has rows**, before migrating: (1) take a Neon restore point; (2) run this and require `0`,
+      or the unique index `referrals_one_live` (0017) fails:
+      `SELECT count(*) FROM (SELECT lead_id, attorney_id FROM referrals WHERE outcome NOT IN ('declined','expired','withdrawn') GROUP BY 1,2 HAVING count(*) > 1) d;`
 - [ ] On the trusted machine, put `FFC_LEADS_DATABASE_URL_UNPOOLED` for **production** in a temporary env file outside
       the repository (not the workspace `.env`, which points at development), then:
 ```bash
