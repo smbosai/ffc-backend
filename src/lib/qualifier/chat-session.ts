@@ -76,7 +76,7 @@ async function honour(leadId: string, how: "lawyer" | "stop"): Promise<string> {
 
 async function takeBack(leadId: string, how: "lawyer" | "stop") {
   const reason: CreditReason = how === "lawyer" ? "client_has_lawyer" : "do_not_contact";
-  if (!(await withdraw(leadId, CHAT_ACTOR, { reason }))) return;
+  if (!(await withdraw(leadId, CHAT_ACTOR, { reason }, { unopened: true }))) return; // opened meanwhile = staff decide
   // Taken back from a firm: close it. Staff can move it again.
   const lead = await store.get(leadId);
   if (!lead || lead.status === "closed_lost") return;

@@ -16,17 +16,29 @@ export function useTestDb(fake: unknown) {
 }
 let _test: ReturnType<typeof makeDb> | null = null;
 
+// Two people merging cases at the same moment can, rarely, wait on each other: Postgres aborts one, which changed
+// nothing, so it is simply run once more. Each piece of work here writes in a single transaction.
+async function retryDeadlock<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    const err = e as { code?: string; cause?: { code?: string } };
+    if ((err.code ?? err.cause?.code) !== "40P01") throw e;
+    return run();
+  }
+}
+
 /**
  * For work that needs a transaction or a row lock. `db()` is Neon over HTTP, which has none: this opens a WebSocket pool
  * for this one piece of work and closes it afterwards. Plain reads and single conditional writes keep using db().
  */
 export async function withTxDb<T>(run: (d: NeonDatabase<typeof schema>) => Promise<T>): Promise<T> {
-  if (_test) return run(_test as unknown as NeonDatabase<typeof schema>);
+  if (_test) return retryDeadlock(() => run(_test as unknown as NeonDatabase<typeof schema>));
   const url = process.env.FFC_LEADS_DATABASE_URL;
   if (!url) throw new Error("FFC_LEADS_DATABASE_URL is not set");
   const pool = new Pool({ connectionString: url });
   try {
-    return await run(drizzlePool(pool, { schema }));
+    return await retryDeadlock(() => run(drizzlePool(pool, { schema })));
   } finally {
     await pool.end();
   }

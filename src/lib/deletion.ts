@@ -49,11 +49,11 @@ export async function deleteOnRequest(leadId: string, actor: string, request: De
     for (const r of referrals) referralState(r.id).autoReassign = false;
     // Judged as each one is claimed, so a firm that opens it meanwhile keeps it and gets the urgent note.
     const taken: string[] = [];
-    await withdraw(m.id, actor, { reason: "deletion_request" }, (r) => {
+    await withdraw(m.id, actor, { reason: "deletion_request" }, { only: (r) => {
       const take = isLive(r.outcome) && !opened(r);
       if (take) taken.push(r.firm);
       return take;
-    }, true);
+    }, unopened: true });
     const after = await store.referralTrail(m.id);
     const left = (await store.referrals(m.id)).filter((r) => isLive(r.outcome) && !after.get(r.id)?.revokedAt); // what is left was opened
     const holding = left.map((r) => r.firm);
