@@ -4,6 +4,7 @@ import { billingStatus } from "@/lib/billing/ledger";
 import { isFinal } from "@/lib/messaging/followups";
 import { unread } from "@/lib/messaging/threads";
 import { practicesOn } from "@/lib/practice/store";
+import { usingDatabase } from "@/lib/mode";
 import { endHoldIfTaken, manualWarnings, startSweeper } from "@/lib/routing/router";
 import { BLOCKER_LABEL } from "@/lib/routing/router-labels";
 import { store } from "@/lib/store";
@@ -46,7 +47,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/r
     if (!Object.hasOwn(ALSO_REASONS, r.value.alsoReason)) return json({ ok: false, error: "invalid_reason" }, 422);
   }
   // Hours and caps only hold back automatic assignment. A person may send anyway, after being told, and it is recorded.
-  const unavailableNow = practicesOn() ? await manualWarnings(r.value.attorneyId) : [];
+  const unavailableNow = practicesOn() || usingDatabase() ? await manualWarnings(r.value.attorneyId) : [];
   if (unavailableNow.length && (body as { confirm?: unknown }).confirm !== true)
     return json({ ok: false, error: "firm_unavailable", warnings: unavailableNow.map((b) => BLOCKER_LABEL[b]) }, 409);
   const out = await store.refer(id, r.value.attorneyId, actor.id, r.value);

@@ -13,11 +13,12 @@ import { isMinor, isThirdParty } from "../qualifier/keywords";
 import { isLiveReferral, store } from "../store";
 import type { Attorney, Lead, Referral } from "../types";
 import { isLive } from "../types";
-import { ackDeadline, referralState } from "../practice/referral-state";
+import { ackDeadline, referralState, type ReferralState } from "../practice/referral-state";
+import { databaseFacts } from "./db-facts";
 import { alertAssigned, sweepAlerts } from "../alerts/ladder";
 import { qualify, RULES_VERSION, type Outcome } from "./qualify";
 import { BLOCKER_LABEL, type Blocker, type CancelReason } from "./router-labels";
-import { closedNow, localTime, MAX_HOLD_MS, opensAt, scheduleOf } from "./schedule";
+import { closedNow, localTime, MAX_HOLD_MS, opensAt, scheduleOf, type Schedule } from "./schedule";
 import { scoreOf, type Score } from "./score";
 
 export const MAX_ASSIGNMENTS_PER_HOUR = 60; // a flood goes to the staff queue, not to firms
@@ -45,7 +46,14 @@ export const setProfile = (id: string, p: Profile) => { state().profiles.set(id,
 export const routingRecords = () => [...state().records.values()];
 
 export { BLOCKER_LABEL, type Blocker };
-export interface Held { r: Referral; leadStatus: Lead["status"] }
+export interface Held { r: Referral; leadStatus: Lead["status"]; st: ReferralState }
+
+/** What decides whether a firm can take a lead, apart from its referrals. */
+export interface FirmFacts { receiving: boolean; terms: boolean; licensed: boolean; capacity: number; schedule: Schedule }
+const sampleFacts = (attorneyId: string, now: number): FirmFacts =>
+  ({ receiving: isReceiving(attorneyId), terms: termsOk(attorneyId, now), licensed: profileOf(attorneyId).licenseVerified, capacity: profileOf(attorneyId).capacity, schedule: scheduleOf(attorneyId) });
+export const factsOf = async (attorneyId: string, now: number = Date.now()): Promise<FirmFacts> =>
+  usingDatabase() ? databaseFacts(attorneyId, now, DEFAULT_PROFILE.capacity) : sampleFacts(attorneyId, now);
 
 /** Every referral, by firm. */
 export async function referralsByFirm(): Promise<Map<string, Held[]>> {
@@ -59,9 +67,9 @@ export async function referralsByFirm(): Promise<Map<string, Held[]>> {
 }
 
 /** Leads this firm was given today and this month on its own clock. One taken back unanswered does not count. */
-export function received(attorneyId: string, held: Held[], now: number): { today: number; month: number } {
-  const tz = scheduleOf(attorneyId).tz, today = localTime(now, tz).date;
-  const days = held.filter(({ r }) => !referralState(r.id).revokedAt || referralState(r.id).acknowledgedAt).map(({ r }) => localTime(Date.parse(r.sentAt), tz).date);
+export function received(attorneyId: string, held: Held[], now: number, tz: string = scheduleOf(attorneyId).tz): { today: number; month: number } {
+  const today = localTime(now, tz).date;
+  const days = held.filter(({ st }) => !st.revokedAt || st.acknowledgedAt).map(({ r }) => localTime(Date.parse(r.sentAt), tz).date);
   return { today: days.filter((d) => d === today).length, month: days.filter((d) => d.slice(0, 7) === today.slice(0, 7)).length };
 }
 
@@ -69,13 +77,13 @@ export function received(attorneyId: string, held: Held[], now: number): { today
  * Why a firm whose coverage fits would still not be given a lead. Empty = it can take one. `hoursAt` lets the gap
  * report ask whether the firm was open when the lead came in.
  */
-export function blockersOf(attorneyId: string, held: Held[], now: number, hoursAt: number = now): Blocker[] {
+export function blockersOf(attorneyId: string, held: Held[], now: number, hoursAt: number = now, f: FirmFacts = sampleFacts(attorneyId, now)): Blocker[] {
   const out: Blocker[] = [];
-  const p = profileOf(attorneyId), s = scheduleOf(attorneyId), got = received(attorneyId, held, now);
-  if (!isReceiving(attorneyId)) out.push("paused");
-  if (!termsOk(attorneyId, now)) out.push("no_terms");
-  if (!p.licenseVerified) out.push("license");
-  if (held.filter(({ r, leadStatus }) => leadStatus === "sent_to_attorney" && (r.outcome === "pending" || r.outcome === "accepted") && !referralState(r.id).revokedAt).length >= p.capacity) out.push("at_capacity");
+  const s = f.schedule, got = received(attorneyId, held, now, s.tz);
+  if (!f.receiving) out.push("paused");
+  if (!f.terms) out.push("no_terms");
+  if (!f.licensed) out.push("license");
+  if (held.filter(({ r, leadStatus, st }) => leadStatus === "sent_to_attorney" && (r.outcome === "pending" || r.outcome === "accepted") && !st.revokedAt).length >= f.capacity) out.push("at_capacity");
   if (s.dailyCap && got.today >= s.dailyCap) out.push("daily_cap");
   if (s.monthlyCap && got.month >= s.monthlyCap) out.push("monthly_cap");
   const closed = closedNow(s, hoursAt);
@@ -85,11 +93,11 @@ export function blockersOf(attorneyId: string, held: Held[], now: number, hoursA
 
 /** What a person sending by hand should be told first. Pause and terms are hard stops in refer(), not warnings. */
 export async function manualWarnings(attorneyId: string, now: number = Date.now()): Promise<Blocker[]> {
-  const held = (await referralsByFirm()).get(attorneyId) ?? [];
-  return blockersOf(attorneyId, held, now).filter((b) => ["outside_hours", "vacation", "daily_cap", "monthly_cap", "at_capacity"].includes(b));
+  const held = await store.referralHistory(attorneyId);
+  return blockersOf(attorneyId, held, now, now, await factsOf(attorneyId, now)).filter((b) => ["outside_hours", "vacation", "daily_cap", "monthly_cap", "at_capacity"].includes(b));
 }
 
-export const firmScore = (held: Held[], now: number): Score => scoreOf(held.map(({ r }) => ({ r, st: referralState(r.id) })), now);
+export const firmScore = (held: Held[], now: number): Score => scoreOf(held, now);
 export const lastAssignedAt = (attorneyId: string) => state().lastAt.get(attorneyId) ?? null;
 
 /**
