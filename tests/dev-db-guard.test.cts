@@ -17,7 +17,7 @@ const qa = "postgresql://o:QASECRET@ep-qa.neon.tech/ffc_qa";
 put(join(top, ".env"), `FFC_LEADS_DATABASE_URL="${prod}"\nFFC_BACKEND_DATABASE_URL_UNPOOLED="${back}"\nOTHER_STORE_URL="postgres://u:p@h/x"\nFFC_LEADS_AUTH_SECRET=from-dotenv\nRESEND_API_KEY=MAILSECRET\nFFC_FIRM_ALERT_FROM=a@x.test\nFFC_OPS_ALERT_EMAIL=b@x.test\n`);
 put(join(app, "node_modules/next/dist/bin/next"), `console.log(JSON.stringify({ argv: process.argv.slice(2), env: process.env }));\n`);
 mkdirSync(join(app, "scripts"), { recursive: true });
-for (const f of ["dev.mjs", "db-guard.mjs"]) copyFileSync(join(__dirname, "..", "scripts", f), join(app, "scripts", f));
+for (const f of ["dev.mjs", "db-guard.mjs", "rehearse-deploy.mjs"]) copyFileSync(join(__dirname, "..", "scripts", f), join(app, "scripts", f));
 
 function dev(env: Record<string, string> = {}, ...args: string[]) {
   const run = spawnSync(process.execPath, [join(app, "scripts/dev.mjs"), ...args], { encoding: "utf8", env: { PATH: process.env.PATH, ...env } });
@@ -27,7 +27,7 @@ function dev(env: Record<string, string> = {}, ...args: string[]) {
 
 test("with nothing asked for it runs on sample data, even if the shell or a .env file names production", () => {
   put(join(app, ".env.local"), `FFC_LEADS_DATABASE_URL="${prod}"\n`);
-  for (const env of [{}, { FFC_LEADS_DATABASE_URL: prod, FFC_BACKEND_DATABASE_URL: back }, { FFC_SAMPLE_DATA: "1", FFC_DEV_DATABASE_URL: qa }]) {
+  for (const env of [{}, { FFC_LEADS_DATABASE_URL: prod, FFC_BACKEND_DATABASE_URL: back }, { FFC_SAMPLE_DATA: "1", FFC_DEV_DATABASE_URL: qa }, { FFC_SAMPLE_DATA: "1", FFC_LEADS_DATABASE_URL: prod, FFC_BACKEND_DATABASE_URL: back }]) {
     const { status, said, given } = dev(env);
     assert.equal(status, 0, said);
     assert.match(said, /Sample mode/);
@@ -75,7 +75,27 @@ test("a production host is refused, pooled or direct, and nothing is printed or 
     assert.doesNotMatch(said, /PRODSECRET|neon\.tech/i);
   }
   assert.equal(dev({ FFC_DEV_DATABASE_URL: qa }, "--db=qa").status, 1);
-  assert.equal(dev({}, "--db=production").status, 1);
+  // Another --db value is not quietly read as "qa".
+  const other = dev({ FFC_LEADS_QA_DATABASE_URL: qa }, "--db=production");
+  assert.equal(other.status, 1);
+  assert.match(other.said, /only --db option/);
+});
+
+test("each of the four production names is refused on its own", () => {
+  for (const name of ["FFC_LEADS_DATABASE_URL", "FFC_LEADS_DATABASE_URL_UNPOOLED", "FFC_BACKEND_DATABASE_URL", "FFC_BACKEND_DATABASE_URL_UNPOOLED"]) {
+    const { status, said } = dev({ [name]: "postgres://a:b@ep-only.neon.tech/neondb", FFC_DEV_DATABASE_URL: "postgres://a:b@ep-only.neon.tech/ffc_qa" });
+    assert.equal(status, 1, name);
+    assert.ok(said.includes(`same host as ${name},`), said);
+  }
+});
+
+test("the rehearsal refuses a production host that only a .env file above it names", () => {
+  for (const host of ["ep-prod.neon.tech", "ep-back.neon.tech"]) {
+    const run = spawnSync(process.execPath, [join(app, "scripts/rehearse-deploy.mjs")], { encoding: "utf8", env: { PATH: process.env.PATH, FFC_LEADS_QA_DATABASE_URL: `postgres://a:PRODSECRET@${host}/ffc_qa` } });
+    assert.equal(run.status, 1);
+    assert.match(run.stdout, /refused, it is on the same host as FFC_/);
+    assert.doesNotMatch(run.stdout + run.stderr, /PRODSECRET|neon\.tech/);
+  }
 });
 
 test("Next itself leaves a blank variable blank, whatever a .env file in the app folder says", () => {
