@@ -18,11 +18,12 @@ const GROUPS = [
 type Key = (typeof GROUPS)[number]["key"];
 
 /** What a firm may be sent: the router's and the Refer dialog's source of truth. FFC admins edit it. */
-export function CoverageCard({ firm, canEdit, onSave }: { firm: Attorney; canEdit: boolean; onSave: (patch: Record<Key, string[]>) => Promise<boolean> }) {
+export function CoverageCard({ firm, canEdit, onSave }: { firm: Attorney; canEdit: boolean; onSave: (patch: Record<Key, string[]> & { allAccidentTypes: boolean }) => Promise<boolean> }) {
   const [v, setV] = useState<Record<Key, string[]>>({ states: firm.states, accidentTypes: firm.accidentTypes, languages: firm.languages });
   const [msg, setMsg] = useState("");
   const [allTypes, setAllTypes] = useState(firm.accidentTypes.length === 0); // stored as an empty list, but only ever on purpose
   const next = { ...v, accidentTypes: allTypes ? [] : v.accidentTypes };
+  const patch = { ...next, allAccidentTypes: allTypes };
   const changed = GROUPS.some((g) => [...next[g.key]].sort().join() !== [...firm[g.key]].sort().join());
   const incomplete = v.states.length === 0 || v.languages.length === 0 || (!allTypes && v.accidentTypes.length === 0);
   const toggle = (k: Key, x: string) => { setMsg(""); setV((s) => ({ ...s, [k]: s[k].includes(x) ? s[k].filter((y) => y !== x) : [...s[k], x] })); };
@@ -43,7 +44,7 @@ export function CoverageCard({ firm, canEdit, onSave }: { firm: Attorney; canEdi
       ))}
       <p className="text-xs text-muted-foreground">Unticking only stops new leads. Leads already referred stay with the firm.</p>
       {canEdit && <Button className="min-h-11 self-start px-4" disabled={!changed || incomplete}
-        onClick={() => void onSave(next).then((ok) => setMsg(ok ? "Saved." : "Could not save."))}>Save coverage</Button>}
+        onClick={() => void onSave(patch).then((ok) => setMsg(ok ? "Saved." : "Could not save."))}>Save coverage</Button>}
       {msg && <p role="status" className="text-sm">{msg}</p>}
     </CardContent></Card>
   );
