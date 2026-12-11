@@ -19,7 +19,7 @@ const { alertPrefs, spendLinkDb } = require("../src/lib/repo/alerts") as typeof 
 const { DEFAULT_PREFS } = require("../src/lib/alerts/prefs") as typeof import("../src/lib/alerts/prefs");
 const { makeLink } = require("../src/lib/alerts/links") as typeof import("../src/lib/alerts/links");
 const { mockNotifier } = require("../src/lib/alerts/notifier") as typeof import("../src/lib/alerts/notifier");
-const { flushOutbox, waitingDb } = require("../src/lib/repo/sweep") as typeof import("../src/lib/repo/sweep");
+const { flushOutbox, lateAssignments, waitingDb } = require("../src/lib/repo/sweep") as typeof import("../src/lib/repo/sweep");
 const { firmRepo } = require("../src/lib/repo/firm") as typeof import("../src/lib/repo/firm");
 const { firmReferrals, sendReferral } = require("../src/lib/repo/referrals") as typeof import("../src/lib/repo/referrals");
 const { termsRepo } = require("../src/lib/repo/terms") as typeof import("../src/lib/repo/terms");
@@ -181,4 +181,20 @@ test("recipients are that firm's own active accounts, nobody else's", async () =
   await person("p-a-left", a, "staff", false);
   await person("p-b-owner", b, "owner");
   assert.deepEqual((await firmRecipients(db, a)).map((m) => [m.id, m.role]).sort(), [["p-a-owner", "owner"], ["p-a-staff", "staff"]]);
+});
+
+test("more than 500 due at once: every one is reminded, flagged and taken back", async () => {
+  await env.db.delete(schema.alertOutbox);
+  await env.db.delete(schema.referralAlerts);
+  const now = Date.now(), sentAt = new Date(now - 20 * MIN), n = 620;
+  const attorneyId = await firm("FAKE Bulk Firm");
+  const leads = await env.db.insert(schema.leads).values(Array.from({ length: n }, (_, i) => ({ status: "sent_to_attorney" as const, name: `FAKE Bulk ${i}`, phone: String(5550200000 + i), consentGiven: true, consentText: "x", consentAt: sentAt }))).returning({ id: schema.leads.id });
+  const refs = await env.db.insert(schema.referrals).values(leads.map((l) => ({ leadId: l.id, attorneyId, sentBy: "system:router", method: "portal", sharedFields: [], snapshot: {}, sentAt, autoReassign: true, windowMs: 15 * MIN }))).returning({ id: schema.referrals.id, leadId: schema.referrals.leadId });
+  await env.db.insert(schema.referralAlerts).values(refs.map((r) => ({ referralId: r.id, leadId: r.leadId, remindAt: new Date(now - 15 * MIN), staffAt: new Date(now - 10 * MIN) })));
+  const first = await runDbSweep(now, true);
+  assert.ok(first.reminded === n && first.staffAlerted === n, JSON.stringify(first));
+  assert.ok(first.released >= n, JSON.stringify(first)); // earlier tests may have left a few late ones
+  assert.equal((await lateAssignments(db, now)).length, 0);
+  const again = await runDbSweep(now, true);
+  assert.deepEqual([again.reminded, again.staffAlerted, again.released], [0, 0, 0]);
 });

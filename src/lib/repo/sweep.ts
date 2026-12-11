@@ -1,7 +1,7 @@
 // The once-a-minute job with a database. Two runs at the same moment (or a run that dies half way) must neither remind
 // twice nor take a lead back twice: every step claims its row with a conditional UPDATE in the same transaction as what
 // it writes. Messages are only queued here; flushOutbox sends them after the commit.
-import { and, eq, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { alertOutbox, attorneys, auditEvents, leads, referralAlerts, referrals } from "../../db/schema";
 import { LINK_MINUTES, makeLink } from "../alerts/links";
 import { firmSmsOn, type Message, type Notifier } from "../alerts/notifier";
@@ -13,29 +13,38 @@ import type { Db } from "./firm";
 const SYSTEM = "system:alerts";
 export const MAX_SEND_ATTEMPTS = 5;
 const CLAIM_MS = 2 * 60_000;
+/** Rows handled per statement. The sweeper has its own queries: the staff list is capped and must never decide this. */
+export const BATCH = 200;
 
 /** Still waiting for the firm to answer. */
 const unanswered = and(eq(referrals.outcome, "pending"), isNull(referrals.acknowledgedAt), isNull(referrals.revokedAt));
 
 async function step(db: Db, now: number, kind: "reminder" | "staff_alert"): Promise<number> {
   const [due, claimed] = kind === "reminder" ? [referralAlerts.remindAt, referralAlerts.remindedAt] : [referralAlerts.staffAt, referralAlerts.staffAlertedAt];
-  return db.transaction(async (t) => {
-    const tx = t as unknown as Db;
-    const rows = await tx.update(referralAlerts).set(kind === "reminder" ? { remindedAt: new Date(now) } : { staffAlertedAt: new Date(now) })
-      .where(and(isNull(claimed), lte(due, new Date(now)), sql`exists (select 1 from ${referrals} where ${referrals.id} = ${referralAlerts.referralId} and ${unanswered})`))
-      .returning({ referralId: referralAlerts.referralId, leadId: referralAlerts.leadId });
-    for (const r of rows) {
-      await tx.insert(alertOutbox).values({ referralId: r.referralId, kind }).onConflictDoNothing();
-      await tx.insert(auditEvents).values({ leadId: r.leadId, actor: SYSTEM, action: kind === "reminder" ? "alert.reminder" : "alert.staff", detail: { referralId: r.referralId } });
-    }
-    return rows.length;
-  });
+  const open = and(isNull(claimed), lte(due, new Date(now)), sql`exists (select 1 from ${referrals} where ${referrals.id} = ${referralAlerts.referralId} and ${unanswered})`);
+  let total = 0;
+  for (;;) {
+    const n = await db.transaction(async (t) => {
+      const tx = t as unknown as Db;
+      const batch = tx.select({ id: referralAlerts.referralId }).from(referralAlerts).where(open).orderBy(referralAlerts.referralId).limit(BATCH);
+      // The conditions are repeated outside the subquery: a run that lost the race updates nothing.
+      const rows = await tx.update(referralAlerts).set(kind === "reminder" ? { remindedAt: new Date(now) } : { staffAlertedAt: new Date(now) })
+        .where(and(inArray(referralAlerts.referralId, batch), open)).returning({ referralId: referralAlerts.referralId, leadId: referralAlerts.leadId });
+      if (!rows.length) return 0;
+      await tx.insert(alertOutbox).values(rows.map((r) => ({ referralId: r.referralId, kind }))).onConflictDoNothing();
+      await tx.insert(auditEvents).values(rows.map((r) => ({ leadId: r.leadId, actor: SYSTEM, action: kind === "reminder" ? ("alert.reminder" as const) : ("alert.staff" as const), detail: { referralId: r.referralId } })));
+      return rows.length;
+    });
+    total += n;
+    if (n < BATCH) return total;
+  }
 }
 
 /** Router assignments past their time. Sent by hand = never in this list. */
-export const lateAssignments = (db: Db, now: number) =>
+export const lateAssignments = (db: Db, now: number, after = "") =>
   db.select({ id: referrals.id, leadId: referrals.leadId }).from(referrals)
-    .where(and(unanswered, eq(referrals.autoReassign, true), sql`${referrals.sentAt} + ${referrals.windowMs} * interval '1 millisecond' < ${new Date(now).toISOString()}::timestamptz`));
+    .where(and(unanswered, eq(referrals.autoReassign, true), sql`${referrals.sentAt} + ${referrals.windowMs} * interval '1 millisecond' < ${new Date(now).toISOString()}::timestamptz`, after ? gt(referrals.id, after) : undefined))
+    .orderBy(referrals.id).limit(BATCH); // paged by id: pass the last one to get the next page
 
 /** Reminders and staff alerts that are due. Queues them; sends nothing. */
 export async function sweepSteps(db: Db, now: number) {
@@ -63,9 +72,10 @@ export const cannotSend = (n: Notifier) => (n.name === "mock" ? "no email sender
 
 export async function flushOutbox(db: Db, s: Sender, now = Date.now()): Promise<number> {
   if (cannotSend(s.notifier)) return 0;
+  const free = and(isNull(alertOutbox.doneAt), lt(alertOutbox.attempts, MAX_SEND_ATTEMPTS), or(isNull(alertOutbox.claimedUntil), lt(alertOutbox.claimedUntil, new Date(now))));
   const claimed = await db.update(alertOutbox).set({ claimedUntil: new Date(now + CLAIM_MS), attempts: sql`${alertOutbox.attempts} + 1` })
-    .where(and(isNull(alertOutbox.doneAt), lt(alertOutbox.attempts, MAX_SEND_ATTEMPTS), or(isNull(alertOutbox.claimedUntil), lt(alertOutbox.claimedUntil, new Date(now)))))
-    .returning();
+    .where(and(sql`(${alertOutbox.referralId}, ${alertOutbox.kind}) in (select referral_id, kind from alert_outbox where done_at is null and attempts < ${MAX_SEND_ATTEMPTS} and (claimed_until is null or claimed_until < ${new Date(now).toISOString()}::timestamptz) order by created_at limit ${BATCH})`, free))
+    .returning(); // one batch a run: a serverless function must finish
   let sent = 0;
   for (const o of claimed) {
     const mine = and(eq(alertOutbox.referralId, o.referralId), eq(alertOutbox.kind, o.kind));
