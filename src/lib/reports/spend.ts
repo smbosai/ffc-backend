@@ -1,7 +1,12 @@
 // What advertising cost, entered by an admin per month and channel, set against the cases it brought. Missing spend is
 // null all the way to the screen: it is never shown, or divided, as $0.
 import { randomUUID } from "node:crypto";
+import { and, eq } from "drizzle-orm";
+import { db, withTxDb } from "../../db";
+import { adSpend, auditEvents } from "../../db/schema";
 import type { Call, CallChannel } from "../calls";
+import { usingDatabase } from "../mode";
+import { store } from "../store";
 import type { Lead } from "../types";
 import { caseFacts, type CaseRow } from "./sources";
 
@@ -9,29 +14,61 @@ export const AD_CHANNELS = ["google_ads", "meta", "lsa", "other"] as const;
 export type AdChannel = (typeof AD_CHANNELS)[number];
 export interface Spend { id: string; month: string; channel: AdChannel; campaign: string; cents: number }
 
-// SAMPLE MODE ONLY for now: the database step gives this a table.
+// A database table in database mode, memory with sample data. Every change and its audit row go together.
 const g = globalThis as unknown as { __ffcSpend?: Spend[] };
-const all = () => (g.__ffcSpend ??= []);
-export const spendEntries = (): Spend[] => [...all()].sort((a, b) => b.month.localeCompare(a.month) || a.channel.localeCompare(b.channel) || a.campaign.localeCompare(b.campaign));
+const memory = () => (g.__ffcSpend ??= []);
+const toSpend = (r: typeof adSpend.$inferSelect): Spend => ({ id: r.id, month: r.month, channel: r.channel as AdChannel, campaign: r.campaign, cents: r.cents });
+const order = (a: Spend, b: Spend) => b.month.localeCompare(a.month) || a.channel.localeCompare(b.channel) || a.campaign.localeCompare(b.campaign);
+export async function spendEntries(): Promise<Spend[]> {
+  const rows = usingDatabase() ? (await db().select().from(adSpend)).map(toSpend) : [...memory()];
+  return rows.sort(order);
+}
 
-/** One amount per month, channel and campaign: saving the same three again replaces it, so nothing is counted twice. */
-export function saveSpend(body: unknown): { entry: Spend; previousCents: number | null } | null {
+const detail = (s: Omit<Spend, "id">) => ({ month: s.month, channel: s.channel as string, campaign: s.campaign || "(none)", amount: (s.cents / 100).toFixed(2) });
+const dollars = (cents: number) => (cents / 100).toFixed(2);
+
+/** One amount per month, channel and campaign: saving the same three again replaces it. Null = not valid. */
+export async function saveSpend(body: unknown, actor: string): Promise<Spend | null> {
   const b = (body ?? {}) as Record<string, unknown>;
   const month = typeof b.month === "string" && /^20\d\d-(0[1-9]|1[0-2])$/.test(b.month) ? b.month : "";
   const channel = AD_CHANNELS.find((c) => c === b.channel);
   const campaign = typeof b.campaign === "string" ? b.campaign.trim().slice(0, 80) : "";
   const amount = typeof b.amount === "string" ? b.amount.trim() : "";
   if (!month || !channel || !/^\d{1,8}(\.\d{1,2})?$/.test(amount) || !Number(amount)) return null;
-  const cents = Math.round(Number(amount) * 100);
-  const old = all().find((s) => s.month === month && s.channel === channel && s.campaign.toLowerCase() === campaign.toLowerCase());
-  const previousCents = old?.cents ?? null;
-  const entry = old ? Object.assign(old, { cents }) : { id: randomUUID(), month, channel, campaign, cents };
-  if (!old) all().push(entry);
-  return { entry, previousCents };
+  const cents = Math.round(Number(amount) * 100), campaignKey = campaign.toLowerCase();
+  const event = (entry: Spend, was: number | null) => ({ leadId: null, actor, action: "spend.saved" as const, detail: { ...detail(entry), ...(was === null ? {} : { was: dollars(was) }) } });
+  if (!usingDatabase()) {
+    const old = memory().find((s) => s.month === month && s.channel === channel && s.campaign.toLowerCase() === campaignKey);
+    const was = old?.cents ?? null;
+    const entry = old ? Object.assign(old, { cents }) : { id: randomUUID(), month, channel, campaign, cents };
+    if (!old) memory().push(entry);
+    await store.record(event(entry, was));
+    return entry;
+  }
+  return withTxDb((d) => d.transaction(async (tx) => {
+    const same = and(eq(adSpend.month, month), eq(adSpend.channel, channel), eq(adSpend.campaignKey, campaignKey));
+    const [old] = await tx.select().from(adSpend).where(same);
+    const [row] = await tx.insert(adSpend).values({ month, channel, campaign, campaignKey, cents })
+      .onConflictDoUpdate({ target: [adSpend.month, adSpend.channel, adSpend.campaignKey], set: { cents } }).returning();
+    await tx.insert(auditEvents).values(event(toSpend(row), old?.cents ?? null));
+    return toSpend(row);
+  }));
 }
-export function removeSpend(id: string): Spend | null {
-  const i = all().findIndex((s) => s.id === id);
-  return i < 0 ? null : all().splice(i, 1)[0];
+
+export async function removeSpend(id: string, actor: string): Promise<boolean> {
+  const event = (s: Spend) => ({ leadId: null, actor, action: "spend.removed" as const, detail: detail(s) });
+  if (!usingDatabase()) {
+    const i = memory().findIndex((s) => s.id === id);
+    if (i < 0) return false;
+    await store.record(event(memory().splice(i, 1)[0]));
+    return true;
+  }
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return false;
+  return withTxDb((d) => d.transaction(async (tx) => {
+    const [gone] = await tx.delete(adSpend).where(eq(adSpend.id, id)).returning();
+    if (gone) await tx.insert(auditEvents).values(event(toSpend(gone)));
+    return Boolean(gone);
+  }));
 }
 
 /** Which ad budget brought this person, or null (not from an ad, or we cannot tell: calls and staff entries). */
@@ -55,10 +92,10 @@ export interface CostRow {
   netCents: number | null; // billed fees minus spend
 }
 
-/** By the month the person arrived: this month's spend against the cases it brought, however long they took. */
 const fromCall = (c: CallChannel): AdChannel | null => (c === "lsa" || c === "google_ads" || c === "meta" ? c : null); // "other" is not known to be paid
 
-export function costReport(rows: CaseRow[], spend: Spend[], calls: Call[] = []): CostRow[] {
+/** By the month the person arrived: this month's spend against the cases it brought, however long they took. */
+export function costReport(rows: CaseRow[], spend: Spend[], calls: Call[] = [], billing = true): CostRow[] {
   const table = new Map<string, CostRow>();
   const row = (month: string, channel: AdChannel) => {
     const key = `${month}|${channel}`;
@@ -77,7 +114,7 @@ export function costReport(rows: CaseRow[], spend: Spend[], calls: Call[] = []):
   for (const r of table.values()) {
     if (r.spendCents === null) continue;
     const per = (n: number) => (n ? Math.round(r.spendCents! / n) : null);
-    Object.assign(r, { perLeadCents: per(r.leads), perQualifiedCents: per(r.qualified), perAcknowledgedCents: per(r.acknowledged), perSignedCents: per(r.signed), netCents: r.revenueCents - r.spendCents });
+    Object.assign(r, { perLeadCents: per(r.leads), perQualifiedCents: per(r.qualified), perAcknowledgedCents: per(r.acknowledged), perSignedCents: per(r.signed), netCents: billing ? r.revenueCents - r.spendCents : null });
   }
   return [...table.values()].sort((a, b) => b.month.localeCompare(a.month) || AD_CHANNELS.indexOf(a.channel) - AD_CHANNELS.indexOf(b.channel));
 }

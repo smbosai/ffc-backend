@@ -17,11 +17,10 @@ day after they were entered. Deletion on request removes the hash and last four.
 ## To switch on (waits on Carlos's CallRail admin)
 1. Set `FFC_CALLRAIL_SIGNING_KEY`; add the webhook URL under "post call" in CallRail.
 2. Enter the tracking numbers on `/calls`.
-3. **Database mode refuses calls until they have tables.** Do not point CallRail at a database deployment before that:
-   calls refused are lost.
+3. With a database, apply the `calls` and `tracking_numbers` migration first: a call we cannot store is lost.
 
-## Retention (security, [COUNSEL] to confirm; built with the database step's daily purge)
-- Clear the number hash and last four 90 days after the call. Delete the row after 25 months.
+## Retention (security; [COUNSEL] to confirm)
+The daily retention cron clears the number hash and last four 90 days after the call, and deletes rows after 25 months.
 
 ## At hookup
 - In CallRail's webhook settings leave out transcript, recording and caller name if possible.

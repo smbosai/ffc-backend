@@ -5,8 +5,8 @@ import { ACTIVITY_ACTIONS } from "./activity";
 import { firmAudit } from "./firm-audit";
 import { and, asc, desc, eq, ne, or, sql, inArray, notInArray, gte, isNotNull, isNull, lt } from "drizzle-orm";
 import { db, withTxDb } from "@/db";
-import { chatSessions, aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
-import { auditChanges, type AiSuggestion, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type ReferralMethod, type ReferralOutcome, type ReferralTrail, type Revoke, type ShareableField } from "./types";
+import { chatSessions, aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals, calls } from "@/db/schema";
+import { auditChanges, LIST_PAGE, type AiSuggestion, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type ReferralMethod, type ReferralOutcome, type ReferralTrail, type Revoke, type ShareableField } from "./types";
 import { eraseAlertRows } from "./repo/alerts";
 import { eraseThreadRows } from "./repo/threads";
 import { activeStops, liftStop, numberStopped, stopNumber } from "./repo/do-not-contact";
@@ -20,6 +20,7 @@ import { practiceSlug } from "./practices";
 import { matchAttorneys } from "./referrals";
 import type { IntakeMeta, LeadStore } from "./store";
 import { iso, toAttorney, toLead, toReferral } from "./repo/rows";
+import { callerHash, forgetCaller } from "./calls";
 import { lockCase, releaseAll, revokeReferral, sendReferral } from "./repo/referrals";
 import { contactMatches, leadsCase, linkNewLead, mergeCases, unmergeFromCase } from "./repo/duplicates";
 import { sameName } from "./duplicates";
@@ -44,15 +45,41 @@ const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const DB_REFERRAL_GUARDS_MISSING: string[] = [];
 
 export class DbStore implements LeadStore {
-  async list(f: LeadFilters) {
+  private filtered(f: LeadFilters) {
     const c = [
       f.status && eq(leads.status, f.status), f.state && eq(leads.state, f.state),
       f.practice && eq(leads.sourcePractice, f.practice), f.language && eq(leads.language, f.language),
     ].filter(Boolean) as ReturnType<typeof eq>[];
     if (!f.includeTest) c.push(sql`(${leads.utm} ->> ${TEST_KEY}) is distinct from 'yes'` as ReturnType<typeof eq>);
-    const rows = await db().select().from(leads).where(c.length ? and(...c) : undefined).orderBy(desc(leads.createdAt)).limit(500);
+    return c.length ? and(...c) : undefined;
+  }
+  private async markAll(rows: (typeof leads.$inferSelect)[]) {
     const [events, stops] = await Promise.all([this.stops(), activeStops(db())]);
     return rows.map((r) => this.marked(toLead(r), events, stops));
+  }
+  async list(f: LeadFilters) {
+    return this.markAll(await db().select().from(leads).where(this.filtered(f)).orderBy(desc(leads.createdAt), desc(leads.id)).limit(LIST_PAGE));
+  }
+  async page(f: LeadFilters, after?: string, size = LIST_PAGE) {
+    const where = this.filtered(f);
+    // Compared inside the database: its times are finer than the ones a page carries.
+    const older = after && uuidRe.test(after) ? sql`(${leads.createdAt}, ${leads.id}) < (select created_at, id from leads where id = ${after})` : undefined;
+    const [rows, [{ total }]] = await Promise.all([
+      db().select().from(leads).where(and(where, older)).orderBy(desc(leads.createdAt), desc(leads.id)).limit(size + 1),
+      db().select({ total: sql<number>`count(*)::int` }).from(leads).where(where),
+    ]);
+    const shown = await this.markAll(rows.slice(0, size));
+    return { leads: shown, total, next: rows.length > size ? shown[shown.length - 1].id : null };
+  }
+  async everyLead(since: string) {
+    const all: (typeof leads.$inferSelect)[] = [];
+    for (let after: string | null = null; ; ) {
+      const rows: (typeof leads.$inferSelect)[] = await db().select().from(leads)
+        .where(and(this.filtered({}), since ? gte(leads.createdAt, new Date(since)) : undefined, after ? sql`${leads.id} > ${after}` : undefined)).orderBy(asc(leads.id)).limit(LIST_PAGE);
+      all.push(...rows);
+      if (rows.length < LIST_PAGE) return (await this.markAll(all)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      after = rows[rows.length - 1].id;
+    }
   }
   async get(id: string) {
     if (!uuidRe.test(id)) return null;
@@ -93,6 +120,7 @@ export class DbStore implements LeadStore {
   async eraseConsentPii(leadId: string, actor: string) {
     const l = await this.get(leadId);
     if (!l) return false;
+    await forgetCaller(l.phone);
     await db().update(leads).set({ consentProofs: (l.consentProofs ?? []).map(({ record, hash }) => ({ record, hash })), clickIds: null }).where(eq(leads.id, leadId));
     await this.record({ leadId, actor, action: "consent.pii_erased", detail: {} });
     return true;
@@ -241,6 +269,8 @@ export class DbStore implements LeadStore {
         }).where(eq(leads.id, leadId)),
       ]) await step; // in order, one at a time: one connection
       await tx.delete(chatSessions).where(eq(chatSessions.leadId, leadId));
+      const caller = callerHash(l.phone);
+      if (caller) await tx.update(calls).set({ callerHash: "", last4: "" }).where(eq(calls.callerHash, caller));
       if (hash) await stopNumber(tx, hash, actor);
     }));
     return true;
@@ -380,6 +410,7 @@ export class DbStore implements LeadStore {
     if (DB_REFERRAL_GUARDS_MISSING.length) return "referrals_off" as const;
     if (!uuidRe.test(leadId)) return "no_lead" as const;
     if (!uuidRe.test(attorneyId)) return "no_attorney" as const;
+    const lead = await this.get(leadId); if (lead && isTestLead(lead)) return "test_lead" as const; // a go-live check is never sent
     await this.link(leadId); // does nothing if the duplicate check already ran
     return withTxDb((d) => sendReferral(d as unknown as Db, leadId, attorneyId, actor, o));
   }

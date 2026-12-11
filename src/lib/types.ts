@@ -231,3 +231,5 @@ export const UNMERGE_REASONS = { different_person: "A different person", wrong_m
 /** Taking a referral back. `unopened`: only if the firm has not acknowledged it (decided as it is claimed). */
 export type Revoke = { outcome: "withdrawn" | "expired" | "declined"; reason?: string; excused?: boolean; pausedBy?: "ffc" | "firm"; unopened?: boolean };
 export type ReferralTrail = { acknowledgedAt: string | null; revokedAt: string | null; confirmedBy: string };
+
+export const LIST_PAGE = 500; // the staff lead list shows this many at a time

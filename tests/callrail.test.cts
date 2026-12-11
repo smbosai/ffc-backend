@@ -7,7 +7,7 @@ delete process.env.FFC_LEADS_DATABASE_URL;
 import { POST } from "../src/app/api/v1/webhooks/callrail/route";
 import { GET, PUT } from "../src/app/api/v1/calls/route";
 import { GET as sources } from "../src/app/api/v1/reports/sources/route";
-import { allCalls, callerHash, channelFor, fresh } from "../src/lib/calls";
+import { allCalls, callerHash, channelFor, fresh, trackingNumbers } from "../src/lib/calls";
 import { caseFacts } from "../src/lib/reports/sources";
 import { intake } from "../src/lib/intake";
 import { store } from "../src/lib/store";
@@ -28,7 +28,7 @@ test("refuses without a key, a good signature and a fresh timestamp", async () =
     assert.equal((await send({ ...fixture(), timestamp })).status, 401, String(timestamp));
   assert.equal((await send(null, { raw: "not json" })).status, 422);
   assert.equal((await send({ ...fixture(), id: "" })).status, 422);
-  assert.equal(allCalls().length, 0);
+  assert.equal((await allCalls()).length, 0);
   assert.ok(fresh(new Date(Date.now() - 3_600_000).toISOString()));
 });
 
@@ -37,20 +37,21 @@ test("one record per call; no name, full number, recording, transcript, keywords
   assert.deepEqual(await (await send(body)).json(), { ok: true, result: "saved" });
   assert.deepEqual(await (await send(body)).json(), { ok: true, result: "duplicate" });
   assert.deepEqual(await (await send({ ...fixture(), id: "OUT1", direction: "outbound" })).json(), { ok: true, result: "ignored" });
-  assert.equal(allCalls().length, 1);
-  assert.deepEqual([allCalls()[0].channel, allCalls()[0].last4, allCalls()[0].seconds], ["lsa", "7777", 184]);
-  assert.doesNotMatch(JSON.stringify(allCalls()), /5550107777|FAKE Caller|transcript|recording|car accident|Cj0KCQ/);
+  const [one, ...more] = await allCalls();
+  assert.equal(more.length, 0);
+  assert.deepEqual([one.channel, one.last4, one.seconds], ["lsa", "7777", 184]);
+  assert.doesNotMatch(JSON.stringify(one), /5550107777|FAKE Caller|transcript|recording|car accident|Cj0KCQ/);
 });
 
 test("tracking-number table first, then the payload", async () => {
-  assert.equal(channelFor({ source_name: "Google AdWords", utm_medium: "cpc" }), "google_ads");
-  assert.equal(channelFor({ source_name: "Google My Business" }), "gbp");
-  assert.equal(channelFor({ source: "Google Organic" }), "organic");
-  assert.equal(channelFor({ source_name: "Radio" }), "other");
+  assert.equal(channelFor({ source_name: "Google AdWords", utm_medium: "cpc" }, []), "google_ads");
+  assert.equal(channelFor({ source_name: "Google My Business" }, []), "gbp");
+  assert.equal(channelFor({ source: "Google Organic" }, []), "organic");
+  assert.equal(channelFor({ source_name: "Radio" }, []), "other");
   assert.equal((await PUT(staff("dev-agent-token", "PUT", { numbers: [] }))).status, 403);
   assert.equal((await PUT(staff("dev-token", "PUT", { numbers: [{ number: "123", channel: "lsa" }] }))).status, 422);
   assert.equal((await PUT(staff("dev-token", "PUT", { numbers: [{ number: "(555) 010-7001", channel: "gbp" }] }))).status, 200);
-  assert.equal(channelFor({ tracking_phone_number: "+15550107001", source_name: "Google Local Services" }), "gbp");
+  assert.equal(channelFor({ tracking_phone_number: "+15550107001", source_name: "Google Local Services" }, await trackingNumbers()), "gbp");
 });
 
 test("unmatched until the person is a lead; then the call is their first touch in the reports", async () => {
@@ -69,8 +70,8 @@ test("unmatched until the person is a lead; then the call is their first touch i
   await send({ ...fixture(), id: "CAL2" });
   assert.ok((await store.audit(r.lead.id)).some((e) => e.action === "call.matched" && e.detail.channel === "lsa"));
   await store.eraseConsentPii(r.lead.id, "t");
-  assert.ok(allCalls().every((c) => !c.last4 && !c.callerHash));
-  assert.equal(allCalls().length, 2);
+  assert.ok((await allCalls()).every((c) => !c.last4 && !c.callerHash));
+  assert.equal((await allCalls()).length, 2);
 });
 
 test("a call is first touch for a typed-in lead only up to a day after; for a website lead only before", () => {

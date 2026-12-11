@@ -38,6 +38,7 @@ function Inbox() {
   const view = [params.get("view"), pref("ffc-view"), "grid"].find((v) => v && VIEWS.includes(v))!;
   const filters = useMemo(() => fromQuery(new URLSearchParams(query)), [query]);
   const [leads, setLeads] = useState<Lead[] | null>(null);
+  const [more, setMore] = useState<{ total: number; next: string | null }>({ total: 0, next: null });
   const [search, setSearch] = useState("");
   const [sheet, setSheet] = useState(false);
   const [banner, setBanner] = useState(() => pref("ffc-banner-filters") !== "off");
@@ -47,13 +48,21 @@ function Inbox() {
   const [routing, setRouting] = useState<RoutingData | null>(null);
   const records = useMemo(() => new Map((routing?.records ?? []).map((r) => [r.leadId, r])), [routing]);
   const load = useCallback(async () => {
-    const { status, data } = await api<{ leads: Lead[] }>("/api/v1/leads");
+    const { status, data } = await api<{ leads: Lead[]; total: number; next: string | null }>("/api/v1/leads");
     if (status === 401) { clearToken(); router.replace("/sign-in"); return; }
     setLeads(data.leads ?? []);
+    setMore({ total: data.total ?? 0, next: data.next ?? null });
     const r = await api<Partial<RoutingData>>("/api/v1/routing");
     if (r.status === 200) setRouting(r.data as RoutingData);
     setNow(Date.now());
   }, [router]);
+
+  async function loadMore() {
+    const { status, data } = await api<{ leads: Lead[]; total: number; next: string | null }>(`/api/v1/leads?after=${more.next}`);
+    if (status !== 200) return;
+    setLeads((old) => [...(old ?? []), ...data.leads.filter((l) => !old?.some((o) => o.id === l.id))]);
+    setMore({ total: data.total, next: data.next });
+  }
 
   // Sample mode only: send a fake lead through the real intake and watch it get qualified and assigned.
   async function sendTestLead() {
@@ -83,7 +92,7 @@ function Inbox() {
         <header className="pt-safe sticky top-0 z-10 border-b bg-background">
           <div className="flex min-h-14 items-center gap-2 px-3 md:px-4">
             <SidebarTrigger aria-label="Menu" />
-            <h1 className="mr-auto text-sm text-muted-foreground">{leads === null ? "Loading…" : `${shown.length} ${shown.length === 1 ? "lead" : "leads"}`}</h1>
+            <h1 className="mr-auto text-sm text-muted-foreground">{leads === null ? "Loading…" : `${shown.length} ${shown.length === 1 ? "lead" : "leads"}${more.next ? ` · ${leads.length} of ${more.total} loaded` : ""}`}</h1>
             <Sheet open={sheet} onOpenChange={setSheet}>
               <SheetTrigger asChild><Button variant="outline" className="h-9 lg:hidden"><SlidersHorizontal /><span className="max-sm:sr-only">Filters</span></Button></SheetTrigger>
               <SheetContent side="left" className="overflow-y-auto p-4" aria-describedby={undefined}><SheetTitle className="sr-only">Filters</SheetTitle>{panel}</SheetContent>
@@ -116,6 +125,12 @@ function Inbox() {
           <RoutingContext value={records}>
           {view === "board" ? <LeadBoard leads={shown} now={now} reload={() => void load()} onLocalStatus={(id, status) => setLeads((all) => all?.map((l) => (l.id === id ? { ...l, status } : l)) ?? all)} />
             : view === "list" ? <LeadTable leads={shown} now={now} /> : <LeadGrid leads={shown} now={now} />}
+          {more.next && leads !== null && (
+            <div className="flex flex-wrap items-center gap-3 py-2">
+              <Button variant="outline" className="min-h-11" onClick={() => void loadMore()}>Load more</Button>
+              <p role="status" className="text-sm text-muted-foreground">Showing the newest {leads.length} of {more.total}. Filters and search cover only these.</p>
+            </div>
+          )}
           </RoutingContext>
         </main>
       </div>

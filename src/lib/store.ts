@@ -1,5 +1,6 @@
 import { isTestLead } from "./test-lead";
 import { DUPLICATE_DAYS, sameName, sharedContact } from "./duplicates";
+import { LIST_PAGE } from "./types";
 import { forgetCaller } from "./calls";
 import { licenceOk, seedSampleLicences } from "./licences";
 import { canComplete, emptyOnly } from "./intake-complete";
@@ -27,6 +28,10 @@ export interface IntakeMeta { ip: string; userAgent: string; key?: string; actor
 
 export interface LeadStore {
   list(f: LeadFilters): Promise<Lead[]>;
+  /** The staff list, newest first, a page at a time: `after` is the last lead already shown. `total` counts them all. */
+  page(f: LeadFilters, after?: string, size?: number): Promise<{ leads: Lead[]; total: number; next: string | null }>;
+  /** Every lead since a time, never capped: for work that must not miss one. TEST leads left out. */
+  everyLead(since: string): Promise<Lead[]>;
   get(id: string): Promise<Lead | null>;
   create(input: IntakeInput, channel: Lead["source"]["channel"], meta: IntakeMeta): Promise<Lead & { duplicate?: boolean }>;
   /** With `expected`, writes only if the status is still that (else "conflict"). */
@@ -161,7 +166,7 @@ class MemoryStore implements LeadStore {
   async eraseConsentPii(leadId: string, actor: string) {
     const l = this.leads.get(leadId);
     if (!l) return false;
-    forgetCaller(l.phone); // before anything wipes the number
+    await forgetCaller(l.phone); // before anything wipes the number
     l.consentProofs = (l.consentProofs ?? []).map(({ record, hash }) => ({ record, hash }));
     this._clicks.delete(leadId);
     await this.record({ leadId, actor, action: "consent.pii_erased", detail: {} });
@@ -182,6 +187,13 @@ class MemoryStore implements LeadStore {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map((l) => this.mark(l)));
   }
+  async page(f: LeadFilters, after?: string, size = LIST_PAGE) {
+    const all = await this.list(f);
+    const from = after ? all.findIndex((l) => l.id === after) + 1 : 0;
+    const leads = all.slice(from, from + size);
+    return { leads, total: all.length, next: from + size < all.length ? leads[leads.length - 1].id : null };
+  }
+  async everyLead(since: string) { return (await this.list({})).filter((l) => l.createdAt >= since); }
   async get(id: string) { const l = this.leads.get(id); return l ? this.mark(l) : null; }
   async testLead(key: string) {
     const l = this.leads.get(this.keys.get(key) ?? "");
@@ -359,7 +371,7 @@ class MemoryStore implements LeadStore {
     const l = this.leads.get(leadId);
     if (!l) return false;
     // First, while the number is still here.
-    forgetCaller(l.phone);
+    await forgetCaller(l.phone);
     if (request.neverContact || (await this.isDoNotContact(l.phone))) {
       const hash = dncHash(l.phone);
       if (hash) await this.record({ leadId, actor, action: "dnc.hashed", detail: { phone: hash } });
