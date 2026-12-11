@@ -18,6 +18,8 @@ What stays by design: consent records as keyed hashes, the audit log, do-not-con
 state, city, accident type and date. **[COUNSEL]** confirm each may be kept, and for how long.
 
 ## 2. Email
+- [ ] **"New request from the website" emails** (the stopgap before the leads app, if it was published) hold the
+      **whole submission**. Search and delete as below, including in Resend.
 - [ ] **"Lead needs manual entry" emails** (from the website when saving failed) hold name, phone, state and type.
       Search the receiving mailbox for the phone number and name; delete, then empty the trash.
 - [ ] The same message in **Resend**'s sent log. Retention on our plan: ______ . Ask Resend to delete it if they can.
@@ -35,6 +37,8 @@ state, city, accident type and date. **[COUNSEL]** confirm each may be kept, and
 - [ ] **Vercel logs:** the apps do not log lead details. Retention on our plan: ______ ; log drains: ______ .
       Exception: the **old website form logged whole submissions**. Anyone who used it may be in those logs until they
       expire. **[COUNSEL]**
+- [ ] **Sign-in rate-limit table** (`rate_limit`, kept by the sign-in library) stores raw IP addresses. It covers staff
+      and firm sign-ins, not claimants; include it only if the requester has signed in. **[COUNSEL]** retention.
 - [ ] Error trackers, analytics and ad platforms: none should receive personal details. Ad **click ids** are removed by
       the deletion and after 90 days; no job uploads them anywhere today.
 
@@ -53,5 +57,6 @@ For each firm that **opened** it (the app posts it a fixed notice and flags staf
 
 ## Open questions for counsel
 - [ ] Whether a deletion request also means "do not contact" (the app treats it so).
-- [ ] How a later, new request from the same person is handled (the app accepts it as new consent and flags it).
+- [ ] A later, new request from the same person: the app saves it but **holds** it until a staff member records an
+      inbound call, an inbound text or a confirmed conversation (a form or chat never counts). Confirm that is right.
 - [ ] How long to keep the request log.
