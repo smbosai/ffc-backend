@@ -37,7 +37,7 @@ export function makeAuth(opts: AuthOptions = {}) {
   return betterAuth({
     database: opts.test?.database ?? drizzleAdapter(db(), { provider: "pg", schema }),
     secret,
-    // Explicit origin settings (see DEPLOY.md): the app's public URL from FFC_LEADS_AUTH_URL / BETTER_AUTH_URL, plus
+    // Explicit origin settings (see docs/DEPLOY.md): the app's public URL from FFC_LEADS_AUTH_URL / BETTER_AUTH_URL, plus
     // comma-separated FFC_LEADS_TRUSTED_ORIGINS (e.g. the Capacitor shell origins). Trust is never derived from the request.
     baseURL: authBaseUrl() || undefined,
     trustedOrigins: [
