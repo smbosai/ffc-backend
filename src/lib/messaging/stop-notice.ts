@@ -24,3 +24,16 @@ export async function tellStaffAboutLinked(leadId: string, how: "lawyer" | "stop
     if (other.id !== leadId && (await store.referrals(other.id)).length)
       await store.addNote(other.id, actor, `URGENT: a linked request from this person ${how === "lawyer" ? "says they have a lawyer" : "asked not to be contacted"}. Check the referral on this lead.`);
 }
+
+// [COUNSEL] to confirm this wording, and what the firm must do.
+export const DELETION_NOTICE = "The person we referred to you has asked FaultFreeClaims to delete their details. FaultFreeClaims will be in touch about this referral.";
+
+/** A deletion request: every firm that opened the lead is told that, and nothing else. */
+export async function tellFirmsOfDeletion(leadId: string, actor: string): Promise<void> {
+  if (!practicesOn()) return;
+  for (const r of await store.referrals(leadId)) {
+    if (!isLive(r.outcome) || referralState(r.id).revokedAt || thread(r.id).some((m) => m.body === DELETION_NOTICE)) continue;
+    addMessage(r, "system", "FaultFreeClaims", DELETION_NOTICE); // posted before any await
+    await store.record({ leadId, actor, action: "firm.notified_deletion", detail: { referralId: r.id, attorneyId: r.attorneyId } });
+  }
+}

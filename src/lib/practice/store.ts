@@ -125,6 +125,7 @@ export function practiceStore(actor: PracticeActor) {
       // A flagged lead should never have a referral; if one slipped through, the firm gets no details and no fee.
       if ((await store.get(r.leadId))?.spamSuspect) return "possible_spam";
       const st = referralState(r.id);
+      if (st.revokedAt) return "not_found"; // taken back while we were looking: no details, no fee
       if (st.acknowledgedAt) return "ok";
       const by = ackBy(r);
       if (by && Date.now() > Date.parse(by)) return "window_closed";

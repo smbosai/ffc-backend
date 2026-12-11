@@ -9,7 +9,10 @@ import { deliver, outbox } from "../src/lib/alerts/notifier";
 import { ackDeadline, referralState } from "../src/lib/practice/referral-state";
 import { sweep } from "../src/lib/routing/router";
 import { POST as erase } from "../src/app/api/v1/leads/[id]/deletion/route";
-import { charges, chargeLeadFee } from "../src/lib/billing/ledger";
+import { ALWAYS_CREDITED } from "../src/lib/billing/reasons";
+import { DELETION_NOTICE } from "../src/lib/messaging/stop-notice";
+import { practiceStore } from "../src/lib/practice/store";
+import { billedCents, charges, chargeLeadFee, creditOnWithdraw } from "../src/lib/billing/ledger";
 import { verifyProofs } from "../src/lib/consent-proof";
 import { deleteOnRequest } from "../src/lib/deletion";
 import { addMessage, thread } from "../src/lib/messaging/threads";
@@ -174,4 +177,25 @@ test("a firm that opens the lead while it is being erased keeps it and gets the 
   assert.deepEqual(result.firms, [f.firm]);
   assert.equal(referralState(r.id).revokedAt, null);
   assert.ok((await store.notes(l.id)).some((n) => n.body.startsWith("URGENT")));
+  assert.ok(thread(r.id).some((m) => m.from === "system" && m.body === DELETION_NOTICE), "the firm is told");
+});
+
+test("a withdrawn referral cannot be opened afterwards, and a deletion withdrawal is never billed", async (t) => {
+  const l = await make("5550199011", { email: "erase11@example.com" }), f = await firm();
+  await store.setStatus(l.id, "qualified", "t");
+  const r = await store.refer(l.id, f.id, "t", { fields: null, method: "portal", note: "" });
+  assert.ok(typeof r !== "string", String(r));
+  const portal = practiceStore({ kind: "practice", memberId: "m", practiceId: f.id, role: "owner" } as never);
+  const get = store.get.bind(store);
+  // The erase happens while the firm's Acknowledge is still looking things up.
+  let erased = false;
+  t.mock.method(store, "get", async (id: string) => { if (!erased) { erased = true; await deleteOnRequest(l.id, "admin-1", ASK); } return get(id); });
+  assert.equal(await portal.acknowledge(r.id), "not_found");
+  assert.equal(referralState(r.id).acknowledgedAt, null);
+  assert.deepEqual(charges(f.id), []);
+
+  assert.ok(ALWAYS_CREDITED.includes("deletion_request"));
+  await chargeLeadFee(r, "t"); // had a fee somehow existed, this withdrawal credits it
+  await creditOnWithdraw(r, "deletion_request", "t");
+  assert.equal(billedCents(r.id), 0);
 });

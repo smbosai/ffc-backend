@@ -5,6 +5,7 @@ import { eraseAlerts } from "./alerts/ladder";
 import { eraseDisputeText } from "./billing/ledger";
 import { dncHash } from "./consent-proof";
 import { referralState } from "./practice/referral-state";
+import { tellFirmsOfDeletion } from "./messaging/stop-notice";
 import { containsContact, eraseThreads } from "./messaging/threads";
 import { eraseCalls } from "./phone/store";
 import { eraseFirmNotes } from "./practice/store";
@@ -54,6 +55,7 @@ export async function deleteOnRequest(leadId: string, actor: string, request: De
     });
     const holding = (await store.referrals(m.id)).filter(isLiveReferral).map((r) => r.firm); // what is left was opened
     holding.forEach((f) => firms.add(f));
+    await tellFirmsOfDeletion(m.id, actor);
     if (taken.length) {
       if (!holding.length && m.status === "sent_to_attorney" && (await store.setStatus(m.id, "closed_lost", "system", m.status)) !== "conflict")
         await store.record({ leadId: m.id, actor: "system", action: "lead.move_reason", detail: { from: m.status, to: "closed_lost", reason: "deletion_request" } });
