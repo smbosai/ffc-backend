@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 delete process.env.FFC_LEADS_DATABASE_URL;
 import { store, DUPLICATE_DAYS } from "../src/lib/store";
 import { charges, chargeLeadFee } from "../src/lib/billing/ledger";
-import { withdraw, processLead } from "../src/lib/routing/router";
+import { setProfile, withdraw, processLead } from "../src/lib/routing/router";
 import { parseIntake } from "../src/lib/validate";
 import { callbackOrder } from "../src/lib/value/lead-score";
 import { GET, POST } from "../src/app/api/v1/leads/[id]/duplicates/route";
@@ -16,7 +16,9 @@ async function intake(phone: string, email = "", channel: Lead["source"]["channe
   assert.ok(p.ok);
   return store.create(p.value, channel, { ip: "", userAgent: "" });
 }
-const firm = async () => acceptTerms(await store.createAttorney({ firm: "FAKE Dup Firm", contactName: "", phone: "", email: "", states: ["SC"], cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t"));
+const newFirm = async () => acceptTerms(await store.createAttorney({ firm: "FAKE Dup Firm", contactName: "", phone: "", email: "", states: ["SC"], cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t"));
+// Verified and with room, so the router may pick it.
+const firm = async () => { const f = await newFirm(); setProfile(f.id, { capacity: 50, licenseVerified: true }); return f; };
 async function send(l: Lead, firmId: string) {
   await store.setStatus(l.id, "qualified", "t");
   return store.refer(l.id, firmId, "t", { fields: null, method: "portal", note: "" });

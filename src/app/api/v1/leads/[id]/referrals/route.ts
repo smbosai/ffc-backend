@@ -1,10 +1,10 @@
 import { billingStatus } from "@/lib/billing/ledger";
 import { isFinal } from "@/lib/messaging/followups";
-import { unread } from "@/lib/messaging/threads";
+import { containsContact, unread } from "@/lib/messaging/threads";
 import { referralState } from "@/lib/practice/referral-state";
 import { practicesOn } from "@/lib/practice/store";
 import { store } from "@/lib/store";
-import { requireStaff, json, unauthorized, unavailable } from "@/lib/session";
+import { forbidden, requireStaff, json, unauthorized, unavailable } from "@/lib/session";
 import { parseReferral } from "@/lib/validate";
 
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/referrals">) {
@@ -35,7 +35,14 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/r
   try { body = await req.json(); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
   const r = parseReferral(body);
   if (!r.ok) return json({ ok: false, error: r.error }, 422);
-  const out = await store.refer((await ctx.params).id, r.value.attorneyId, actor.id, r.value);
+  const { id } = await ctx.params;
+  // "Send to another firm too" is an admin decision, with a reason that carries no contact details.
+  if (r.value.alsoReason) {
+    if (actor.role !== "admin") return forbidden();
+    const lead = await store.get(id);
+    if (lead && containsContact(r.value.alsoReason, lead)) return json({ ok: false, error: "reason_has_contact" }, 422);
+  }
+  const out = await store.refer(id, r.value.attorneyId, actor.id, r.value);
   if (out === "no_lead" || out === "no_attorney") return json({ ok: false, error: "not_found" }, 404);
   if (out === "no_consent") return json({ ok: false, error: "consent_required" }, 409);
   if (out === "do_not_contact") return json({ ok: false, error: "do_not_contact" }, 409);
@@ -44,6 +51,8 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/r
   if (out === "represented") return json({ ok: false, error: "already_represented" }, 409);
   if (out === "possible_spam") return json({ ok: false, error: "possible_spam" }, 409);
   if (out === "not_qualified") return json({ ok: false, error: "not_qualified" }, 409);
+  if (out === "already_referred") return json({ ok: false, error: "already_referred" }, 409);
+  if (out === "other_firm") return json({ ok: false, error: "live_with_another_firm" }, 409);
   if (out === "inactive") return json({ ok: false, error: "attorney_inactive" }, 409);
   if (out === "paused") return json({ ok: false, error: "attorney_paused" }, 409);
   if (out === "no_terms") return json({ ok: false, error: "terms_not_accepted" }, 409);

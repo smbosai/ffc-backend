@@ -126,6 +126,16 @@ export const REFERRAL_OUTCOMES = ["pending", "accepted", "declined", "signed", "
 /** Set only by the server when it takes a lead back (router, or staff moving it out of Sent/Signed). */
 export const SYSTEM_OUTCOMES: readonly string[] = ["expired", "withdrawn"];
 export type ReferralOutcome = (typeof REFERRAL_OUTCOMES)[number];
+/** The firm still holds the lead (pending, accepted, signed, or still trying to reach the person). */
+export const isLive = (outcome: ReferralOutcome) => !["declined", "expired", "withdrawn"].includes(outcome);
+/**
+ * One live referral per lead and firm, ever. A second FIRM at the same time needs an admin's reason (`alsoReason`);
+ * the router never gives one, so it never adds a second live referral.
+ */
+export const liveBlock = (existing: { attorneyId: string; outcome: ReferralOutcome }[], attorneyId: string, alsoReason?: string) => {
+  const live = existing.filter((r) => isLive(r.outcome));
+  return live.some((r) => r.attorneyId === attorneyId) ? ("already_referred" as const) : live.length && !alsoReason ? ("other_firm" as const) : null;
+};
 
 /** Lead fields that may be shared with an attorney firm. Anything else is never copied. */
 export const SHAREABLE_FIELDS = ["name", "phone", "email", "bestTime", "language", "accidentType", "state", "city", "accidentDate", "where", "description", "injured", "treatment", "fault", "represented", "policeReport", "accidentWhen", "otherPartyType", "otherPartyCompany"] as const;

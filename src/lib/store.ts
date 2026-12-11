@@ -7,7 +7,7 @@ import { isReceiving } from "./receiving";
 import { pinTerms, termsOk } from "./billing/terms";
 // Repository interface + in-memory implementation with FAKE sample data.
 // Nothing outside this file knows where leads live.
-import { auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralOutcome, type ReferralMethod, type ShareableField } from "./types";
+import { isLive, liveBlock, auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralOutcome, type ReferralMethod, type ShareableField } from "./types";
 import { type AttorneyInput, type IntakeInput, type QualifierPatch } from "./validate";
 import { usingDatabase } from "./mode";
 import { referBlock } from "./moves";
@@ -49,9 +49,10 @@ export interface LeadStore {
   /** Active attorneys whose states/cities/types/languages cover this lead. */
   matches(lead: Lead): Promise<Attorney[]>;
   /** Snapshots the chosen fields, records the referral, moves the lead to sent_to_attorney. */
-  refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string }): Promise<Referral | "no_lead" | "no_attorney" | "no_consent" | "represented" | "inactive" | "paused" | "no_terms" | "not_a_match" | "needs_review" | "not_qualified" | "do_not_contact" | "possible_spam" | "duplicate">;
+  refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string; alsoReason?: string }): Promise<Referral | "no_lead" | "no_attorney" | "no_consent" | "represented" | "inactive" | "paused" | "no_terms" | "not_a_match" | "needs_review" | "not_qualified" | "do_not_contact" | "possible_spam" | "already_referred" | "other_firm" | "duplicate">;
   referrals(leadId: string): Promise<Referral[]>;
   setReferralOutcome(id: string, outcome: ReferralOutcome, actor: string, note?: string): Promise<Referral | null>;
+  referral(id: string): Promise<Referral | null>;
   /** Website step 2: fill answers that are still empty on the lead saved under this intake key. Never overwrites. */
   completeIntake(key: string, answers: Answers): Promise<Lead | "not_found" | "closed">;
   /** Staff say a flagged lead is real. Null if there is no such flagged lead. */
@@ -69,7 +70,7 @@ const now = () => new Date().toISOString();
 // US numbers: "+1 864..." and "(864)..." are the same line.
 const dncNumber = (phone: string) => phone.replace(/\D/g, "").slice(-10);
 export const DUPLICATE_DAYS = 30;
-export const isLiveReferral = (r: Referral) => !referralState(r.id).revokedAt && !["declined", "expired", "withdrawn"].includes(r.outcome);
+export const isLiveReferral = (r: Referral) => !referralState(r.id).revokedAt && isLive(r.outcome);
 /** What the two leads share, or "". */
 const sharedContact = (a: Pick<Lead, "phone" | "email">, b: Pick<Lead, "phone" | "email">) => {
   if (dncNumber(a.phone).length === 10 && dncNumber(a.phone) === dncNumber(b.phone)) return "phone";
@@ -312,7 +313,7 @@ class MemoryStore implements LeadStore {
     return a;
   }
   async matches(l: Lead) { return matchAttorneys([...this._attorneys.values()], l); }
-  async refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string }) {
+  async refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string; alsoReason?: string }) {
     const l = this.leads.get(leadId); if (!l) return "no_lead" as const;
     const a = this._attorneys.get(attorneyId); if (!a) return "no_attorney" as const;
     if (!l.consent.given) return "no_consent" as const;
@@ -326,15 +327,17 @@ class MemoryStore implements LeadStore {
     // One case, one referral: while any other lead of the same person is with a firm, this one goes to nobody.
     const others = new Set(this.members(l).filter((x) => x !== l).map((x) => x.id));
     if (this._referrals.some((r) => others.has(r.leadId) && isLiveReferral(r))) return "duplicate" as const;
+    const live = liveBlock(this._referrals.filter((x) => x.leadId === leadId), a.id, o.alsoReason); if (live) return live; // no await from here to the push
     const fields = o.fields ?? DEFAULT_SHARED;
     const r: Referral = { id: uid(), leadId, attorneyId, firm: a.firm, sentAt: now(), sentBy: actor, method: o.method, sharedFields: fields, snapshot: snapshotOf(l, fields), outcome: "pending", outcomeAt: null, note: o.note };
     this._referrals.push(r);
     pinTerms(r.id, a.id);
     l.status = "sent_to_attorney"; l.updatedAt = r.sentAt;
-    await this.record({ leadId, actor, action: "referral.created", detail: { attorneyId, method: o.method, fields: fields.join(",") } });
+    await this.record({ leadId, actor, action: "referral.created", detail: { attorneyId, method: o.method, fields: fields.join(","), ...(o.alsoReason ? { alsoReason: o.alsoReason } : {}) } });
     return r;
   }
   async referrals(leadId: string) { return this._referrals.filter((r) => r.leadId === leadId); }
+  async referral(id: string) { return this._referrals.find((r) => r.id === id) ?? null; }
   async setReferralOutcome(id: string, outcome: ReferralOutcome, actor: string, note?: string) {
     const r = this._referrals.find((x) => x.id === id); if (!r) return null;
     r.outcome = outcome; r.outcomeAt = now(); if (note) r.note = note;

@@ -8,6 +8,7 @@ import { matchAttorneys } from "../referrals";
 import { pauses, resumeDue, type Pause } from "../receiving";
 import { isLiveReferral, store } from "../store";
 import type { Attorney, Lead } from "../types";
+import { isLive } from "../types";
 import { ACK_WINDOW_MS, referralState } from "../practice/referral-state";
 import { qualify, RULES_VERSION, type Outcome } from "./qualify";
 
@@ -107,7 +108,9 @@ async function assign(r: Routing): Promise<Routing> {
   const s = state();
   s.times = s.times.filter((t) => Date.now() - t < 3600_000);
   if (s.times.length >= MAX_ASSIGNMENTS_PER_HOUR) return toQueue(r, "assignment_limit");
-  const tried = new Set((await store.referrals(r.leadId)).map((x) => x.attorneyId));
+  const had = await store.referrals(r.leadId);
+  if (had.some((x) => isLive(x.outcome))) return toQueue(r, "already_referred"); // a firm holds it: staff decide
+  const tried = new Set(had.map((x) => x.attorneyId));
   const lead = (await store.get(r.leadId))!;
   // A related lead (likely the same crash) goes to the firm already holding the other one, when that firm fits.
   const theirs = new Set<string>();

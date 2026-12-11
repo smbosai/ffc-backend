@@ -8,7 +8,7 @@ import { and, asc, desc, eq, ne, sql, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
 import { referBlock } from "./moves";
-import { auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
+import { liveBlock, auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
 import type { AttorneyInput, IntakeInput, QualifierPatch } from "./validate";
 import { practiceSlug } from "./practices";
 import { matchAttorneys, snapshotOf } from "./referrals";
@@ -232,7 +232,7 @@ export class DbStore implements LeadStore {
     return toAttorney(a);
   }
   async matches(lead: Lead) { return matchAttorneys(await this.attorneys(), lead); }
-  async refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string }) {
+  async refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string; alsoReason?: string }) {
     const lead = await this.get(leadId); if (!lead) return "no_lead" as const;
     const a = await this.attorney(attorneyId); if (!a) return "no_attorney" as const;
     if (!lead.consent.given) return "no_consent" as const;
@@ -244,11 +244,18 @@ export class DbStore implements LeadStore {
     if (!isReceiving(a.id)) return "paused" as const;
     if (!termsOk(a.id)) return "no_terms" as const; // always true with a database until billing is built there
     if (!matchAttorneys([a], lead).length) return "not_a_match" as const;
+    // DB step: back this with a unique index on (lead_id, attorney_id) over live rows; two requests at once can pass this read.
+    const live = liveBlock(await this.referrals(leadId), a.id, o.alsoReason); if (live) return live;
     const fields = o.fields ?? DEFAULT_SHARED;
     const [r] = await db().insert(referrals).values({ leadId, attorneyId, sentBy: actor, method: o.method, sharedFields: fields, snapshot: snapshotOf(lead, fields), note: o.note }).returning();
     await db().update(leads).set({ status: "sent_to_attorney", updatedAt: new Date() }).where(eq(leads.id, leadId));
-    await this.record({ leadId, actor, action: "referral.created", detail: { attorneyId, method: o.method, fields: fields.join(",") } });
+    await this.record({ leadId, actor, action: "referral.created", detail: { attorneyId, method: o.method, fields: fields.join(","), ...(o.alsoReason ? { alsoReason: o.alsoReason } : {}) } });
     return toReferral(r, a.firm);
+  }
+  async referral(id: string) {
+    if (!uuidRe.test(id)) return null;
+    const [x] = await db().select({ r: referrals, firm: attorneys.firm }).from(referrals).innerJoin(attorneys, eq(attorneys.id, referrals.attorneyId)).where(eq(referrals.id, id)).limit(1);
+    return x ? toReferral(x.r, x.firm) : null;
   }
   async referrals(leadId: string) {
     if (!uuidRe.test(leadId)) return [];
