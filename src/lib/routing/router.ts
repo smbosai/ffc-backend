@@ -1,5 +1,6 @@
 // Qualify then assign. SAMPLE MODE ONLY for now: the extra attorney fields and the timestamps live in memory, so no
 // database migration happens before the design is reviewed. With a database nothing here runs.
+import type { CreditReason } from "../billing/reasons";
 import { creditOnWithdraw } from "../billing/ledger";
 import { sweepFollowUps } from "../messaging/followups";
 import { usingDatabase } from "../mode";
@@ -128,12 +129,18 @@ async function nextOpening(lead: Lead, tried: Set<string>, now: number): Promise
 
 // The person was told a firm will be in touch, so a note, a call or marking them Contacted keeps the hold.
 // Only an explicit act ends it: sending it by hand, closing it or another move out of Qualified, or Cancel auto-assign.
-const HELD_STATUSES = ["qualified", "contacted"];
+export const HELD_STATUSES = ["qualified", "contacted"];
 const staffActed = async (r: Routing) => (await store.audit(r.leadId)).some((e) => e.at >= r.queuedAt! && !/^(system:|practice:|intake$|ai$|ai:)/.test(e.actor)
   && (e.action === "referral.created" || (e.action === "lead.status_changed" && !HELD_STATUSES.includes(String(e.detail.to)))));
 
+/** Something just happened to a lead: if it ended a hold, say so now instead of at the next sweep. Never assigns. */
+export async function endHoldIfTaken(leadId: string): Promise<void> {
+  const r = state().records.get(leadId);
+  if (r?.queue === WAITING) await retryWaiting(r, 0); // time 0: nothing is due, only the checks run
+}
+
 /** Staff stop the automatic assignment of a held lead, with a reason. */
-export async function cancelHold(leadId: string, actor: string, why: CancelReason): Promise<boolean> {
+export async function cancelHold(leadId: string, actor: string, why: CancelReason | CreditReason): Promise<boolean> {
   const r = state().records.get(leadId);
   if (!r || r.queue !== WAITING) return false;
   r.queue = ""; // claimed before any await
