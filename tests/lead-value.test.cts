@@ -78,7 +78,7 @@ test("callback order: deadline, then tier, then wait; a long wait beats both; no
 test("only staff screens import it", () => {
   const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]));
   const users = files("src").filter((f) => /\.tsx?$/.test(f) && /value\/lead-value|components\/LeadValue/.test(readFileSync(f, "utf8"))).sort();
-  assert.deepEqual(users, ["src/app/leads/[id]/page.tsx", "src/app/page.tsx", "src/components/LeadBoard.tsx", "src/components/LeadValue.tsx", "src/components/LeadViews.tsx"]);
+  assert.deepEqual(users, ["src/app/leads/[id]/page.tsx", "src/app/page.tsx", "src/components/LeadBoard.tsx", "src/components/LeadValue.tsx", "src/components/LeadViews.tsx", "src/lib/routing/gaps.ts"]); // gaps.ts feeds the admin-only /gaps screen (tier counts, never exported)
 });
 
 test("do-not-contact and possible-spam leads are held out of the callback queue", () => {

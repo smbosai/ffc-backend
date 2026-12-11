@@ -123,6 +123,9 @@ test("coverage gaps: grouped, with trend and near misses, admin only, and no cla
   const g = report.groups.find((x) => x.state === "AL")!;
   assert.deepEqual([g.practice, g.language, g.total, g.last30, g.previous30], ["car-accidents", "en", 2, 1, 1]);
   assert.equal(g.leads[0].id, al[0].id);
+  assert.equal(g.tiers.high + g.tiers.medium + g.tiers.low + g.tiers.none, g.total);
+  assert.equal(g.tiers.medium, 2); // injured, car crash, no treatment reported
+  assert.doesNotMatch(gapCsv(report.groups), /High|Medium|\bLow\b/); // internal: not in the export
   assert.deepEqual(g.nearMisses.map((m) => [m.blocker, m.leads]), [["paused", 2]]);
   assert.ok(!report.groups.some((x) => x.state === "NC"));
   assert.ok(report.unknown >= 1);

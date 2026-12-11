@@ -5,6 +5,7 @@ import { covers } from "../referrals";
 import { PRACTICES, STATES, practiceSlug } from "../practices";
 import { store } from "../store";
 import type { Lang, Lead } from "../types";
+import { leadValue, valueInput, type Tier } from "../value/lead-value";
 import { BLOCKER_LABEL, blockersOf, referralsByFirm, type Blocker } from "./router";
 
 export const GAP_DAYS = 90;
@@ -12,6 +13,7 @@ export interface NearMiss { attorneyId: string; firm: string; blocker: Blocker; 
 export interface Gap {
   state: string; practice: string; practiceName: string; language: Lang;
   total: number; last30: number; previous30: number;
+  tiers: Record<Tier | "none", number>; // internal lead value: on the admin screen only, never in the export
   turnedDown: number; // of `total`: every firm that got it declined or let it expire, and no other firm can take it
   leads: { id: string; createdAt: string }[]; // newest first
   nearMisses: NearMiss[]; // firms that fit except for one thing
@@ -41,10 +43,11 @@ export async function gapReport(now: number = Date.now()): Promise<GapReport> {
     const fit = firms.filter((a) => !tried.has(a.id) && covers(a, wanted)).map((a) => ({ a, blockers: blockersOf(a.id, byFirm.get(a.id) ?? [], now, Date.parse(l.createdAt)) }));
     if (fit.some((x) => !x.blockers.length)) continue; // somebody could take it
     const key = `${l.state}|${practice}|${l.language}`;
-    const g = groups.get(key) ?? { state: l.state, practice, practiceName: known.name, language: l.language, total: 0, last30: 0, previous30: 0, turnedDown: 0, leads: [], nearMisses: [] };
+    const g = groups.get(key) ?? { state: l.state, practice, practiceName: known.name, language: l.language, total: 0, last30: 0, previous30: 0, turnedDown: 0, tiers: { high: 0, medium: 0, low: 0, none: 0 }, leads: [], nearMisses: [] };
     groups.set(key, g);
     const age = now - Date.parse(l.createdAt);
     g.total++;
+    g.tiers[leadValue(valueInput(wanted), new Date(now)).tier ?? "none"]++;
     if (refs.length && refs.every((r) => (r.outcome === "declined" || r.outcome === "expired") && !referralState(r.id).excused)) g.turnedDown++;
     if (age < 30 * DAY) g.last30++; else if (age < 60 * DAY) g.previous30++;
     g.leads.push({ id: l.id, createdAt: l.createdAt });
@@ -58,7 +61,7 @@ export async function gapReport(now: number = Date.now()): Promise<GapReport> {
   return { groups: [...groups.values()].sort((a, b) => b.last30 - a.last30 || b.total - a.total || a.state.localeCompare(b.state)), unknown, days: GAP_DAYS };
 }
 
-/** The recruiting list. Counts and firm names only. */
+/** The recruiting list. Counts and firm names only; no value tiers, because this file may leave FFC. */
 export function gapCsv(groups: Gap[]): string {
   // A cell starting with = + - @ would run as a formula in a spreadsheet.
   const cell = (v: string | number) => { const s = String(v); return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`; };
