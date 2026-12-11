@@ -6,9 +6,9 @@ delete process.env.FFC_LEADS_DATABASE_URL;
 delete process.env.FFC_FIRM_SMS;
 import { store } from "../src/lib/store";
 import { outbox } from "../src/lib/alerts/notifier";
-import { DEFAULT_PREFS, onDuty, savePrefs } from "../src/lib/alerts/prefs";
+import { DEFAULT_PREFS, onDuty } from "../src/lib/alerts/prefs";
 import { spendLink, makeLink } from "../src/lib/alerts/links";
-import { sweepAlerts, waitingOnFirms } from "../src/lib/alerts/ladder";
+import { alertAssigned, sweepAlerts, waitingOnFirms } from "../src/lib/alerts/ladder";
 import { createFirstOwner } from "../src/lib/practice/store";
 import { referralState } from "../src/lib/practice/referral-state";
 import { sweep } from "../src/lib/routing/router";
@@ -85,7 +85,6 @@ test("a router assignment moves on at 15 minutes; an answered one leaves the lad
 
   const id = await lead();
   const routed = (await store.refer(id, f.id, "system:router", { fields: null, method: "portal", note: "" })) as Referral;
-  const { alertAssigned } = await import("../src/lib/alerts/ladder");
   await alertAssigned(routed);
   await sweep(Date.parse(routed.sentAt) + 14 * MIN);
   assert.equal((await store.referral(routed.id))!.outcome, "pending");
@@ -106,7 +105,6 @@ test("on-duty hours decide who is told; if nobody is, the owners still are; text
   await refer(f.id);
   assert.deepEqual(toFirm(f.id).map((m) => [m.channel, m.to]), [["email", f.email]]);
   assert.equal((await setPrefs(req(f.token, { ...DEFAULT_PREFS, sms: true, phone: "12" }))).status, 422);
-  assert.equal(typeof savePrefs, "function");
 });
 
 test("only admins see the outbox or change the timings, which must be in order", async () => {

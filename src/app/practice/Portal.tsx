@@ -85,7 +85,7 @@ export default function Portal({ samplePassword }: { samplePassword: string }) {
         {me.termsDue && <p role="alert" className="mb-3 rounded-lg bg-amber-100 p-2 text-sm text-amber-900">Accept terms version {me.termsDue.version} before {me.termsDue.effectiveOn}, under Billing, or your firm stops receiving new leads that day.</p>}
         {linkMsg && <p role="status" className="mb-3 text-sm">{linkMsg}</p>}
         <Tabs defaultValue="leads">
-          <TabsList><TabsTrigger value="leads">Leads{waiting ? ` (${waiting} waiting)` : ""}{unread ? <Badge className="bg-red-600 text-white" aria-label={`${unread} new messages`}>{unread}</Badge> : null}</TabsTrigger>{me.role === "owner" && <><TabsTrigger value="billing">Billing</TabsTrigger><TabsTrigger value="team">Team</TabsTrigger></>}<TabsTrigger value="alerts">Alerts</TabsTrigger></TabsList>
+          <TabsList><TabsTrigger value="leads" aria-label={waiting ? `Leads, ${waiting} waiting` : "Leads"}>Leads{waiting ? ` (${waiting})` : ""}{unread ? <Badge className="bg-red-600 text-white" aria-label={`${unread} new messages`}>{unread}</Badge> : null}</TabsTrigger>{me.role === "owner" && <><TabsTrigger value="billing">Billing</TabsTrigger><TabsTrigger value="team">Team</TabsTrigger></>}<TabsTrigger value="alerts">Alerts</TabsTrigger></TabsList>
           <TabsContent value="leads">
             {me.referrals.length === 0 && <p className="p-2 text-sm text-muted-foreground">No leads have been referred to your firm yet.</p>}
             <ul className="flex flex-col gap-3">{me.referrals.map((r) => <li key={r.id} id={`ref-${r.id}`} className={focus === r.id ? "rounded-xl ring-2 ring-primary" : ""}><LeadRow row={r} owner={me.role === "owner"} now={now} reload={load} /></li>)}</ul>
