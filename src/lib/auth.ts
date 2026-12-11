@@ -17,6 +17,7 @@ export interface AuthOptions {
   test?: { database: Parameters<typeof betterAuth>[0]["database"]; onEnrolled?: (userId: string) => void };
 }
 export const STAFF_TRUST_DAYS = 7;
+type TrustCarry = { trustUntil?: Date };
 /** The plugin keeps one row per trusted device: identifier "trust-device-…", value = the user id. */
 export const revokeTrustedDevices = (userId: string) =>
   db().delete(schema.verification).where(and(eq(schema.verification.value, userId), like(schema.verification.identifier, "trust-device-%")));
@@ -59,6 +60,17 @@ export function makeAuth(opts: AuthOptions = {}) {
         if (ctx?.path === "/two-factor/verify-totp" && was && !was.twoFactorEnabled && (u as { twoFactorEnabled?: boolean }).twoFactorEnabled)
           await (opts.test ? opts.test.onEnrolled?.(u.id) : enrolled(u.id));
       } } },
+      // A trusted device lasts a FIXED time from when the code was entered. The plugin replaces the record at each
+      // trusted sign-in with a fresh 7 days, so carry the old end date over to the new one.
+      verification: {
+        delete: { before: async (v, ctx) => {
+          if (ctx?.path === "/sign-in/email" && String(v.identifier).startsWith("trust-device-")) (ctx.context as TrustCarry).trustUntil = v.expiresAt;
+        } },
+        create: { before: async (v, ctx) => {
+          const until = (ctx?.context as TrustCarry | undefined)?.trustUntil;
+          return until && String(v.identifier).startsWith("trust-device-") ? { data: { ...v, expiresAt: until } } : undefined;
+        } },
+      },
     },
     emailAndPassword: { enabled: true, disableSignUp: !opts.allowSignUp, autoSignIn: false, minPasswordLength: 12 },
     // PII app: 1-day sessions (default is 7), re-extended at most hourly.
@@ -72,7 +84,7 @@ export function makeAuth(opts: AuthOptions = {}) {
     // an admin reset (audited). The plugin itself refuses /two-factor/enable once an authenticator is verified.
     // /update-user: this app never lets a user edit their own record.
     disabledPaths: ["/change-password", "/update-user", "/two-factor/generate-backup-codes", "/two-factor/disable", "/two-factor/get-totp-uri", "/two-factor/send-otp", "/two-factor/verify-otp"],
-    // "Trust this device" skips the code for 7 days (signed httpOnly cookie; renewed each time it is used). The password
+    // "Trust this device" skips the code for 7 days from when it was entered (signed httpOnly cookie). The password
     // is still asked. Ended by a password change or reset, a two-step reset or deactivation (revokeTrustedDevices).
     plugins: [bearer(), twoFactor({ issuer: "FFC Leads", trustDeviceMaxAge: STAFF_TRUST_DAYS * 86_400 })],
   });

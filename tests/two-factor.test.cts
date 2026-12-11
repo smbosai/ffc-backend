@@ -113,6 +113,8 @@ test("firm: a trusted device skips the code, not the password; list, sign out ot
   assert.equal(await signIn("owner-trust@example.com", "wrong-password-xx", phone.cookie), null);
   await newOwner("owner-other@example.com"); await setUp("owner-other@example.com");
   assert.ok("challenge" in (await signIn("owner-other@example.com", PASSWORD, phone.cookie))!); // bound to the person
+  // A fixed 30 days: use on day 29 does not extend it.
+  assert.ok(trustedDevice(members(firm.id)[0].id, phone.cookie, Date.now() + 29 * 86_400_000));
   assert.equal(trustedDevice(members(firm.id)[0].id, phone.cookie, Date.now() + 31 * 86_400_000), null);
 
   const actor = (await requirePractice(as(laptop.token)))!;
@@ -186,7 +188,17 @@ test("staff (Better Auth): password gives no session once enrolled; code or one-
   const rows = db.verification.filter((v) => String(v.identifier).startsWith("trust-device-"));
   assert.deepEqual(rows.map((v) => v.value), [db.user[0].id]); // what revokeTrustedDevices deletes
   assert.ok(new Date(rows[0].expiresAt as string).getTime() - Date.now() <= 7 * 86_400_000);
-  db.verification = db.verification.filter((v) => !rows.includes(v));
+  // Fixed window: with one day left, using it does not buy another seven; once over, the code is asked again.
+  const trustRows = () => db.verification.filter((v) => String(v.identifier).startsWith("trust-device-"));
+  const end = new Date(Date.now() + 86_400_000);
+  trustRows()[0].expiresAt = end;
+  for (let i = 0; i < 2; i++) {
+    assert.notEqual((await post("/sign-in/email", { email, password })).body.twoFactorRedirect, true);
+    assert.deepEqual(trustRows().map((v) => new Date(v.expiresAt as string).getTime()), [end.getTime()]);
+  }
+  trustRows()[0].expiresAt = new Date(Date.now() - 1000);
+  assert.equal((await post("/sign-in/email", { email, password })).body.twoFactorRedirect, true);
+  db.verification = db.verification.filter((v) => !String(v.identifier).startsWith("trust-device-"));
   assert.equal((await post("/sign-in/email", { email, password })).body.twoFactorRedirect, true); // revoked
 
   await passwordOnly();
