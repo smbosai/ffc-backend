@@ -111,3 +111,37 @@ test("a session cookie without the bearer token is not enough", async () => {
   const req = new Request("http://localhost:3000/x", { headers: { cookie: "better-auth.session_token=anything" } });
   assert.equal((await R.list.GET(req)).status, 401);
 });
+
+test("an emailed invite verifies the address; a hand-passed link does not; a changed address is unverified again", async () => {
+  const { eq } = require("drizzle-orm") as typeof import("drizzle-orm");
+  const { inviteFirmUser, acceptFirmInvite, firmPeople } = require("../src/lib/practice/db-invites") as typeof import("../src/lib/practice/db-invites");
+  const firm = await newFirm("FAKE Invite Firm");
+  const verified = async (email: string) => (await firmPeople(firm)).find((m) => m.email === email)?.emailVerified;
+
+  const byHand = await inviteFirmUser(firm, { email: "hand@example.com", name: "FAKE Hand", role: "owner" }, "t");
+  assert.ok(typeof byHand === "object" && !byHand.emailed);
+  assert.equal(await acceptFirmInvite(byHand.token, PASSWORD), "ok");
+  assert.equal(await acceptFirmInvite(byHand.token, PASSWORD), "gone"); // single use
+  assert.equal(await verified("hand@example.com"), false);
+  assert.equal(await inviteFirmUser(firm, { email: "hand@example.com", name: "x", role: "staff" }, "t"), "email_taken");
+
+  // Email on: a stand-in for the mail service takes the message, and only it holds the link.
+  const real = globalThis.fetch;
+  let mailed = "";
+  Object.assign(process.env, { RESEND_API_KEY: "test-not-a-key", FFC_FIRM_ALERT_FROM: "alerts@example.com" });
+  globalThis.fetch = async (_url, init) => { mailed = JSON.parse(String(init!.body)).text; return new Response("{}"); };
+  let out;
+  try { out = await inviteFirmUser(firm, { email: "post@example.com", name: "FAKE Post", role: "staff" }, "t"); }
+  finally { globalThis.fetch = real; delete process.env.RESEND_API_KEY; }
+  assert.deepEqual(out, { emailed: true }); // the admin is not given the link
+  const token = /\/practice\/invite#(\S+)/.exec(mailed)![1];
+  assert.equal(await verified("post@example.com"), undefined); // nothing exists until they accept
+  assert.equal(await acceptFirmInvite(token, PASSWORD), "ok");
+  assert.equal(await verified("post@example.com"), true);
+
+  await L.db.db().update(L.schema.user).set({ name: "FAKE Renamed" }).where(eq(L.schema.user.email, "post@example.com"));
+  assert.equal(await verified("post@example.com"), true);
+  await L.db.db().update(L.schema.user).set({ email: "moved@example.com" }).where(eq(L.schema.user.email, "post@example.com"));
+  assert.equal(await verified("moved@example.com"), false);
+  assert.equal(await acceptFirmInvite("made-up", PASSWORD), "gone");
+});

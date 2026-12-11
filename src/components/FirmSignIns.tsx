@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { api } from "@/lib/client";
 
 type Member = { id: string; name: string; email: string; role: string; active: boolean; twoFactor: boolean };
@@ -9,9 +11,13 @@ type Member = { id: string; name: string; email: string; role: string; active: b
 /** Admin: who signs in for this firm, and the reset for someone who lost their phone and backup codes. */
 export function FirmSignIns({ firmId }: { firmId: string }) {
   const [members, setMembers] = useState<Member[]>([]);
-  const load = useCallback(async () => setMembers((await api<{ members?: Member[] }>(`/api/v1/attorneys/${firmId}/members`)).data.members ?? []), [firmId]);
+  const [canInvite, setCanInvite] = useState(false);
+  const load = useCallback(async () => {
+    const { data } = await api<{ members?: Member[]; canInvite?: boolean }>(`/api/v1/attorneys/${firmId}/members`);
+    setMembers(data.members ?? []); setCanInvite(Boolean(data.canInvite));
+  }, [firmId]);
   useEffect(() => { void load(); }, [load]); // eslint-disable-line react-hooks/set-state-in-effect -- fetch on mount; state is set after the await
-  if (!members.length) return null;
+  if (!members.length && !canInvite) return null;
   return (
     <Card size="sm"><CardContent className="flex flex-col gap-2">
       <h2 className="font-semibold">Firm sign-ins</h2>
@@ -24,6 +30,31 @@ export function FirmSignIns({ firmId }: { firmId: string }) {
             await load();
           }}>Reset two-step</Button>}
         </li>))}</ul>
+      {canInvite && <Invite firmId={firmId} />}
     </CardContent></Card>
+  );
+}
+
+function Invite({ firmId }: { firmId: string }) {
+  const [f, setF] = useState({ name: "", email: "", role: "owner" });
+  const [msg, setMsg] = useState("");
+  async function send(e: React.FormEvent) {
+    e.preventDefault(); setMsg("");
+    const r = await api<{ emailed?: boolean; token?: string; error?: string }>(`/api/v1/attorneys/${firmId}/members`, { method: "POST", body: JSON.stringify(f) });
+    if (r.status !== 201) { setMsg(r.data.error === "email_taken" ? "That email already has an account." : "Check the name and email."); return; }
+    setMsg(r.data.emailed ? `Invite emailed to ${f.email}. It works once, for 48 hours.` : `Email is not set up, so pass this one-time link on yourself (48 hours). Their email stays unverified, so they get no email alerts: ${location.origin}/practice/invite#${r.data.token}`);
+    setF({ name: "", email: "", role: "staff" });
+  }
+  return (
+    <form onSubmit={send} className="flex flex-col gap-2 border-t pt-2">
+      <h3 className="text-sm font-semibold">Invite a person</h3>
+      <Input aria-label="Name" placeholder="Name" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className="min-h-11 text-base" />
+      <Input aria-label="Email" placeholder="Email" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} className="min-h-11 text-base" />
+      <NativeSelect aria-label="Role" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} className="w-full [&>select]:min-h-11">
+        <NativeSelectOption value="owner">Owner</NativeSelectOption><NativeSelectOption value="staff">Intake</NativeSelectOption>
+      </NativeSelect>
+      <Button type="submit" variant="outline" className="min-h-11 self-start">Send invite</Button>
+      {msg && <p role="status" className="text-sm break-all">{msg}</p>}
+    </form>
   );
 }
