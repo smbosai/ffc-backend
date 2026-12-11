@@ -28,10 +28,12 @@ export function licenceState(l: Licence | undefined, now = Date.now()): LicenceS
 export const licenceOk = (attorneyId: string, state: string, now = Date.now()) =>
   ["ok", "due"].includes(licenceState(records().get(`${attorneyId}:${state}`), now));
 export const allLicences = () => [...records()].map(([k, l]) => ({ attorneyId: k.slice(0, k.lastIndexOf(":")), ...l }));
-/** Takes effect at once. A lapsed/other revocation can be raised to suspended/disbarred. Recording the licence again (after a new check) restores the state. */
+/** A revocation can be made more serious (lapsed/other -> suspended -> disbarred), never less. */
+export const severity = (reason: RevokeReason) => (reason === "disbarred" ? 2 : reason === "suspended" ? 1 : 0);
+/** Takes effect at once. Recording the licence again (after a new check) restores the state. */
 export function revokeLicence(attorneyId: string, state: string, reason: RevokeReason, note: string, by: string) {
   const l = records().get(`${attorneyId}:${state}`);
-  if (!l || (l.revoked && !(pullsBack(reason) && !pullsBack(l.revoked.reason)))) return false;
+  if (!l || (l.revoked && severity(reason) <= severity(l.revoked.reason))) return false;
   l.revoked = { reason, note: note.trim().slice(0, 300), by, at: new Date().toISOString() };
   return true;
 }
