@@ -6,27 +6,28 @@ import type { IntakeInput } from "./validate";
 
 /** Production must have its own key. Never rotate it: old records would stop matching. */
 export const hashKeyMissing = () => process.env.NODE_ENV === "production" && !process.env.FFC_IP_HASH_SALT;
-const keyed = (v: string) => {
-  if (hashKeyMissing()) throw new Error("FFC_IP_HASH_SALT is not set");
-  return createHmac("sha256", process.env.FFC_IP_HASH_SALT || "sample-only-salt").update(v).digest("hex");
-};
+// A deploy without the key is stopped at build (see lib/mode). If one runs anyway, the lead is still saved: no IP
+// hash, plain SHA-256 for the personal details, and the record says so.
+const digest = (v: string, keyed: boolean) => (keyed ? createHmac("sha256", process.env.FFC_IP_HASH_SALT || "sample-only-salt") : createHash("sha256")).update(v).digest("hex");
 
-/** Keyed, so an address cannot be found by trying every IP. */
-export const ipHash = (ip: string) => (ip ? keyed(ip) : "");
+/** Keyed, so an address cannot be found by trying every IP. No key = no hash. */
+export const ipHash = (ip: string) => (ip && !hashKeyMissing() ? digest(ip, true) : "");
 
 // Personal details are sealed as keyed hashes. The values sit beside the record, outside the seal, so a deletion
 // request can remove them and the record still verifies, and still matches the details if they are shown later.
 const PII = ["name", "phone", "email", "where", "description", "otherPartyCompany"];
 const plain = (field: string, v: string) => (field === "phone" ? v.replace(/\D/g, "").slice(-10) : field === "name" || field === "email" ? v.trim().toLowerCase().replace(/\s+/g, " ") : v.trim());
-const piiHash = (leadId: string, field: string, v: string) => keyed(`${leadId}|${field}|${plain(field, v)}`);
+const piiHash = (leadId: string, field: string, v: string, keyed: boolean) => digest(`${leadId}|${field}|${plain(field, v)}`, keyed);
 /** Was this the value they gave? Works after the value itself has been erased. */
-export const piiMatches = (p: SealedProof, field: string, v: string) => p.record.piiHashes[field] === piiHash(p.record.leadId, field, v);
+export const piiMatches = (p: SealedProof, field: string, v: string) => !(p.record.keyed && hashKeyMissing()) && p.record.piiHashes[field] === piiHash(p.record.leadId, field, v, p.record.keyed);
 
-function sealSplit(base: Omit<ConsentProof, "answers" | "piiHashes">, said: Record<string, string>): SealedProof {
+function sealSplit(base: Omit<ConsentProof, "answers" | "piiHashes" | "keyed">, said: Record<string, string>): SealedProof {
+  const keyed = !hashKeyMissing();
+  if (!keyed) console.error("!!! CONFIG: FFC_IP_HASH_SALT is not set. The lead is saved, but its consent record has no IP hash.");
   const pii = Object.fromEntries(Object.entries(said).filter(([k]) => PII.includes(k)));
   const answers = Object.fromEntries(Object.entries(said).filter(([k]) => !PII.includes(k)));
-  const piiHashes = Object.fromEntries(Object.entries(pii).map(([k, v]) => [k, piiHash(base.leadId, k, v)]));
-  return { ...seal({ ...base, answers, piiHashes }), pii };
+  const piiHashes = Object.fromEntries(Object.entries(pii).map(([k, v]) => [k, piiHash(base.leadId, k, v, keyed)]));
+  return { ...seal({ ...base, keyed, answers, piiHashes }), pii };
 }
 
 export function uaFamily(ua: string): string {
@@ -54,7 +55,7 @@ export function consentProof(leadId: string, input: IntakeInput, channel: Lead["
     consentVersion: input.consentVersion, consentText: input.consentText,
     websiteTextMatches: web && input.senderText ? input.senderText === input.consentText : null,
     pageUrl: web ? (input.consentPage || input.source.url) : "",
-    ipHash: web ? ipHash(meta.ip) : "", userAgentFamily: web ? uaFamily(meta.userAgent) : "",
+    ipHash: web ? ipHash(meta.ip) : "", ipNote: web && hashKeyMissing() ? "ip not recorded" : "", userAgentFamily: web ? uaFamily(meta.userAgent) : "",
     previous: "",
   }, given({
       name: input.name, phone: input.phone, email: input.email, bestTime: input.bestTime, accidentType: input.accidentType, state: input.source.state,
@@ -70,7 +71,7 @@ export function answersProof(lead: Lead, answers: Record<string, unknown>, formI
   const last = lead.consentProofs?.at(-1);
   if (!last || !Object.keys(said).length) return null;
   const { channel, language, consentVersion, consentText } = last.record;
-  return sealSplit({ v: 1, kind: "answers", leadId: lead.id, channel, language, at, formId, consentVersion, consentText, websiteTextMatches: null, pageUrl: "", ipHash: "", userAgentFamily: "", previous: last.hash }, said);
+  return sealSplit({ v: 1, kind: "answers", leadId: lead.id, channel, language, at, formId, consentVersion, consentText, websiteTextMatches: null, pageUrl: "", ipHash: "", ipNote: "", userAgentFamily: "", previous: last.hash }, said);
 }
 
 /** "ok" only when every record still matches its seal, the chain is whole and the audit log holds exactly these seals. */

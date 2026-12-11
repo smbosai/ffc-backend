@@ -9,7 +9,7 @@ import { marketingChannel, sourceReport } from "../src/lib/reports/sources";
 import { GET as certificate } from "../src/app/api/v1/leads/[id]/consent/route";
 import { GET as sources } from "../src/app/api/v1/reports/sources/route";
 import { GET as retention } from "../src/app/api/v1/cron/retention/route";
-import { intake } from "../src/lib/intake";
+import { assertHashSaltSet } from "../src/lib/mode";
 import { consentText } from "../src/lib/consent";
 import { store } from "../src/lib/store";
 import { parseAnswers, parseIntake } from "../src/lib/validate";
@@ -128,13 +128,35 @@ test("personal details can be erased and the record still verifies and matches t
   assert.ok(!piiMatches(after.consentProofs![0], "phone", "5550000000"));
 });
 
-test("production without FFC_IP_HASH_SALT saves no lead", async (t) => {
+function asProduction(t: { after: (f: () => void) => void }, extra: Record<string, string> = {}) {
   const env = process.env as Record<string, string | undefined>;
-  const was = env.NODE_ENV;
-  env.NODE_ENV = "production"; env.BETTER_AUTH_SECRET = "fake-auth-secret";
-  t.after(() => { env.NODE_ENV = was; delete env.BETTER_AUTH_SECRET; });
-  const count = (await store.list({})).length;
-  const r = await intake({ name: "FAKE No Key", phone: "5550189999", consent: true, consentVersion: "2026-12-v1", lang: "en", source: {} }, "website", { ip: "203.0.113.9", userAgent: "" });
-  assert.deepEqual(r, { ok: false, error: "not_configured" });
-  assert.equal((await store.list({})).length, count);
+  const was = { ...env };
+  Object.assign(env, { NODE_ENV: "production", ...extra });
+  t.after(() => { for (const k of ["NODE_ENV", ...Object.keys(extra)]) if (was[k] === undefined) delete env[k]; else env[k] = was[k]; });
+}
+
+test("a real deploy refuses to build without FFC_IP_HASH_SALT", (t) => {
+  asProduction(t, { VERCEL_ENV: "production" });
+  assert.throws(assertHashSaltSet, /FFC_IP_HASH_SALT/);
+  process.env.FFC_IP_HASH_SALT = "fake-salt";
+  assert.doesNotThrow(assertHashSaltSet);
+  delete process.env.FFC_IP_HASH_SALT;
+  delete process.env.VERCEL_ENV;
+  assert.doesNotThrow(assertHashSaltSet, "a local build with no database still works");
+  process.env.FFC_LEADS_DATABASE_URL = "postgres://fake";
+  assert.throws(assertHashSaltSet);
+  delete process.env.FFC_LEADS_DATABASE_URL;
+});
+
+test("if the key is missing at runtime the lead is still saved, marked, and the log has no PII", async (t) => {
+  asProduction(t);
+  const logged: string[] = [];
+  t.mock.method(console, "error", (m: string) => logged.push(m));
+  const l = await make({ email: "nokey@example.com" });
+  const p = l.consentProofs![0];
+  assert.deepEqual([p.record.ipHash, p.record.ipNote, p.record.keyed], ["", "ip not recorded", false]);
+  assert.equal(verifyProofs(l, await store.audit(l.id)), "ok");
+  assert.ok(piiMatches(p, "email", "nokey@example.com"));
+  assert.match(logged.join(), /FFC_IP_HASH_SALT/);
+  assert.doesNotMatch(logged.join(), /FAKE Proof|555018|nokey|203\.0/);
 });

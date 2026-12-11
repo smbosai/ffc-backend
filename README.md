@@ -78,6 +78,6 @@ Put `FFC_DEV_NO_AUTH=1` in `.env.development.local` (gitignored) and start with 
 
 ## Settings for consent records and retention
 
-- `FFC_IP_HASH_SALT`: REQUIRED in production. Without it no lead is saved. Set once and never rotate it, or old consent records stop matching.
+- `FFC_IP_HASH_SALT`: REQUIRED in production: a deploy (Vercel production, or with a database) fails to build without it. If it is ever missing while running, leads are still saved, without the IP hash. Set once and never rotate it, or old consent records stop matching.
 - `CRON_SECRET`, and schedule `/api/v1/cron/retention` daily: removes ad click ids older than 90 days.
 - The database role the app uses should only INSERT into the audit table, so the consent seals stay tamper-evident.

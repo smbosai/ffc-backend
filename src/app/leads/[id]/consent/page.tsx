@@ -31,7 +31,7 @@ export default function Page() {
         <section key={hash} className="rounded-xl border p-3 text-sm">
           <h2 className="font-semibold">{r.kind === "consent" ? "Consent" : "Answers added later"}</h2>
           <dl className="grid grid-cols-[9rem_1fr] gap-x-2 gap-y-1 break-all">
-            {([["When", r.at], ["Channel", r.channel], ["Form", r.formId], ["Page", r.pageUrl], ["Language", r.language], ...["name", "phone", "email"].map((k) => [k[0].toUpperCase() + k.slice(1), pii[k] ?? (r.piiHashes[k] && "removed on request")]), ["IP (hashed)", r.ipHash], ["Browser", r.userAgentFamily], ["Wording version", r.consentVersion], ["Record SHA-256", hash], ["Follows record", r.previous]] as [string, string | undefined][])
+            {([["When", r.at], ["Channel", r.channel], ["Form", r.formId], ["Page", r.pageUrl], ["Language", r.language], ...["name", "phone", "email"].map((k) => [k[0].toUpperCase() + k.slice(1), pii[k] ?? (r.piiHashes[k] && "removed on request")]), ["IP (hashed)", r.ipHash || r.ipNote], ["Browser", r.userAgentFamily], ["Wording version", r.consentVersion], ["Record SHA-256", hash], ["Follows record", r.previous]] as [string, string | undefined][])
               .filter(([, v]) => v).map(([k, v]) => <div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd>{v}</dd></div>)}
           </dl>
           {r.kind === "consent" && <p className="mt-2">“{r.consentText}”</p>}
