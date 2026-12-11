@@ -54,6 +54,6 @@
     "typescript": "^5"
   },
   "engines": {
-    "node": ">=22 <25"
+    "node": ">=24 <27"
   }
 }

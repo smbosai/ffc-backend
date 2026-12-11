@@ -36,7 +36,7 @@ branch: roles are shared by a whole branch. The script refuses a database that i
       `git log --all --name-only | grep -i env` shows no env file.
 - [ ] **Vercel Pro** project linked to that repository (Pro: commercial use, and per-minute crons later). Production
       branch `main`. Set the function region near the Neon region.
-- [ ] Vercel project **Node.js version: 24.x**. `engines` in `package.json` must allow it (`>=22 <25`): Vercel follows
+- [ ] Vercel project **Node.js version: 26.x**. `engines` in `package.json` must allow it (`>=24 <27`): Vercel follows
       `engines` over the project setting.
 - [ ] Turn on Vercel Deployment Protection for preview deployments.
 - [ ] **Neon:** a production database that starts **empty**: its own project, or an empty database. Never a child branch
