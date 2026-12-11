@@ -15,5 +15,7 @@ export async function testDb() {
     for (const sql of readFileSync(join(dir, f), "utf8").split("--> statement-breakpoint")) await pg.exec(sql);
   const latest = readdirSync(join(dir, "meta")).filter((n) => n.endsWith("_snapshot.json")).sort().at(-1)!;
   for (const sql of await generateMigration(JSON.parse(readFileSync(join(dir, "meta", latest), "utf8")), generateDrizzleJson(schema))) await pg.exec(sql);
+  // What the schema cannot express (triggers).
+  for (const f of readdirSync(join(dir, "manual")).sort()) for (const sql of readFileSync(join(dir, "manual", f), "utf8").split("--> statement-breakpoint")) await pg.exec(sql);
   return { pg, db: drizzle(pg, { schema }) };
 }
