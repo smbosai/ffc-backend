@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { REFER_BLOCK_TEXT, referBlock } from "@/lib/moves";
 import { DEFAULT_SHARED, REFERRAL_METHODS, REFERRAL_OUTCOMES, SHAREABLE_FIELDS, SYSTEM_OUTCOMES, type Attorney, type Lead, type Referral, type ShareableField } from "@/lib/types";
+import { ALSO_REASONS } from "@/lib/types";
 import { SEND_ERRORS, Thread, type ThreadMessage } from "@/components/Thread";
 import { StateBadges } from "@/components/CoverageCard";
 import { ReceivingBadge } from "@/components/ReceivingSwitch";
@@ -135,9 +136,9 @@ export function ReferralCard({ lead, onChanged, startOpen = false, onCancel }: {
               <Button variant="outline" className="mt-2 min-h-11 bg-white" onClick={() => void send(true)}>Send anyway</Button>
             </div>
           )}
-          {needsReason && <Label className="flex flex-col items-stretch gap-1 font-normal"><span className="text-muted-foreground">Why send to another firm too? (recorded)</span><Input value={alsoReason} onChange={(e) => setAlsoReason(e.target.value)} className="min-h-11 text-base" /></Label>}
+          {needsReason && <Label className="flex flex-col items-stretch gap-1 font-normal"><span className="text-muted-foreground">Why send to another firm too? (recorded)</span><select value={alsoReason} onChange={(e) => setAlsoReason(e.target.value)} className="min-h-11 rounded-lg border border-slate-300 bg-white px-2 text-base"><option value="" disabled>Choose a reason</option>{Object.entries(ALSO_REASONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Label>}
           {msg && <p role="status" className="text-sm">{msg}</p>}
-          <div className="flex gap-2"><Button disabled={!attorneyId || fields.length === 0 || (needsReason && !alsoReason.trim())} onClick={() => void send()} className="min-h-11 px-4">{needsReason ? "Send to another firm too" : "Record referral"}</Button><Button variant="outline" onClick={() => { setOpen(false); onCancel?.(); }} className="min-h-11">Cancel</Button></div>
+          <div className="flex gap-2"><Button disabled={!attorneyId || fields.length === 0 || (needsReason && !alsoReason)} onClick={() => void send()} className="min-h-11 px-4">{needsReason ? "Send to another firm too" : "Record referral"}</Button><Button variant="outline" onClick={() => { setOpen(false); onCancel?.(); }} className="min-h-11">Cancel</Button></div>
         </div>
       )}
 

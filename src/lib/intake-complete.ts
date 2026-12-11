@@ -3,6 +3,6 @@ import type { Answers } from "./validate";
 import type { Lead } from "./types";
 
 const WINDOW_MS = 2 * 3600_000;
-export const canComplete = (l: Lead, referrals: number) => l.source.channel === "website" && referrals === 0 && Date.now() - Date.parse(l.createdAt) < WINDOW_MS;
+export const canComplete = (l: Lead, referrals: number) => l.source.channel === "website" && !l.erasure && referrals === 0 && Date.now() - Date.parse(l.createdAt) < WINDOW_MS;
 export const emptyOnly = (l: Lead, a: Answers): Partial<Answers> =>
   Object.fromEntries(Object.entries(a).filter(([k, v]) => v !== "" && !l[k as keyof Answers])) as Partial<Answers>;

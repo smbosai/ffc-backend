@@ -59,7 +59,7 @@ export function callbackOrder(leads: Lead[], now: Date = new Date()): Lead[] {
     return v.urgent ? [1, 0, -waited] : [2, -leadScore(l, now).score * TIER_FACTOR[v.tier ?? "low"], -waited];
   };
   const seen = new Set<string>(); // one call per case, at its most pressing lead
-  return leads.filter((l) => l.status === "new" && !l.doNotContact && !l.spamSuspect).map((l) => ({ l, k: key(l) }))
+  return leads.filter((l) => l.status === "new" && !l.doNotContact && !l.erasure && !l.spamSuspect).map((l) => ({ l, k: key(l) }))
     .sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.k[2] - b.k[2]).map((x) => x.l)
     .filter((l) => !seen.has(l.duplicateOf ?? l.id) && !!seen.add(l.duplicateOf ?? l.id));
 }

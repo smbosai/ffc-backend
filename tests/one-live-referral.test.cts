@@ -30,7 +30,7 @@ test("the same firm cannot hold a lead twice, even when two requests arrive toge
   const a = await firm("FAKE Twice A"), id = await lead();
   const both = await Promise.all([post(id, a.id), post(id, a.id)]);
   assert.deepEqual(both.map((x) => x[0]).sort(), [201, 409]);
-  assert.deepEqual((await post(id, a.id, { alsoReason: "FAKE again" })).slice(0, 2), [409, "already_referred"]);
+  assert.deepEqual((await post(id, a.id, { alsoReason: "person_asked" })).slice(0, 2), [409, "already_referred"]);
   const [r] = await live(id);
   await setOutcome(req("dev-token", { outcome: "signed" }, "PATCH"), ctx(r.id));
   assert.deepEqual((await post(id, a.id)).slice(0, 2), [409, "already_referred"]);
@@ -40,10 +40,10 @@ test("a second firm needs an admin and a reason with no contact details; the rea
   const a = await firm("FAKE Two A"), b = await firm("FAKE Two B"), id = await lead();
   await post(id, a.id);
   assert.deepEqual((await post(id, b.id)).slice(0, 2), [409, "live_with_another_firm"]);
-  assert.equal((await post(id, b.id, { alsoReason: "FAKE agent says so" }, "dev-agent-token"))[0], 403);
-  assert.deepEqual((await post(id, b.id, { alsoReason: `ring ${(await store.get(id))!.phone}` })).slice(0, 2), [422, "reason_has_contact"]);
-  assert.equal((await post(id, b.id, { alsoReason: "FAKE two kinds of claim" }))[0], 201);
-  assert.ok((await store.audit(id)).some((e) => e.action === "referral.created" && e.detail.alsoReason === "FAKE two kinds of claim"));
+  assert.equal((await post(id, b.id, { alsoReason: "person_asked" }, "dev-agent-token"))[0], 403);
+  assert.deepEqual((await post(id, b.id, { alsoReason: `ring ${(await store.get(id))!.phone}` })).slice(0, 2), [422, "invalid_reason"]);
+  assert.equal((await post(id, b.id, { alsoReason: "separate_claim" }))[0], 201);
+  assert.ok((await store.audit(id)).some((e) => e.action === "referral.created" && e.detail.alsoReason === "separate_claim"));
 });
 
 test("the router never adds a second live referral", async () => {
