@@ -1,7 +1,7 @@
 // Dev server. By default: in-memory fake data, no .env, no database.
 // Usage: node scripts/dev.mjs [-p 3220]
 // A database only when you ask: FFC_DEV_DATABASE_URL=… in the shell, or --db=qa (FFC_LEADS_QA_DATABASE_URL). Then the
-// workspace .env is read too (Next only reads .env inside this folder), without any database setting or mail key in it.
+// workspace .env is read too (Next only reads .env inside this folder), without any database or mail setting in it. Email is always off.
 // FFC_ENV_FILE overrides the search. A production database is refused (scripts/db-guard.mjs).
 import { existsSync } from "node:fs";
 import { spawn } from "node:child_process";
@@ -17,16 +17,18 @@ const db = sample ? { url: "" } : chooseDatabase({ argv, env: process.env, root,
 if (db.error) { console.error(db.error); process.exit(1); }
 
 const env = { ...process.env };
+// A dev or QA run never sends real email: no mail key, sender or alert address, from the shell or any .env file.
+const isMailSetting = (name) => /^RESEND_|_FROM$|_ALERT_EMAIL$/.test(name);
 const local = [".env.development.local", ".env.local", ".env.development", ".env"].map((f) => resolve(root, f));
 // Blank, not deleted: Next does not let a .env file in this folder replace a variable that is already there.
 for (const source of [process.env, ...[...files, ...local].map(readEnvFile)])
-  for (const [name, value] of Object.entries(source)) if (isDbSetting(name, value)) env[name] = "";
+  for (const [name, value] of Object.entries(source)) if (isDbSetting(name, value) || isMailSetting(name)) env[name] = "";
+env.RESEND_API_KEY = "";
 env.FFC_LEADS_DATABASE_URL = db.url;
-env.RESEND_API_KEY ??= ""; // no real email from a dev server: only a key typed in the shell sends, never one from a .env file
 if (db.url) {
-  for (const [name, value] of Object.entries(files.length ? readEnvFile(files[0]) : {})) if (!isDbSetting(name, value)) env[name] ??= value;
-  console.warn(`Dev server on the database in ${db.from}.`);
-} else console.warn("Sample mode: in-memory fake data, no database, no workspace .env. For a database: --db=qa or FFC_DEV_DATABASE_URL.");
+  for (const [name, value] of Object.entries(files.length ? readEnvFile(files[0]) : {})) if (!isDbSetting(name, value) && !isMailSetting(name)) env[name] ??= value;
+  console.warn(`Dev server on the database in ${db.from}. Email is OFF: no mail key, sender or alert address is loaded.`);
+} else console.warn("Sample mode: in-memory fake data, no database, no workspace .env, email off. For a database: --db=qa or FFC_DEV_DATABASE_URL.");
 
 const args = argv.filter((a) => !a.startsWith("--db"));
 spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "-H", env.FFC_DEV_HOST || "0.0.0.0", ...(args.length ? args : ["-p", "3220"])], { cwd: root, env, stdio: "inherit" })

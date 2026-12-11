@@ -41,7 +41,8 @@ Staff routes need `Authorization: Bearer <token>`; no token means 401.
 - Fake dev data: `scripts/seed-fake.cts` (skips if leads exist). Tests: `npm test` (dev-token gating, consent, intake validation).
 - Dev server: `node scripts/dev.mjs -p 3220` runs on in-memory fake data with the dev login (password `dev-password`): no `.env`, no database.
   For a database, ask for it: `--db=qa` (uses `FFC_LEADS_QA_DATABASE_URL` only) or `FFC_DEV_DATABASE_URL=…` in the shell; the rest of the
-  workspace `.env` is then read, never its database settings or the mail key (so no real email goes out), and a production host is refused. `scripts/seed-fake.cts` takes the same two.
+  workspace `.env` is then read, never its database settings, and a production host is refused. `scripts/seed-fake.cts` takes the same two.
+  Email is always off in this dev server: the mail key, senders and alert addresses are blanked, even if your shell has them.
   Do not `source` the `.env` in bash (the URLs contain `&`).
 - **Production fails closed:** with no `FFC_LEADS_DATABASE_URL` (or a database but no `FFC_LEADS_AUTH_SECRET`) every `/api/v1` route returns 503. The in-memory store and dev token exist only in dev with no database configured.
 
