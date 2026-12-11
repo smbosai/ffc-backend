@@ -51,7 +51,8 @@ Migrations only, on the trusted machine, **never in Vercel**: `FFC_LEADS_DATABAS
 
 Do **not** set: `FFC_DEV_NO_AUTH`, `FFC_DEV_ORIGINS`, `FFC_SAMPLE_DATA`, `FFC_AI_MOCK`, `FFC_FIRM_SMS`,
 `FFC_ALERT_LINK_SECRET`, `FFC_APP_URL`, `FFC_BILLING_WEBHOOK_SECRET` (features that are off; each is added by the slice
-that turns it on). Optional tuning, defaults are fine: `FFC_ROUTING_*`, `NEXT_PUBLIC_FFC_CALLBACK_MAX_WAIT_MIN`.
+that turns it on). Optional tuning, defaults are fine: `FFC_ROUTING_*`, `NEXT_PUBLIC_FFC_CALLBACK_MAX_WAIT_MIN`, and (once
+`coderb/db-slices` is merged) `FFC_CHAT_RETENTION_DAYS`: days a chat transcript is kept, 1 to 365, default 30.
 
 **The build or start fails on purpose when:**
 - `FFC_DEV_NO_AUTH` is set in production or on Vercel;

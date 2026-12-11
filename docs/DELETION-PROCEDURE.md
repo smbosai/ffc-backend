@@ -60,3 +60,5 @@ For each firm that **opened** it (the app posts it a fixed notice and flags staf
 - [ ] A later, new request from the same person: the app saves it but **holds** it until a staff member records an
       inbound call, an inbound text or a confirmed conversation (a form or chat never counts). Confirm that is right.
 - [ ] How long to keep the request log.
+- [ ] Retention periods: chat transcripts (30 days by default; the answers taken from them and the consent record stay
+      with the lead), ad click ids (90 days), and everything the app keeps with no end date today.
