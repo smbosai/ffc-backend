@@ -21,6 +21,14 @@ export function assertNoAuthFlagSafe(): void {
   if (process.env.FFC_DEV_NO_AUTH && (process.env.NODE_ENV === "production" || process.env.VERCEL))
     throw new Error("FFC_DEV_NO_AUTH is set in production or on Vercel. Remove it: it turns the login off.");
 }
+/**
+ * Called from next.config.ts: a real deploy (Vercel production, or production with a database) refuses to build or
+ * start without the consent-record key. A local or CI build with neither still works.
+ */
+export function assertHashSaltSet(): void {
+  if (process.env.NODE_ENV === "production" && (process.env.VERCEL_ENV === "production" || usingDatabase()) && !process.env.FFC_IP_HASH_SALT)
+    throw new Error("FFC_IP_HASH_SALT is not set. Set it once (never rotate it) before deploying.");
+}
 export const realAuthConfigured = () => usingDatabase() && Boolean(process.env.FFC_LEADS_AUTH_SECRET);
 
 /** Why the backend must refuse to serve, or null. Production never falls back to fake in-memory data. */

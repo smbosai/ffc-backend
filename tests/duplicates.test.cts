@@ -47,6 +47,7 @@ test("one case goes to one firm and the router holds the second request", async 
   const b = await intake("(864) 555-0210");
   assert.equal((await processLead(b.id))!.queue, "duplicate");
   assert.equal((await store.referrals(b.id)).length, 0);
+  assert.equal(await store.refer(b.id, second.id, "t", { fields: null, method: "portal", note: "" }), "duplicate", "said even while it is still New");
   assert.equal(await send(b, second.id), "duplicate");
   assert.equal(await send(b, first.id), "duplicate");
   await withdraw(a.id, "t", { reason: "no_contact" });
@@ -103,7 +104,7 @@ test("a second request fills the first one's empty answers while no firm has it,
   assert.deepEqual([after.injured, after.represented, after.status], ["yes", "no", "sent_to_attorney"]);
   assert.equal((await store.referrals(b.id)).length, 0);
   assert.deepEqual([after.description, after.where, after.email], ["", "", ""], "no free text or contact details copied");
-  const ref = `R-${b.id.slice(0, 8).toUpperCase()}`;
+  const ref = `D-${b.id.slice(0, 8).toUpperCase()}`;
   assert.deepEqual([after.filledFrom!.injured.ref, after.filledFrom!.represented.ref, "description" in after.filledFrom!], [ref, ref, false]);
   assert.ok((await store.audit(a.id)).some((e) => e.action === "lead.updated" && e.detail?.from === b.id && e.detail?.ref === ref));
   await store.updateQualifier(a.id, { injured: "no" }, "staff-1");

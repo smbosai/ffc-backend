@@ -101,7 +101,7 @@ async function takeBack(leadId: string, how: "lawyer" | "stop") {
 }
 
 async function apply(leadId: string, key: string, step: ChatStep) {
-  if (Object.keys(step.answers).length) await store.completeIntake(key, parseAnswers(step.answers));
+  if (Object.keys(step.answers).length) await store.completeIntake(key, parseAnswers(step.answers), "chat");
   const how = step.state.end;
   if (!how) return;
   const task = how === "lawyer" || how === "stop" ? await honour(leadId, how) : TASK[how];
