@@ -62,7 +62,10 @@ test("staff: an emailed link sets the password once; off or failed, nothing is l
   const [row] = await links();
   assert.ok(Math.abs(row.expiresAt.getTime() - Date.now() - 3600_000) < 60_000); // one hour
   assert.equal((await call("/reset-password", { token, newPassword: "short" })).status, 400);
+  // Whoever was signed in before the reset is signed out by it.
+  await db.insert(schema.session).values({ id: "old-session", userId: made.id, token: "old-session-token", expiresAt: new Date(Date.now() + 3600_000), updatedAt: new Date() });
   assert.equal((await call("/reset-password", { token, newPassword: "a-long-new-password-1" })).status, 200);
+  assert.deepEqual(await db.select().from(schema.session).where(eq(schema.session.userId, made.id)), []);
   assert.equal((await call("/reset-password", { token, newPassword: "a-long-new-password-2" })).status, 400); // once
   const [u] = await db.select().from(schema.user).where(eq(schema.user.id, made.id));
   assert.equal(u.mustChangePassword, false);
