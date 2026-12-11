@@ -1,4 +1,8 @@
+import { db } from "@/db";
+import { usingDatabase } from "@/lib/mode";
+import type { Db } from "@/lib/repo/firm";
 import { PHONE_CONSENT_VERSION } from "@/lib/consent";
+import { callDb, linkLeadDb } from "@/lib/repo/phone";
 import { intake } from "@/lib/intake";
 import { phoneOff } from "@/lib/phone/guard";
 import { getCall } from "@/lib/phone/store";
@@ -13,7 +17,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   const off = phoneOff(); if (off) return off;
-  const call = getCall((await params).id);
+  const { id } = await params;
+  const call = usingDatabase() ? await callDb(db() as unknown as Db, id) : getCall(id);
   if (!call) return json({ ok: false, error: "not_found" }, 404);
   if (call.agentId !== actor.id) return json({ ok: false, error: "not_yours" }, 403);
   if (call.state !== "active" && !(call.state === "ended" && !call.disposition)) return json({ ok: false, error: "wrong_state" }, 409);
@@ -31,6 +36,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     source: { url: "", state, city: "", practice: practice?.slug ?? "", lang: b.lang },
   }, "phone_agent", { ip: "", userAgent: "", key: `call-${call.id}`, actor: actor.id });
   if (!r.ok) return json({ ok: false, error: r.error }, 422);
-  call.leadId = r.lead.id;
+  if (usingDatabase()) await linkLeadDb(db() as unknown as Db, call.id, actor.id, r.lead.id);
+  else call.leadId = r.lead.id;
   return json({ ok: true, id: r.lead.id }, 201);
 }
