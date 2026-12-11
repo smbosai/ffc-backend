@@ -1,3 +1,4 @@
+import { mailFirmInvite } from "@/lib/account-mail";
 import { pendingRequests, startOnboarding } from "@/lib/practice/onboarding";
 import { practicesOn } from "@/lib/practice/store";
 import { forbidden, json, requireStaff, unauthorized, unavailable } from "@/lib/session";
@@ -22,5 +23,7 @@ export async function POST(req: Request) {
   const [firm, email, name] = [b?.firm, b?.email, b?.name].map((v) => (typeof v === "string" ? v.trim().slice(0, 160) : ""));
   if (!firm || !name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ ok: false, error: "invalid_body" }, 422);
   const out = await startOnboarding(firm, email.toLowerCase(), name, actor.id);
-  return out === "email_taken" ? json({ ok: false, error: out }, 409) : json({ ok: true, ...out }, 201);
+  if (out === "email_taken") return json({ ok: false, error: out }, 409);
+  const mail = await mailFirmInvite(email.toLowerCase(), out.token);
+  return json({ ok: true, attorneyId: out.attorneyId, mail, ...(mail === "sent" ? {} : { token: out.token }) }, 201);
 }

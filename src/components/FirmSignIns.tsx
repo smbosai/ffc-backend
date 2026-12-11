@@ -1,4 +1,5 @@
 "use client";
+import { mailWhy, twoStepNote, type Mail } from "@/components/MailNote";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -12,6 +13,7 @@ type Member = { id: string; name: string; email: string; role: string; active: b
 export function FirmSignIns({ firmId }: { firmId: string }) {
   const [members, setMembers] = useState<Member[]>([]);
   const [canInvite, setCanInvite] = useState(false);
+  const [note, setNote] = useState("");
   const load = useCallback(async () => {
     const { data } = await api<{ members?: Member[]; canInvite?: boolean }>(`/api/v1/attorneys/${firmId}/members`);
     setMembers(data.members ?? []); setCanInvite(Boolean(data.canInvite));
@@ -21,12 +23,14 @@ export function FirmSignIns({ firmId }: { firmId: string }) {
   return (
     <Card size="sm"><CardContent className="flex flex-col gap-2">
       <h2 className="font-semibold">Firm sign-ins</h2>
+      {note && <p role="status" className="text-sm">{note}</p>}
       <ul className="flex flex-col divide-y">{members.map((m) => (
         <li key={m.id} className="flex items-center gap-2 py-2 text-sm">
           <div className="mr-auto min-w-0"><p className="truncate font-medium">{m.name}{m.active ? "" : " (deactivated)"}</p><p className="truncate text-xs text-muted-foreground">{m.email} · {m.twoFactor ? "Two-step sign-in set up" : "Not set up yet"}</p></div>
           {m.twoFactor && <Button variant="outline" className="min-h-11" onClick={async () => {
             if (!confirm(`Remove two-step sign-in for ${m.name}? Only after checking it is really them asking. They are signed out and must set it up again.`)) return;
-            await api(`/api/v1/attorneys/${firmId}/members/${m.id}/reset-two-factor`, { method: "POST" });
+            const r = await api<{ mail?: Mail }>(`/api/v1/attorneys/${firmId}/members/${m.id}/reset-two-factor`, { method: "POST" });
+            setNote(r.status === 200 && r.data.mail ? twoStepNote(r.data.mail) : "Could not reset two-step sign-in.");
             await load();
           }}>Reset two-step</Button>}
         </li>))}</ul>
@@ -40,9 +44,9 @@ function Invite({ firmId }: { firmId: string }) {
   const [msg, setMsg] = useState("");
   async function send(e: React.FormEvent) {
     e.preventDefault(); setMsg("");
-    const r = await api<{ emailed?: boolean; token?: string; error?: string }>(`/api/v1/attorneys/${firmId}/members`, { method: "POST", body: JSON.stringify(f) });
+    const r = await api<{ mail?: Mail; token?: string; error?: string }>(`/api/v1/attorneys/${firmId}/members`, { method: "POST", body: JSON.stringify(f) });
     if (r.status !== 201) { setMsg(r.data.error === "email_taken" ? "That email already has an account." : "Check the name and email."); return; }
-    setMsg(r.data.emailed ? `Invite emailed to ${f.email}. It works once, for 48 hours.` : `Email is not set up, so pass this one-time link on yourself (48 hours). Their email stays unverified, so they get no email alerts: ${location.origin}/practice/invite#${r.data.token}`);
+    setMsg(r.data.mail === "sent" ? `Invite emailed to ${f.email}. It works once, for 48 hours.` : `${mailWhy(r.data.mail ?? "off")}, so pass this one-time link on yourself (48 hours). Their email stays unverified, so they get no email alerts: ${location.origin}/practice/invite#${r.data.token}`);
     setF({ name: "", email: "", role: "staff" });
   }
   return (

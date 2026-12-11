@@ -15,13 +15,14 @@ import { SAMPLE_ATTORNEYS, store } from "../store";
 import type { Referral } from "../types";
 import { ackDeadline, referralState } from "./referral-state";
 import { checkSecondFactor, confirmEnrolment, isEnrolled, removeSecondFactor, startEnrolment } from "./two-factor";
-import { devicesOf, forgetDevices, trustDevice, trustedDevice } from "./trusted-devices";
+import { deviceLabel, devicesOf, forgetDevices, trustDevice, trustedDevice } from "./trusted-devices";
+import { mailNewDevice } from "../account-mail";
 
 export const practicesOn = () => !usingDatabase() && process.env.NODE_ENV !== "production";
 export const SAMPLE_PASSWORD = "sample-password-1"; // fake accounts on fake data only
 export type MemberRole = "owner" | "staff";
 export interface PracticeActor { kind: "practice"; memberId: string; practiceId: string; memberRole: MemberRole }
-interface Member { id: string; practiceId: string; email: string; name: string; role: MemberRole; active: boolean; salt: string; hash: string }
+interface Member { seen?: string[]; id: string; practiceId: string; email: string; name: string; role: MemberRole; active: boolean; salt: string; hash: string }
 interface Invite { practiceId: string; email: string; name: string; role: MemberRole; invitedBy: string; expires: number }
 interface FirmNote { practiceId: string; referralId: string; memberId: string; body: string; at: string }
 
@@ -95,8 +96,20 @@ export async function signIn(email: string, password: string, cookies = ""): Pro
 /** What the browser sent, when "trust this device" was ticked. */
 export interface Trust { userAgent: string; secure: boolean }
 
+/** A browser and system this person has not signed in from before gets them an email. The first one is only noted. */
+async function noteDevice(m: Member, userAgent: string) {
+  const device = deviceLabel(userAgent);
+  if (m.seen?.includes(device)) return;
+  const first = !m.seen;
+  (m.seen ??= []).push(device);
+  if (!first) await mailNewDevice(m.email, device);
+}
+
+/** For a notice to one person of one firm. */
+export const memberEmail = (practiceId: string, memberId: string) => { const m = state().members.get(memberId); return m?.practiceId === practiceId ? m.email : ""; };
+
 /** Code step of sign-in. */
-export async function completeSignIn(challenge: string, input: { code?: string; backupCode?: string }, trust?: Trust): Promise<{ token: string; cookie?: string } | "wrong" | "locked" | "gone"> {
+export async function completeSignIn(challenge: string, input: { code?: string; backupCode?: string }, trust?: Trust, userAgent = ""): Promise<{ token: string; cookie?: string } | "wrong" | "locked" | "gone"> {
   const key = sha(challenge), c = state().challenges.get(key);
   const m = c && c.expires > Date.now() ? await usable(c.memberId) : null;
   if (!m) return "gone";
@@ -106,12 +119,13 @@ export async function completeSignIn(challenge: string, input: { code?: string; 
   if (!state().challenges.delete(key)) return "gone"; // answered once
   const device = trust ? trustDevice(m.id, trust.userAgent, trust.secure) : null;
   const token = openSession(m.id, true, device?.id);
+  await noteDevice(m, userAgent);
   await audit({ memberId: m.id }, "practice.login", null, input.backupCode ? { with: "backup_code" } : {});
   return { token, cookie: device?.cookie };
 }
 
 /** Setting up, step 1 (no code) and step 2 (with a code). Only for a password-only session. */
-export async function enrol(req: Request, code?: string, trust?: Trust): Promise<{ key: string; uri: string } | { backupCodes: string[]; cookie?: string } | "unauthorized" | "wrong" | "locked" | "not_started" | "already_enrolled"> {
+export async function enrol(req: Request, code?: string, trust?: Trust, userAgent = ""): Promise<{ key: string; uri: string } | { backupCodes: string[]; cookie?: string } | "unauthorized" | "wrong" | "locked" | "not_started" | "already_enrolled"> {
   const key = sha(bearer(req)), s = state().sessions.get(key);
   const m = practicesOn() && s && s.expires > Date.now() ? await usable(s.memberId) : null;
   if (!m) return "unauthorized";
@@ -123,6 +137,7 @@ export async function enrol(req: Request, code?: string, trust?: Trust): Promise
   forgetDevices(m.id);
   const device = trust ? trustDevice(m.id, trust.userAgent, trust.secure) : null;
   Object.assign(s!, { verified: true, expires: Date.now() + 12 * 3600_000, deviceId: device?.id ?? "" });
+  await noteDevice(m, userAgent);
   await audit({ memberId: m.id }, "practice.two_factor_enrolled", null);
   await audit({ memberId: m.id }, "practice.login", null);
   return { backupCodes: codes, cookie: device?.cookie };

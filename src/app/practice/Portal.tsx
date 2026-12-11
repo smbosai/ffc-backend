@@ -1,5 +1,6 @@
 "use client";
 import { DECLINE_AFTER_ACK } from "@/lib/messaging/outcomes";
+import { InviteResult, type Mail } from "@/components/MailNote";
 import { useCallback, useEffect, useState, useRef } from "react";
 import { Phone } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -207,15 +208,15 @@ function UpdateForm({ final, outcome, onSave }: { final: boolean; outcome: strin
 function Team() {
   const [list, setList] = useState<Member[]>([]);
   const [f, setF] = useState({ email: "", name: "", role: "staff" });
-  const [link, setLink] = useState("");
+  const [link, setLink] = useState<{ mail: Mail; token?: string } | null>(null);
   const [msg, setMsg] = useState("");
   const load = useCallback(async () => { const r = await practiceApi<{ members: Member[] }>("/members"); if (r.status === 200) setList(r.data.members); }, []);
   useEffect(() => { void load(); }, [load]); // eslint-disable-line react-hooks/set-state-in-effect -- fetch on mount
 
   async function send(e: React.FormEvent) {
-    e.preventDefault(); setLink(""); setMsg("");
-    const r = await practiceApi<{ token?: string; error?: string }>("/members", { method: "POST", body: JSON.stringify(f) });
-    if (r.status === 201) { setLink(`${location.origin}/practice/invite#${r.data.token}`); setF({ email: "", name: "", role: "staff" }); }
+    e.preventDefault(); setLink(null); setMsg("");
+    const r = await practiceApi<{ mail?: Mail; token?: string; error?: string }>("/members", { method: "POST", body: JSON.stringify(f) });
+    if (r.status === 201) { setLink({ mail: r.data.mail!, token: r.data.token }); setF({ email: "", name: "", role: "staff" }); }
     else setMsg(r.data.error === "email_taken" ? "That email already has an account." : "Check the name and email.");
   }
   async function toggle(m: Member) {
@@ -240,7 +241,7 @@ function Team() {
             <NativeSelectOption value="staff">Intake</NativeSelectOption><NativeSelectOption value="owner">Owner</NativeSelectOption>
           </NativeSelect>
           <Button type="submit" className="min-h-11 self-start px-4">Create invite</Button>
-          {link && <div className="rounded-lg border border-dashed p-2"><p className="text-xs text-muted-foreground">Sample mode sends no email. Copy this one-time link now (valid 48 hours):</p><p className="font-mono text-xs break-all">{link}</p></div>}
+          {link && <InviteResult {...link} />}
         </form>
         {msg && <p role="status" className="mt-2 text-sm text-red-700">{msg}</p>}
       </CardContent></Card>
