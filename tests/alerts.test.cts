@@ -12,7 +12,7 @@ import { alertAssigned, sweepAlerts, waitingOnFirms } from "../src/lib/alerts/la
 import { createFirstOwner } from "../src/lib/practice/store";
 import { referralState } from "../src/lib/practice/referral-state";
 import { autoAssignOn, sweep } from "../src/lib/routing/router";
-import { POST as login } from "../src/app/api/v1/practice/login/route";
+import { firmSignIn } from "./practice-helper";
 import { POST as join } from "../src/app/api/v1/practice/invites/accept/route";
 import { POST as open } from "../src/app/api/v1/practice/open/route";
 import { POST as setPrefs } from "../src/app/api/v1/practice/alerts/route";
@@ -31,7 +31,7 @@ async function firm() {
   const a = acceptTerms(await store.createAttorney({ firm: `FAKE Alert Firm ${k}`, contactName: "", phone: "", email: "", states: ["SC"], cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t"));
   const email = `alert-owner${k}@example.com`;
   await join(req("", { token: await createFirstOwner(a.id, email, "FAKE Owner", "staff-1"), password: PASSWORD }));
-  const token = (await (await login(new Request("http://x/", { method: "POST", body: JSON.stringify({ email, password: PASSWORD }) }))).json()).token as string;
+  const token = (await firmSignIn(email, PASSWORD))!.token;
   return { id: a.id, token, email };
 }
 let people = 0; // a different fake person each time: one person goes to one firm at a time

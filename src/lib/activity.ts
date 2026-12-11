@@ -11,7 +11,7 @@ import { SPAM_CLEAR_REASONS, SPAM_LABEL, STATUS_LABEL, type AuditAction, type Au
 export const ACTIVITY_ACTIONS = [
   "attorney.created", "attorney.updated", "firm.schedule_changed", "firm.paused", "firm.resumed", "billing.terms_published", "billing.terms_accepted",
   "billing.charged", "billing.credited", "billing.voided", "referral.created", "referral.override", "referral.confirmed_by_staff", "practice.revoked",
-  "lead.warm_call_done", "lead.auto_assign_cancelled", "lead.outcome_recorded", "firm.notified_stop", "lead.status_changed", "lead.move_reason", "lead.spam_cleared", "alert.settings", "license.verified", "license.revoked", "license.task_closed",
+  "practice.two_factor_enrolled", "practice.two_factor_reset", "practice.two_factor_locked", "practice.devices_signed_out", "lead.warm_call_done", "lead.auto_assign_cancelled", "lead.outcome_recorded", "firm.notified_stop", "lead.status_changed", "lead.move_reason", "lead.spam_cleared", "alert.settings", "license.verified", "license.revoked", "license.task_closed",
 ] as const satisfies readonly AuditAction[];
 export const ACTIVITY_LIMIT = 100;
 
@@ -60,8 +60,12 @@ export function describe(events: AuditEvent[], who: (actor: string) => string, f
         title = "Firm access: on → removed";
         change = d.reason ? label(MOVE_REASONS, d.reason) : label({ expired: "No answer in time", declined: "Firm declined", firm_paused: "Firm was paused" }, d.why);
         break;
+      case "practice.devices_signed_out": title = "Signed out other devices"; break;
+      case "practice.two_factor_enrolled": title = "Two-step sign-in set up"; break;
+      case "practice.two_factor_reset": title = "Two-step sign-in reset by FaultFreeClaims"; break;
+      case "practice.two_factor_locked": title = "Two-step sign-in locked"; change = "Too many wrong codes"; break;
       case "lead.auto_assign_cancelled": title = "Auto-assign cancelled"; change = label({ ...CANCEL_REASONS, ...CREDIT_REASONS }, d.why); break;
-      case "firm.notified_stop": title = "Firm notified"; change = "The client asked us to stop contacting them"; break;
+      case "firm.notified_stop": title = "Firm notified"; change = "The person asked us to stop contacting them"; break;
       case "lead.outcome_recorded": title = d.outcome === "asked_to_stop" ? "Asked us to stop" : "Says they have a lawyer"; if (d.left === "with_firm") change = "Left with the firm"; break;
       case "lead.warm_call_done": title = "Warm call done"; change = "Waiting for the firm to open"; break;
       case "lead.status_changed": title = `Status: ${label(STATUS_LABEL, d.from)} → ${label(STATUS_LABEL, d.to)}`; break;

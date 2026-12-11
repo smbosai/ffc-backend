@@ -1,13 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { and, desc, eq, sql, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { account, auditEvents, session, user } from "@/db/schema";
-import { getAuth, makeAuth } from "./auth";
+import { account, auditEvents, session, twoFactor, user } from "@/db/schema";
+import { getAuth, makeAuth, revokeTrustedDevices } from "./auth";
 
 export type Role = "admin" | "agent";
 export interface StaffRow { id: string; name: string; email: string; role: Role; active: boolean; createdAt: string; lastSignIn: string | null }
 
-const audit = (actor: string, action: "staff.created" | "staff.role_changed" | "staff.deactivated" | "staff.reactivated" | "staff.password_changed" | "staff.password_reset", detail: Record<string, string>) =>
+const audit = (actor: string, action: "staff.created" | "staff.role_changed" | "staff.deactivated" | "staff.reactivated" | "staff.password_changed" | "staff.password_reset" | "staff.two_factor_reset", detail: Record<string, string>) =>
   db().insert(auditEvents).values({ leadId: null, actor, action, detail }); // ids and roles only, never emails or passwords
 
 /** The staff screens and APIs act on FFC staff only: a firm's account can never be listed, promoted or reset here. */
@@ -57,7 +57,7 @@ export async function setActive(id: string, active: boolean, actor: string, acto
   const guard = !active && u.role === "admin" ? sql`${activeAdmins} > 1` : sql`true`;
   const done = await db().update(user).set({ active, updatedAt: new Date() }).where(and(eq(user.id, id), guard)).returning({ id: user.id });
   if (!done.length) return "last_admin";
-  if (!active) await db().delete(session).where(eq(session.userId, id)); // revoke every session now
+  if (!active) { await db().delete(session).where(eq(session.userId, id)); await revokeTrustedDevices(id); } // revoke now
   await audit(actor, active ? "staff.reactivated" : "staff.deactivated", { userId: id });
   return "ok";
 }
@@ -109,6 +109,7 @@ export async function changeOwnPassword(headers: Headers, userId: string, curren
     return null; // wrong current password (or rejected by Better Auth); no detail leaked
   }
   await db().update(user).set({ mustChangePassword: false, updatedAt: new Date() }).where(eq(user.id, userId));
+  await revokeTrustedDevices(userId);
   await audit(userId, "staff.password_changed", { userId });
   return { token };
 }
@@ -122,6 +123,23 @@ export async function resetPassword(userId: string, actor: string): Promise<stri
   await db().update(account).set({ password: hash, updatedAt: new Date() }).where(and(eq(account.userId, userId), eq(account.providerId, "credential")));
   await db().update(user).set({ mustChangePassword: true, updatedAt: new Date() }).where(eq(user.id, userId));
   await db().delete(session).where(eq(session.userId, userId));
+  await revokeTrustedDevices(userId);
   await audit(actor, "staff.password_reset", { userId });
   return tempPassword;
+}
+
+/**
+ * Admin reset for someone who lost their authenticator and backup codes: the second factor is removed and every session
+ * ends, so they enrol again at their next sign-in. Not for yourself: a stolen session must not be able to drop it.
+ */
+export async function resetTwoFactor(userId: string, actor: string, actorUserId: string): Promise<"ok" | "not_found" | "self"> {
+  if (userId === actorUserId) return "self";
+  const [u] = await db().select({ id: user.id }).from(user).where(eq(user.id, userId));
+  if (!u) return "not_found";
+  await db().update(user).set({ twoFactorEnabled: false, updatedAt: new Date() }).where(eq(user.id, userId));
+  await db().delete(twoFactor).where(eq(twoFactor.userId, userId));
+  await db().delete(session).where(eq(session.userId, userId));
+  await revokeTrustedDevices(userId);
+  await audit(actor, "staff.two_factor_reset", { userId });
+  return "ok";
 }

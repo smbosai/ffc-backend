@@ -1,4 +1,5 @@
 // Web chat: same result as the form for the same answers, guardrails, human hand-off, nothing personal in logs.
+import { firmSignIn } from "./practice-helper";
 import { acceptTerms } from "./terms-helper";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -14,7 +15,6 @@ import { charges, syncSigned } from "../src/lib/billing/ledger";
 import { PATCH as staffPatch } from "../src/app/api/v1/leads/[id]/route";
 import { createFirstOwner } from "../src/lib/practice/store";
 import { POST as join } from "../src/app/api/v1/practice/invites/accept/route";
-import { POST as login } from "../src/app/api/v1/practice/login/route";
 import { POST as act } from "../src/app/api/v1/practice/referrals/[id]/route";
 import { parseAnswers, parseIntake } from "../src/lib/validate";
 
@@ -212,7 +212,7 @@ async function referred(tag: string) {
   const email = `${tag}@example.com`;
   const invited = await createFirstOwner(f.id, email, "FAKE Owner", "staff-1");
   await join(asFirm("", { token: invited, password: "sample-password-1" }));
-  const token = (await (await login(asFirm("", { email, password: "sample-password-1" }))).json()).token as string;
+  const token = (await firmSignIn(email, "sample-password-1"))!.token;
   const l = await newLead();
   await say(l.key, {});
   await say(l.key, { choice: "no" });

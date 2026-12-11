@@ -5,7 +5,7 @@
 import { eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { attorneys, auditEvents, session, user } from "@/db/schema";
-import { getAuth, makeAuth } from "./auth";
+import { getAuth, makeAuth, revokeTrustedDevices } from "./auth";
 import { realAuthConfigured, usingDatabase } from "./mode";
 import type { MemberRole, PracticeActor } from "./practice/store";
 
@@ -13,8 +13,9 @@ export async function requireFirmUser(req: Request): Promise<PracticeActor | nul
   if (!usingDatabase() || !realAuthConfigured()) return null;
   try {
     const s = await getAuth().api.getSession({ headers: req.headers });
-    const u = s?.user as { id: string; role?: string; active?: boolean; firmId?: string | null; firmRole?: string | null } | undefined;
-    if (!u || u.role !== "firm" || u.active === false || !u.firmId || (u.firmRole !== "owner" && u.firmRole !== "staff")) return null;
+    const u = s?.user as { id: string; role?: string; active?: boolean; mustChangePassword?: boolean; twoFactorEnabled?: boolean | null; firmId?: string | null; firmRole?: string | null } | undefined;
+    // Two-step sign-in is required before anything, as for staff.
+    if (!u || u.role !== "firm" || u.active === false || u.mustChangePassword || !u.twoFactorEnabled || !u.firmId || (u.firmRole !== "owner" && u.firmRole !== "staff")) return null;
     const [firm] = await db().select({ active: attorneys.active }).from(attorneys).where(eq(attorneys.id, u.firmId));
     return firm?.active ? { kind: "practice", memberId: u.id, practiceId: u.firmId, memberRole: u.firmRole } : null;
   } catch {
@@ -34,7 +35,10 @@ export async function createFirmUser(i: { firmId: string; email: string; name: s
   return { id: res.user.id };
 }
 
-/** The firm was switched off: everyone there is signed out now. (Trusted devices go with codera's two-step sign-in.) */
+/** The firm was switched off: everyone there is signed out and their devices are no longer trusted. */
 export async function endFirmSessions(attorneyId: string) {
-  await db().delete(session).where(inArray(session.userId, db().select({ id: user.id }).from(user).where(eq(user.firmId, attorneyId))));
+  const people = (await db().select({ id: user.id }).from(user).where(eq(user.firmId, attorneyId))).map((u) => u.id);
+  if (!people.length) return;
+  await db().delete(session).where(inArray(session.userId, people));
+  for (const id of people) await revokeTrustedDevices(id);
 }

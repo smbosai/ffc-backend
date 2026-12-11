@@ -21,6 +21,11 @@ const signIn = async (email: string) => {
   const res = await L.auth.getAuth().api.signInEmail({ body: { email, password: PASSWORD }, returnHeaders: true });
   return res.headers.get("set-auth-token")!;
 };
+// As if the person had set up their authenticator (two-factor.test.cts covers the real steps).
+const finishTwoStep = async (...emails: string[]) => {
+  const { inArray } = require("drizzle-orm") as typeof import("drizzle-orm");
+  await L.db.db().update(L.schema.user).set({ twoFactorEnabled: true }).where(inArray(L.schema.user.email, emails));
+};
 const as = (token: string, method = "GET", body?: unknown) =>
   new Request("http://localhost:3000/x", { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: method === "GET" ? undefined : JSON.stringify(body ?? {}) });
 
@@ -37,6 +42,7 @@ before(async () => {
   await L.staff.makeStaff(agent.user.id, "agent");
   firmToken = await signIn("owner@example.com");
   agentToken = await signIn("agent@example.com");
+  await finishTwoStep("owner@example.com", "agent@example.com");
 });
 
 test("the tokens work, so a refusal below means something", async () => {
@@ -108,4 +114,31 @@ test("switching a firm off signs its people out and keeps them out", async () =>
   await L.store.store.updateAttorney(firmId, { active: false }, "t");
   assert.equal(await L.firm.requireFirmUser(as(firmToken)), null);
   assert.equal((await L.db.db().select().from(L.schema.session).where(require("drizzle-orm").eq(L.schema.session.userId, firmUser))).length, 0);
+});
+
+test("staff creation sets admin or agent explicitly", async () => {
+  for (const role of ["admin", "agent"] as const) {
+    const made = await L.staff.createStaff({ email: `new-${role}@example.com`, name: "FAKE New", role }, "t");
+    assert.ok(made.ok);
+    assert.deepEqual((await L.db.db().select().from(L.schema.user)).filter((u) => u.id === (made as { id: string }).id).map((u) => [u.role, u.mustChangePassword, u.firmId]), [[role, true, null]]);
+  }
+});
+
+test("an account with no role is refused everywhere: staff routes and the firm portal", async () => {
+  await L.auth.makeAuth({ allowSignUp: true }).api.signUpEmail({ body: { email: "norole@example.com", name: "FAKE No Role", password: PASSWORD } });
+  const token = await signIn("norole@example.com");
+  await finishTwoStep("norole@example.com"); // so only the missing role refuses it
+  const { requireStaff } = require("../src/lib/session") as typeof import("../src/lib/session");
+  const { requirePractice } = require("../src/lib/practice/store") as typeof import("../src/lib/practice/store");
+  assert.deepEqual([await requireStaff(as(token)), await requirePractice(as(token)), await L.firm.requireFirmUser(as(token))], [null, null, null]);
+  for (const file of files(join(root, "src/app/api/v1"), "route.ts")) {
+    const name = relative(join(root, "src/app/api/v1"), file);
+    if (/^(cron\/|billing\/webhook\/)/.test(name)) continue; // secrets, not accounts
+    const mod = require(file) as Record<string, (r: Request, c: unknown) => Promise<Response>>;
+    for (const method of ["GET", "POST", "PATCH", "PUT", "DELETE"]) {
+      if (!mod[method]) continue;
+      const res = await mod[method](as(token, method), { params: Promise.resolve({ id: firmId, referralId: firmId }) });
+      assert.ok(res.status >= 400, `${method} ${name} answered ${res.status}`);
+    }
+  }
 });

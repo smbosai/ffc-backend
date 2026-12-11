@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { PRACTICES, STATES } from "@/lib/practices";
 import { practiceApi } from "./client";
 
-type Status = { profileAt: string; request: { requestedAt: string } | null; approvedAt: string; changesNote: string; twoFactorAt: string; termsSent: boolean; termsAccepted: boolean; done: boolean; profileChange: { requestedAt: string } | null };
+type Status = { profileAt: string; request: { requestedAt: string } | null; approvedAt: string; changesNote: string; termsSent: boolean; termsAccepted: boolean; done: boolean; profileChange: { requestedAt: string } | null };
 type Profile = { firm: string; contactName: string; phone: string; email: string };
 const check = "flex min-h-11 items-center gap-2 text-sm";
 const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
@@ -84,10 +84,7 @@ export function Onboarding({ onChanged }: { onChanged: () => Promise<void> }) {
       <Step n={3} title="Terms" done={o.termsAccepted} waiting={!o.termsSent ? "Waiting for FaultFreeClaims" : undefined}>
         {o.termsSent && !o.termsAccepted && <p className="text-sm">Read and accept them under Billing, below.</p>}
       </Step>
-      <Step n={4} title="Two-step sign-in" done={Boolean(o.twoFactorAt)}>
-        {!o.twoFactorAt && <><p className="text-sm text-muted-foreground">Not available yet. It will be required before your firm receives real leads.</p><Button variant="outline" className="min-h-11 self-start" onClick={() => void step({ step: "2fa" })}>I understand</Button></>}
-      </Step>
-      <Step n={5} title="Invite your team (optional)" done={false}><p className="text-sm text-muted-foreground">Use the Team tab below, any time.</p></Step>
+      <Step n={4} title="Invite your team (optional)" done={false}><p className="text-sm text-muted-foreground">Use the Team tab below, any time.</p></Step>
       {msg && <p role="status" className="text-sm text-red-700">{msg}</p>}
     </CardContent></Card>
   );
