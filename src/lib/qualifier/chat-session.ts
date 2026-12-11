@@ -1,6 +1,7 @@
 // Server side of the web chat: one conversation per website submission, answers written through the same
 // fill-empty-only path as form step 2, then rules + router. SAMPLE MODE ONLY: conversations live in memory, so no
 // database migration happens before the design is reviewed. With a database or in production the chat is off.
+import { tellFirmsOfStop, tellStaffAboutLinked } from "../messaging/stop-notice";
 import type { CreditReason } from "../billing/reasons";
 import { canComplete } from "../intake-complete";
 import { usingDatabase } from "../mode";
@@ -81,11 +82,8 @@ async function honour(leadId: string, how: "lawyer" | "stop"): Promise<string> {
   if (how === "lawyer" && (await store.get(leadId))?.represented !== "yes") await store.updateQualifier(leadId, { represented: "yes" }, "ai");
   // Same event the text-message flow records; refer() refuses a lead (or phone number) that has it.
   if (how === "stop") await store.record({ leadId, actor: CHAT_ACTOR, action: "sms.opt_out", detail: { channel: "chat" } });
-  // The same person's other leads are not changed by what was typed here (a shared phone is possible): staff are told.
-  for (const other of await store.caseOf(leadId))
-    if (other.id !== leadId && (await store.referrals(other.id)).length)
-      await store.addNote(other.id, CHAT_ACTOR, `URGENT: a linked request from this person ${how === "lawyer" ? "says they have a lawyer" : "asked not to be contacted"}. Check the referral on this lead.`);
-  if (held) return HELD_TASK[how];
+  await tellStaffAboutLinked(leadId, how, CHAT_ACTOR);
+  if (held) { if (how === "stop") await tellFirmsOfStop(leadId, CHAT_ACTOR); return HELD_TASK[how]; }
   await takeBack(leadId, how);
   return TASK[how]!;
 }

@@ -14,9 +14,13 @@ import { GET as adminCard, POST as adminSave } from "../src/app/api/v1/attorneys
 import { warmCalls, warmScript } from "../src/lib/routing/warm-calls";
 import { POST as warmDone } from "../src/app/api/v1/leads/[id]/warm-call/route";
 import { POST as cancelRoute } from "../src/app/api/v1/leads/[id]/cancel-auto-assign/route";
+import { POST as outcomeRoute } from "../src/app/api/v1/leads/[id]/outcome/route";
+import { PATCH as patchLead } from "../src/app/api/v1/leads/[id]/route";
 import { POST as referRoute } from "../src/app/api/v1/leads/[id]/referrals/route";
 import { POST as ownerSave } from "../src/app/api/v1/practice/schedule/route";
 import type { Referral } from "../src/lib/types";
+import { thread } from "../src/lib/messaging/threads";
+import { STOP_NOTICE } from "../src/lib/messaging/stop-notice";
 import { acceptTerms } from "./terms-helper";
 
 const at = (iso: string) => Date.parse(iso);
@@ -327,6 +331,73 @@ test("closing, moving back to New or Cancel auto-assign ends the hold", async ()
   assert.equal((await cancel({ reason: "handle_myself" })).status, 404);
   assert.deepEqual([r.queue, r.retryAt], ["auto_assign_cancelled", undefined]);
   assert.equal((await store.audit(r.leadId)).filter((e) => e.action === "lead.auto_assign_cancelled").length, 1);
+});
+
+const tap = (id: string, outcome: string, token = "dev-agent-token", takeBack?: boolean) => outcomeRoute(new Request("http://x/", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ outcome, takeBack }) }), { params: Promise.resolve({ id }) });
+const actions = async (id: string) => (await store.audit(id)).map((e) => e.action);
+
+test("one tap on a held lead: lawyer or stop ends the hold, closes it and is audited", async () => {
+  const f = await newFirm("TN", { alone: true });
+  setSchedule(f.id, shutToday());
+  for (const [outcome, reason] of [["has_lawyer", "client_has_lawyer"], ["asked_to_stop", "do_not_contact"]]) {
+    const r = await route("TN");
+    assert.equal(r.queue, WAITING);
+    assert.equal((await tap(r.leadId, outcome, "prc_x")).status, 401);
+    assert.equal((await tap(r.leadId, "something")).status, 422);
+    assert.equal((await tap(r.leadId, outcome)).status, 200);
+    const lead = (await store.get(r.leadId))!;
+    assert.equal(lead.status, "closed_lost", outcome);
+    assert.equal(outcome === "has_lawyer" ? lead.represented === "yes" : await store.isDoNotContact(lead.phone), true);
+    assert.deepEqual([r.queue, r.retryAt], ["auto_assign_cancelled", undefined]);
+    const log = await store.audit(r.leadId);
+    assert.equal(log.find((e) => e.action === "lead.move_reason")!.detail.reason, reason);
+    for (const a of ["lead.auto_assign_cancelled", "lead.outcome_recorded"]) assert.ok((await actions(r.leadId)).includes(a as never), a);
+  }
+});
+
+test("one tap on a lead a firm has: taken back for that reason; a signed case stays", async () => {
+  const f = await newFirm("GA", { alone: true });
+  const lawyer = await route("GA"), r = await route("GA");
+  // First answer names the firm and asks. A lawyer claim writes nothing yet; a stop is already on do-not-contact.
+  for (const [id, outcome] of [[lawyer.leadId, "has_lawyer"], [r.leadId, "asked_to_stop"]]) {
+    const res = await tap(id, outcome);
+    assert.deepEqual([res.status, await res.json()], [409, { ok: false, error: "firm_has_it", firms: [f.firm], notified: outcome === "asked_to_stop" }]);
+    assert.equal((await store.referrals(id))[0].outcome, "pending");
+    assert.equal((await store.get(id))!.status, "sent_to_attorney");
+  }
+  assert.notEqual((await store.get(lawyer.leadId))!.represented, "yes");
+  assert.equal(await store.isDoNotContact((await store.get(r.leadId))!.phone), true);
+  const notices = (id: string) => store.referrals(id).then(([x]) => thread(x.id).filter((m) => m.from === "system" && m.body === STOP_NOTICE).length);
+  assert.equal(await notices(r.leadId), 1); // told as soon as the stop is recorded
+  assert.equal(await notices(lawyer.leadId), 0);
+  assert.ok((await actions(r.leadId)).includes("firm.notified_stop" as never));
+  const logged = async () => (await actions(r.leadId)).filter((a) => a === "lead.outcome_recorded").length;
+  assert.equal(await logged(), 1); // even if staff leave it with the firm
+  assert.equal((await tap(r.leadId, "asked_to_stop", undefined, true)).status, 200);
+  assert.equal(await logged(), 1);
+  const [ref] = await store.referrals(r.leadId);
+  assert.equal(ref.outcome, "withdrawn");
+  assert.equal((await store.audit(r.leadId)).find((e) => e.action === "practice.revoked")!.detail.reason, "do_not_contact");
+
+  const signed = await route("GA");
+  await store.setStatus(signed.leadId, "signed", "dev");
+  assert.equal((await tap(signed.leadId, "has_lawyer")).status, 409);
+  assert.equal((await tap(signed.leadId, "asked_to_stop")).status, 200);
+  assert.equal((await store.get(signed.leadId))!.status, "signed");
+  assert.notEqual((await store.referrals(signed.leadId))[0].outcome, "withdrawn");
+  assert.deepEqual(thread((await store.referrals(signed.leadId))[0].id).filter((m) => m.from === "system").map((m) => m.body), [STOP_NOTICE]);
+});
+
+test("closing or sending a held lead ends the hold at once, not at the next sweep", async () => {
+  const f = await newFirm("SC", { alone: true });
+  setSchedule(f.id, shutToday());
+  const r = await route("SC");
+  const patch = (status: string) => patchLead(new Request("http://x/", { method: "PATCH", headers: { authorization: "Bearer dev-agent-token", "content-type": "application/json" }, body: JSON.stringify({ status, reason: "other" }) }), { params: Promise.resolve({ id: r.leadId }) });
+  assert.equal((await patch("contacted")).status, 200);
+  assert.equal(r.queue, WAITING);
+  assert.equal((await patch("closed_lost")).status, 200);
+  assert.equal(r.queue, "staff_got_there_first");
+  assert.ok(!(await warmCalls()).some((x) => x.leadId === r.leadId));
 });
 
 test("sending by hand to a closed or capped firm warns first, then is recorded", async () => {

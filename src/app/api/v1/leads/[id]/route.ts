@@ -3,7 +3,7 @@ import { store } from "@/lib/store";
 import { requireStaff, json, unauthorized, unavailable } from "@/lib/session";
 import { parseQualifier, parseStatus } from "@/lib/validate";
 import { MOVE_REASONS, moveError, needsReason, releasesFirm } from "@/lib/moves";
-import { withdraw } from "@/lib/routing/router";
+import { endHoldIfTaken, withdraw } from "@/lib/routing/router";
 import { STATUS_LABEL, type LeadStatus } from "@/lib/types";
 
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/leads/[id]">) {
@@ -62,6 +62,7 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/v1/leads/[id]"
     if (move.from === "signed" && move.to === "sent_to_attorney")
       for (const r of await store.referrals(id)) if (r.outcome === "signed") await store.setReferralOutcome(r.id, "accepted", actor.id);
     if (move.to === "signed" || move.from === "signed") await syncSigned(id, actor.id);
+    await endHoldIfTaken(id);
   }
   return json({ ok: true, lead: await store.get(id), notes: await store.notes(id) });
 }

@@ -1,5 +1,6 @@
 // The admin "Activity" view: audit events as short old -> new sentences. Nothing from an event is shown unless a line
 // below picks it out, and codes must look like codes, so free text (and with it personal data) cannot leak through.
+import { CREDIT_REASONS } from "./billing/reasons";
 import { CANCEL_REASONS } from "./routing/router-labels";
 import { MOVE_REASONS } from "./moves";
 import { PAUSE_REASONS } from "./receiving";
@@ -9,7 +10,7 @@ import { SPAM_CLEAR_REASONS, SPAM_LABEL, STATUS_LABEL, type AuditAction, type Au
 export const ACTIVITY_ACTIONS = [
   "attorney.created", "attorney.updated", "firm.schedule_changed", "firm.paused", "firm.resumed", "billing.terms_published", "billing.terms_accepted",
   "billing.charged", "billing.credited", "billing.voided", "referral.created", "referral.override", "referral.confirmed_by_staff", "practice.revoked",
-  "practice.two_factor_enrolled", "practice.two_factor_reset", "practice.two_factor_locked", "lead.warm_call_done", "lead.auto_assign_cancelled", "lead.status_changed", "lead.move_reason", "lead.spam_cleared",
+  "practice.two_factor_enrolled", "practice.two_factor_reset", "practice.two_factor_locked", "lead.warm_call_done", "lead.auto_assign_cancelled", "lead.outcome_recorded", "firm.notified_stop", "lead.status_changed", "lead.move_reason", "lead.spam_cleared",
 ] as const satisfies readonly AuditAction[];
 export const ACTIVITY_LIMIT = 100;
 
@@ -62,6 +63,9 @@ export function describe(events: AuditEvent[], who: (actor: string) => string, f
       case "practice.two_factor_enrolled": title = "Two-step sign-in set up"; break;
       case "practice.two_factor_reset": title = "Two-step sign-in reset by FaultFreeClaims"; break;
       case "practice.two_factor_locked": title = "Two-step sign-in locked"; change = "Too many wrong codes"; break;
+      case "lead.auto_assign_cancelled": title = "Auto-assign cancelled"; change = label({ ...CANCEL_REASONS, ...CREDIT_REASONS }, d.why); break;
+      case "firm.notified_stop": title = "Firm notified"; change = "The person asked us to stop contacting them"; break;
+      case "lead.outcome_recorded": title = d.outcome === "asked_to_stop" ? "Asked us to stop" : "Says they have a lawyer"; break;
       case "lead.warm_call_done": title = "Warm call done"; change = "Waiting for the firm to open"; break;
       case "lead.status_changed": title = `Status: ${label(STATUS_LABEL, d.from)} → ${label(STATUS_LABEL, d.to)}`; break;
       case "lead.move_reason": title = "Reason for the move"; change = label(MOVE_REASONS, d.reason); break;
