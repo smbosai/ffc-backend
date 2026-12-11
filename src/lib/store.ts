@@ -6,7 +6,7 @@ import { isReceiving } from "./receiving";
 import { pinTerms, termsOk } from "./billing/terms";
 // Repository interface + in-memory implementation with FAKE sample data.
 // Nothing outside this file knows where leads live.
-import { auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralOutcome, type ReferralMethod, type ShareableField } from "./types";
+import { liveBlock, auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralOutcome, type ReferralMethod, type ShareableField } from "./types";
 import { type AttorneyInput, type IntakeInput, type QualifierPatch } from "./validate";
 import { usingDatabase } from "./mode";
 import { referBlock } from "./moves";
@@ -38,9 +38,10 @@ export interface LeadStore {
   /** Active attorneys whose states/cities/types/languages cover this lead. */
   matches(lead: Lead): Promise<Attorney[]>;
   /** Snapshots the chosen fields, records the referral, moves the lead to sent_to_attorney. */
-  refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string }): Promise<Referral | "no_lead" | "no_attorney" | "no_consent" | "represented" | "inactive" | "paused" | "no_terms" | "not_a_match" | "needs_review" | "not_qualified" | "do_not_contact" | "possible_spam">;
+  refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string; alsoReason?: string }): Promise<Referral | "no_lead" | "no_attorney" | "no_consent" | "represented" | "inactive" | "paused" | "no_terms" | "not_a_match" | "needs_review" | "not_qualified" | "do_not_contact" | "possible_spam" | "already_referred" | "other_firm">;
   referrals(leadId: string): Promise<Referral[]>;
   setReferralOutcome(id: string, outcome: ReferralOutcome, actor: string, note?: string): Promise<Referral | null>;
+  referral(id: string): Promise<Referral | null>;
   /** Website step 2: fill answers that are still empty on the lead saved under this intake key. Never overwrites. */
   completeIntake(key: string, answers: Answers): Promise<Lead | "not_found" | "closed">;
   /** Staff say a flagged lead is real. Null if there is no such flagged lead. */
@@ -202,7 +203,7 @@ class MemoryStore implements LeadStore {
     return a;
   }
   async matches(l: Lead) { return matchAttorneys([...this._attorneys.values()], l); }
-  async refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string }) {
+  async refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string; alsoReason?: string }) {
     const l = this.leads.get(leadId); if (!l) return "no_lead" as const;
     const a = this._attorneys.get(attorneyId); if (!a) return "no_attorney" as const;
     if (!l.consent.given) return "no_consent" as const;
@@ -213,15 +214,17 @@ class MemoryStore implements LeadStore {
     if (!isReceiving(a.id)) return "paused" as const;
     if (!termsOk(a.id)) return "no_terms" as const;
     if (!matchAttorneys([a], l).length) return "not_a_match" as const; // must cover the lead's state, language, type, city
+    const live = liveBlock(this._referrals.filter((x) => x.leadId === leadId), a.id, o.alsoReason); if (live) return live; // no await from here to the push
     const fields = o.fields ?? DEFAULT_SHARED;
     const r: Referral = { id: uid(), leadId, attorneyId, firm: a.firm, sentAt: now(), sentBy: actor, method: o.method, sharedFields: fields, snapshot: snapshotOf(l, fields), outcome: "pending", outcomeAt: null, note: o.note };
     this._referrals.push(r);
     pinTerms(r.id, a.id);
     l.status = "sent_to_attorney"; l.updatedAt = r.sentAt;
-    await this.record({ leadId, actor, action: "referral.created", detail: { attorneyId, method: o.method, fields: fields.join(",") } });
+    await this.record({ leadId, actor, action: "referral.created", detail: { attorneyId, method: o.method, fields: fields.join(","), ...(o.alsoReason ? { alsoReason: o.alsoReason } : {}) } });
     return r;
   }
   async referrals(leadId: string) { return this._referrals.filter((r) => r.leadId === leadId); }
+  async referral(id: string) { return this._referrals.find((r) => r.id === id) ?? null; }
   async setReferralOutcome(id: string, outcome: ReferralOutcome, actor: string, note?: string) {
     const r = this._referrals.find((x) => x.id === id); if (!r) return null;
     r.outcome = outcome; r.outcomeAt = now(); if (note) r.note = note;

@@ -136,7 +136,7 @@ export function parseAttorney(data: unknown, partial = false): Result<Partial<At
   return { ok: true, value: o };
 }
 
-export interface ReferralInput { attorneyId: string; fields: ShareableField[] | null; method: ReferralMethod; note: string }
+export interface ReferralInput { attorneyId: string; fields: ShareableField[] | null; method: ReferralMethod; note: string; alsoReason: string }
 export function parseReferral(data: unknown): Result<ReferralInput> {
   if (!data || typeof data !== "object") return { ok: false, error: "invalid_body" };
   const d = data as Record<string, unknown>;
@@ -148,7 +148,7 @@ export function parseReferral(data: unknown): Result<ReferralInput> {
     if (!l?.length || !l.every((x) => (SHAREABLE_FIELDS as readonly string[]).includes(x))) return { ok: false, error: "invalid_fields" };
     fields = l as ShareableField[];
   }
-  return { ok: true, value: { attorneyId, fields, method: oneOf(d.method, REFERRAL_METHODS, "manual"), note: str(d.note, 2000) } };
+  return { ok: true, value: { attorneyId, fields, method: oneOf(d.method, REFERRAL_METHODS, "manual"), note: str(d.note, 2000), alsoReason: str(d.alsoReason, 200) } };
 }
 
 export const parseOutcome = (v: unknown): ReferralOutcome | null =>
