@@ -13,7 +13,7 @@ const REASONS = { ...MOVE_REASONS, deletion_request: "The person asked us to del
 export const ACTIVITY_ACTIONS = [
   "attorney.created", "attorney.updated", "firm.schedule_changed", "firm.paused", "firm.resumed", "billing.terms_published", "billing.terms_accepted",
   "billing.charged", "billing.credited", "billing.voided", "referral.created", "referral.override", "referral.confirmed_by_staff", "practice.revoked",
-  "lead.warm_call_done", "lead.auto_assign_cancelled", "lead.outcome_recorded", "firm.notified_stop", "lead.status_changed", "lead.move_reason", "lead.spam_cleared", "alert.settings",
+  "lead.warm_call_done", "lead.auto_assign_cancelled", "lead.outcome_recorded", "firm.notified_stop", "firm.notified_deletion", "lead.status_changed", "lead.move_reason", "lead.spam_cleared", "alert.settings",
 ] as const satisfies readonly AuditAction[];
 export const ACTIVITY_LIMIT = 100;
 
@@ -64,6 +64,7 @@ export function describe(events: AuditEvent[], who: (actor: string) => string, f
         break;
       case "lead.auto_assign_cancelled": title = "Auto-assign cancelled"; change = label({ ...CANCEL_REASONS, ...CREDIT_REASONS }, d.why); break;
       case "firm.notified_stop": title = "Firm notified"; change = "The client asked us to stop contacting them"; break;
+      case "firm.notified_deletion": title = "Firm notified"; change = "The client asked us to delete their details"; break;
       case "lead.outcome_recorded": title = d.outcome === "asked_to_stop" ? "Asked us to stop" : "Says they have a lawyer"; if (d.left === "with_firm") change = "Left with the firm"; break;
       case "lead.warm_call_done": title = "Warm call done"; change = "Waiting for the firm to open"; break;
       case "lead.status_changed": title = `Status: ${label(STATUS_LABEL, d.from)} → ${label(STATUS_LABEL, d.to)}`; break;
