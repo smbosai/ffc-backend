@@ -13,6 +13,9 @@ import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+/** The Neon endpoint a URL points at: its host, pooled or not. "" if it cannot be read. */
+const endpoint = (url) => { try { return new URL(url).hostname.toLowerCase().replace(/^([^.]+)-pooler(?=\.|$)/, "$1"); } catch { return ""; } };
+
 /** Why this database may not be used, or "" if it may. Never echoes the URL. */
 export function refusal(url, env = {}) {
   let u;
@@ -21,6 +24,8 @@ export function refusal(url, env = {}) {
   if ([env.FFC_LEADS_DATABASE_URL, env.FFC_LEADS_DATABASE_URL_UNPOOLED].includes(url)) return "it is the same as the app's own database URL";
   if (!/(^|[_-])qa([_-]|$)/i.test(decodeURIComponent(u.pathname.slice(1)))) return 'the database name does not say QA (name it like "ffc_qa")';
   if (u.hostname.includes("-pooler")) return "use the direct (unpooled) URL of the owner role";
+  // Same host = same Neon branch, whatever the database is called: the roles made here would land beside the real ones.
+  if ([env.FFC_LEADS_DATABASE_URL, env.FFC_LEADS_DATABASE_URL_UNPOOLED].some((app) => app && endpoint(app) === endpoint(url))) return "it is on the same host (Neon branch) as the app's own database: use a separate throwaway branch";
   return "";
 }
 

@@ -12,6 +12,10 @@ test("only a direct URL whose database name says QA is accepted", async () => {
   for (const url of ["postgresql://o:p@ep-x.neon.tech/neondb", "postgresql://o:p@qa.example.com/ffc", "postgresql://o:p@ep-x.neon.tech/aqaba", "postgresql://o:p@ep-x-pooler.neon.tech/ffc_qa", "https://x/ffc_qa", "nonsense"]) assert.ok(refusal(url), url);
   const same = "postgresql://o:p@ep-x.neon.tech/ffc_qa";
   assert.ok(refusal(same, { FFC_LEADS_DATABASE_URL: same }));
+  // Another database on the app's own Neon branch, reached pooled or direct, in either setting.
+  for (const app of ["postgresql://a:b@ep-x-pooler.neon.tech/neondb", "postgresql://a:b@EP-X.neon.tech/neondb"])
+    for (const name of ["FFC_LEADS_DATABASE_URL", "FFC_LEADS_DATABASE_URL_UNPOOLED"]) assert.match(refusal(same, { [name]: app }), /same host/);
+  assert.equal(refusal(same, { FFC_LEADS_DATABASE_URL: "postgresql://a:b@ep-y-pooler.neon.tech/neondb" }), "");
   const run = spawnSync(process.execPath, [script], { encoding: "utf8", env: { PATH: process.env.PATH, FFC_LEADS_QA_DATABASE_URL: "postgresql://o:SECRETPASSWORD@ep-x.neon.tech/neondb" } });
   assert.equal(run.status, 1);
   assert.doesNotMatch(run.stdout + run.stderr, /SECRETPASSWORD|neon\.tech/);
