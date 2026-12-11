@@ -116,7 +116,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ffc_app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ffc_app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ffc_app;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC, ffc_app;   -- the app never creates (and so never owns) a table
-REVOKE UPDATE, DELETE, TRUNCATE ON audit_events FROM ffc_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON audit_events, firm_terms, terms_acceptances FROM ffc_app;
 ```
 Check (every value in the first two queries must be `f`, the count `0`):
 ```sql
@@ -137,15 +137,15 @@ SELECT count(*) FROM pg_database WHERE datname = current_database() AND pg_has_r
 - [ ] Run **after** the first migration.
 - [ ] Connect with the exact string put in `FFC_LEADS_DATABASE_URL` and run `SELECT current_user;` → `ffc_app`. The owner's
       string is only for migrations and never goes into Vercel.
-- [ ] After the migration that creates `firm_terms` and `terms_acceptances` (database slice 2):
-      `REVOKE UPDATE, DELETE, TRUNCATE ON firm_terms, terms_acceptances FROM ffc_app;` then repeat the first check row for
-      both, and `SELECT tgrelid::regclass, tgname FROM pg_trigger WHERE tgfoid = 'ffc_insert_only'::regproc;` → 4 rows.
+- [ ] The role block above runs after the migrations, so run its `REVOKE` lines too (the guarded ones inside the migrations
+      only act when `ffc_app` already exists). Repeat the first check row for `firm_terms` and `terms_acceptances`.
+- [ ] All locks are in place: `SELECT tgrelid::regclass, tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1, 2;`
+      → 11 rows (audit_events, firm_terms, terms_acceptances, charges, invoices: two each; `user`: one).
 - [ ] `ffc_maintenance` is the only role the triggers let delete. Create it separately (`CREATE ROLE ffc_maintenance
       NOLOGIN;`), never grant it to `ffc_app`, never give the app its password. Nothing uses it until a purge is built.
-- [ ] Insert-only tables today: `audit_events`. Database slice 2 adds `firm_terms` and `terms_acceptances`. The default privileges above grant
-      UPDATE and DELETE on every new table, so **each migration that creates an insert-only table carries its own
-      `REVOKE`** (guarded, so it also runs where `ffc_app` does not exist), **plus a trigger** that raises on UPDATE or
-      DELETE as a second layer. The audit trigger is planned in `db-step.md`, not built yet. Security checks both.
+- [ ] Insert-only tables: `audit_events`, `firm_terms`, `terms_acceptances`. `charges` and `invoices` are guarded by
+      triggers (only their status fields may move). The default privileges above grant UPDATE and DELETE on every new
+      table, so **a later insert-only table carries its own guarded `REVOKE` and a trigger** in its migration.
 
 ## 5. First admin
 Sign-up is off. Once, from the trusted machine, with `FFC_LEADS_DATABASE_URL` for production in a temporary env file:

@@ -20,6 +20,8 @@ const ASK = { requestedBy: "person", channel: "phone", verification: "called_bac
 
 before(async () => { ({ db, pg } = await testDb()); useTestDb(db); });
 after(() => useTestDb(null));
+// The audit log is locked: only a test, as the owner of the tables, lifts the lock to start from nothing.
+const emptyAudit = () => pg.exec("ALTER TABLE audit_events DISABLE TRIGGER USER; DELETE FROM audit_events; ALTER TABLE audit_events ENABLE TRIGGER USER;");
 
 async function make(phone: string, o: Record<string, unknown> = {}) {
   const p = parseIntake({ name: "FAKE Db Person", phone, email: `p${phone}@example.com`, consent: true, consentVersion: "2026-12-v1", lang: "en", accidentType: "Car Accidents", description: "FAKE story", source: { state: "SC", lang: "en", url: "/x?name=a", gclid: "FAKEGCLID" }, ...o });
@@ -162,7 +164,7 @@ test("one source for do-not-contact: the list marks leads, and without the key e
 
 test("the one-off backfill puts earlier stops on the list, skips lifted ones and is safe to rerun", async () => {
   await db.delete(schema.doNotContact);
-  await db.delete(schema.auditEvents);
+  await emptyAudit();
   const a = await make("5550166020"), b = await make("5550166021");
   const old = (leadId: string | null, action: string, detail: Record<string, string>, minutes: number) =>
     db.insert(schema.auditEvents).values({ leadId, actor: "t", action: action as never, detail, at: new Date(Date.now() + minutes * 60_000) });
@@ -177,7 +179,7 @@ test("the one-off backfill puts earlier stops on the list, skips lifted ones and
 
 test("the backfill does nothing on an empty database, and refuses without the key", async (t) => {
   await db.delete(schema.doNotContact);
-  await db.delete(schema.auditEvents);
+  await emptyAudit();
   assert.deepEqual(await backfillDnc(db), { stopped: 0, added: 0, unreadable: 0 });
   const url = process.env.FFC_LEADS_DATABASE_URL, salt = process.env.FFC_IP_HASH_SALT;
   t.after(() => { if (url === undefined) delete process.env.FFC_LEADS_DATABASE_URL; else process.env.FFC_LEADS_DATABASE_URL = url; if (salt !== undefined) process.env.FFC_IP_HASH_SALT = salt; });
