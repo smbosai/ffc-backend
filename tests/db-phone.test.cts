@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 
-Object.assign(process.env, { FFC_LEADS_DATABASE_URL: "postgres://test:test@localhost:1/test", FFC_LEADS_AUTH_SECRET: "test-only-secret-test-only-secret-1234", FFC_LEADS_AUTH_URL: "http://localhost:3000", FFC_IP_HASH_SALT: "test-salt-not-a-secret" });
+Object.assign(process.env, { FFC_LEADS_DATABASE_URL: "postgres://test:test@localhost:1/test", FFC_LEADS_AUTH_SECRET: "test-only-secret-test-only-secret-1234", FFC_LEADS_AUTH_URL: "http://localhost:3000", FFC_IP_HASH_SALT: "test-salt-not-a-secret", FFC_LEADS_INTAKE_SECRET: "test-intake-secret" });
 
 /* eslint-disable @typescript-eslint/no-require-imports -- loaded after the environment is set */
 const PASSWORD = "agent-password-123";
@@ -70,4 +70,52 @@ test("one agent takes a call, the number is hidden from the other, a lead is mad
   // The second call: both pass on it.
   await act(ana, second, { action: "decline" });
   assert.equal((await (await act(ben, second, { action: "decline" })).json()).call.state, "declined");
+});
+
+test("the daily clean-up blanks an old caller and removes a very old record, by the settings", async () => {
+  const { purgeExpired } = require("../src/lib/retention") as typeof import("../src/lib/retention");
+  const { phoneCalls } = require("../src/db/phone-schema") as typeof import("../src/db/phone-schema");
+  const d = L.db.db(), now = Date.now(), ago = (days: number) => new Date(now - days * 86_400_000);
+  await d.delete(phoneCalls);
+  for (const [days, lang] of [[10, "en"], [91, "en"], [800, "es"]] as const)
+    await d.insert(phoneCalls).values({ fromNumber: "(555) 010-0142", notes: "FAKE note", lang, state: "ended", disposition: "no_answer" as never, agentId: `a${days}`, startedAt: ago(days) });
+  const left = async () => (await d.select().from(phoneCalls)).map((c) => [Math.round((now - c.startedAt.getTime()) / 86_400_000), c.fromNumber !== "", c.notes !== ""]).sort((a, b) => Number(a[0]) - Number(b[0]));
+  const first = await purgeExpired(d as never, now);
+  assert.deepEqual([first.phoneCalls, first.phoneNumbers], [1, 1]);
+  assert.deepEqual(await left(), [[10, true, true], [91, false, false]]);
+  assert.deepEqual(await purgeExpired(d as never, now).then((r) => [r.phoneCalls, r.phoneNumbers]), [0, 0], "safe to run twice");
+  process.env.FFC_CALL_NUMBER_DAYS = "5";
+  process.env.FFC_CALL_RECORD_MONTHS = "2";
+  await purgeExpired(d as never, now);
+  delete process.env.FFC_CALL_NUMBER_DAYS;
+  delete process.env.FFC_CALL_RECORD_MONTHS;
+  assert.deepEqual(await left(), [[10, false, false]]);
+});
+
+test("one person cannot hold two open calls, even when both answers pass the first check", async () => {
+  const { phoneCalls } = require("../src/db/phone-schema") as typeof import("../src/db/phone-schema");
+  const P = require("../src/lib/repo/phone") as typeof import("../src/lib/repo/phone");
+  const d = L.db.db() as never;
+  await L.db.db().delete(phoneCalls);
+  const [a, b] = await L.db.db().insert(phoneCalls).values([1, 2].map(() => ({ fromNumber: "(555) 010-0143", lang: "en" as const, state: "ringing" as const }))).returning();
+  const both = await Promise.all([a, b].map((c) => P.actDb(d, c.id, "answer", { id: "same-person", name: "FAKE" })));
+  assert.deepEqual(both.map((r) => (typeof r === "string" ? r : r.state)).sort(), ["active", "busy"]);
+});
+
+test("a production build has no phone console and no chat", async () => {
+  const carol = await agent("carol@example.com", "FAKE Carol");
+  const chat = require("../src/app/api/v1/leads/chat/route") as Route;
+  const env = process.env as Record<string, string>, was = env.NODE_ENV;
+  env.NODE_ENV = "production";
+  try {
+    const id = "00000000-0000-0000-0000-000000000000";
+    for (const res of [R.calls.GET(as(carol)), ring(carol), presence(carol, "available"), R.presence.GET(as(carol)), act(carol, id, { action: "answer" }), R.lead.POST(as(carol, {}), ctx(id))]) {
+      const r = await res;
+      assert.deepEqual(r instanceof Response ? [r.status, (await r.json()).error] : [404, r.error], [404, "not_available"]);
+    }
+    const said = await chat.POST(new Request("http://localhost:3000/x", { method: "POST", headers: { "x-ffc-intake-secret": "test-intake-secret", "idempotency-key": "chat-guard-0001", "content-type": "application/json" }, body: "{}" }));
+    assert.deepEqual([said.status, (await said.json()).error], [404, "chat_off"]);
+  } finally {
+    if (was === undefined) delete env.NODE_ENV; else env.NODE_ENV = was;
+  }
 });

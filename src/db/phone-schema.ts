@@ -1,5 +1,5 @@
 // Staff presence and phone calls (DB step). `fromNumber` and `notes` are personal data: a deletion request blanks them.
-// Never log them. [COUNSEL] how long a call record is kept is not decided; nothing rings until a provider is chosen.
+// Never log them. The daily clean-up blanks them after 90 days and removes the row after 25 months (callCutoffs, [COUNSEL]).
 import { sql } from "drizzle-orm";
 import { boolean, index, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import type { CallState, Disposition, Presence } from "@/lib/phone/types";

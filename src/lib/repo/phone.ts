@@ -60,7 +60,10 @@ export async function actDb(db: Db, id: string, action: Action, me: { id: string
   if (action === "answer") {
     if (c.state !== "ringing") return "wrong_state";
     if (await myOpen(db, me.id)) return "busy"; // finish the last call first
-    const got = await change({ state: "active", agentId: me.id, agentName: me.name, answeredAt: new Date() }, ringing);
+    // The same person answering two calls at once passes the check above; the one-open-call index stops the second.
+    const got = await change({ state: "active", agentId: me.id, agentName: me.name, answeredAt: new Date() }, ringing)
+      .catch((e: { code?: string; cause?: { code?: string } }) => { if ((e.code ?? e.cause?.code) !== "23505") throw e; return "second" as const; });
+    if (got === "second") return "busy";
     if (!got) return "wrong_state"; // someone else answered
     await put(db, me.id, "busy");
     await telephony().answer(id, me.id);
@@ -91,16 +94,18 @@ export async function actDb(db: Db, id: string, action: Action, me: { id: string
   }
   const live = eq(phoneCalls.state, "active");
   if (c.state !== "active") return "wrong_state";
-  let set: Partial<Row>;
-  if (action === "mute") { set = { muted: Boolean(o.on) }; await telephony().mute(id, Boolean(o.on)); }
-  else if (action === "hold") { set = { held: Boolean(o.on) }; await telephony().hold(id, Boolean(o.on)); }
+  let set: Partial<Row>, tell: () => Promise<unknown>; // the provider is told only once the change is ours
+  if (action === "mute") { set = { muted: Boolean(o.on) }; tell = () => telephony().mute(id, Boolean(o.on)); }
+  else if (action === "hold") { set = { held: Boolean(o.on) }; tell = () => telephony().hold(id, Boolean(o.on)); }
   else if (action === "transfer") {
-    if (!o.to || !Object.hasOwn(TRANSFER_TARGETS, o.to)) return "unknown_target";
-    await telephony().transfer(id, o.to);
-    set = { state: "ended", endedAt: new Date(), transferredTo: TRANSFER_TARGETS[o.to as keyof typeof TRANSFER_TARGETS] };
-  } else { await telephony().hangUp(id); set = { state: "ended", endedAt: new Date() }; }
+    const to = o.to;
+    if (!to || !Object.hasOwn(TRANSFER_TARGETS, to)) return "unknown_target";
+    tell = () => telephony().transfer(id, to);
+    set = { state: "ended", endedAt: new Date(), transferredTo: TRANSFER_TARGETS[to as keyof typeof TRANSFER_TARGETS] };
+  } else { tell = () => telephony().hangUp(id); set = { state: "ended", endedAt: new Date() }; }
   const got = await change(set, mine, live);
   if (!got) return "wrong_state";
+  await tell();
   if (got.state === "ended") await audit(db, me.id, "phone.ended", { callId: id, how: action });
   return toCall(got);
 }

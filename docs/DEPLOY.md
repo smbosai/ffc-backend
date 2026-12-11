@@ -74,7 +74,9 @@ Migrations only, on the trusted machine, **never in Vercel**: `FFC_LEADS_DATABAS
 Do **not** set: `FFC_DEV_NO_AUTH`, `FFC_DEV_ORIGINS`, `FFC_SAMPLE_DATA`, `FFC_AI_MOCK`, `FFC_FIRM_SMS`,
 `FFC_BILLING_WEBHOOK_SECRET`, `FFC_CALLRAIL_SIGNING_KEY` (not used at launch; the CallRail
 key is added at hookup). Optional tuning, defaults are fine: `FFC_ROUTING_*`, `NEXT_PUBLIC_FFC_CALLBACK_MAX_WAIT_MIN`
-and `FFC_CHAT_RETENTION_DAYS` (days a chat transcript is kept, 1 to 365, default 30).
+`FFC_CHAT_RETENTION_DAYS` (days a chat transcript is kept, 1 to 365, default 30),
+`FFC_CALL_NUMBER_DAYS` (days a caller's number and call notes are kept, default 90) and `FFC_CALL_RECORD_MONTHS` (months
+a call record is kept, default 25).
 
 **The build or start fails on purpose when:**
 - `FFC_DEV_NO_AUTH` is set in production or on Vercel;
@@ -195,7 +197,7 @@ Vercel sends `Authorization: Bearer $CRON_SECRET` by itself when the variable is
   `FFC_OPS_ALERT_FROM` are set; otherwise they are only listed on `/ops`.
 - **Outside monitor:** point an uptime service at `/api/v1/health` (503 = database down or a cron stopped). It is the only
   thing that notices if the whole app or all crons stop: nothing inside the app can.
-- **Retention (daily):** removes ad click ids after 90 days, who made a tracked call after 90 days (the call after 25
+- **Retention (daily):** removes ad click ids after 90 days, who called after 90 days (the call record after 25
   months), old chat transcripts and expired working rows.
 - **Sweeper (`/api/v1/cron/sweep`, every minute, needs Pro):**
   `{ "path": "/api/v1/cron/sweep", "schedule": "* * * * *" }`. It reminds at 5 minutes, flags staff at 10, and posts the
