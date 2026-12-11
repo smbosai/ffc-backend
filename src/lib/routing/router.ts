@@ -187,7 +187,7 @@ async function feedFirst(dup: Lead) {
 export async function processLead(leadId: string): Promise<Routing | null> {
   const s = state();
   const lead = await store.get(leadId);
-  if (!lead || s.records.has(leadId)) return s.records.get(leadId) ?? null;
+  if (!lead || lead.erasure || s.records.has(leadId)) return s.records.get(leadId) ?? null;
   const r: Routing = { leadId, submittedAt: lead.createdAt, qualifiedAt: null, assignedAt: null, acknowledgedAt: null, outcome: "error", reasons: [], attorneyId: "", firm: "", queue: "", reassigned: 0 };
   s.records.set(leadId, r); // claimed before any await below, so a second run does nothing
   try {

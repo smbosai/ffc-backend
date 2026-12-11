@@ -45,6 +45,10 @@ function state() {
   return g.__ffcPractice;
 }
 
+export function eraseFirmNotes(referralIds: string[]) {
+  for (const n of state().notes) if (referralIds.includes(n.referralId)) n.body = "[erased on request]";
+}
+
 const audit = (a: { memberId: string }, action: Parameters<typeof store.record>[0]["action"], leadId: string | null, detail: Record<string, string> = {}) =>
   store.record({ leadId, actor: `practice:${a.memberId}`, action, detail });
 const firmActive = async (id: string) => Boolean((await store.attorney(id))?.active);

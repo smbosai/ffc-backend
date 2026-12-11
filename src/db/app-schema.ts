@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { boolean, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import type { ClickIds } from "@/lib/click-ids";
-import { STATUSES, type SealedProof } from "@/lib/types";
+import { STATUSES, type Erasure, type SealedProof } from "@/lib/types";
 
 export const leadStatus = pgEnum("lead_status", STATUSES);
 
@@ -46,6 +46,7 @@ export const leads = pgTable(
     consentSourceUrl: text("consent_source_url").notNull().default(""),
     consentProofs: jsonb("consent_proofs").$type<SealedProof[]>().notNull().default([]), // sealed records, see lib/consent-proof.ts
     clickIds: jsonb("click_ids").$type<ClickIds>(), // ad click ids; removed after 90 days (lib/click-ids.ts)
+    erasure: jsonb("erasure").$type<Erasure>(), // set when personal details were erased on request
     // source
     sourceUrl: text("source_url").notNull().default(""),
     sourceChannel: text("source_channel").notNull().default("website"),

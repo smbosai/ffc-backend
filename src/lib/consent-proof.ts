@@ -14,6 +14,9 @@ const digest = (v: string) => { const key = hashKey(); return key ? createHmac("
 /** Keyed, so an address cannot be found by trying every IP. */
 export const ipHash = (ip: string) => (ip ? digest(ip) : "");
 
+/** The do-not-contact record that outlives an erasure. "" without the key. */
+export const dncHash = (phone: string) => { const n = phone.replace(/\D/g, "").slice(-10); return n ? digest(`dnc|${n}`) : ""; };
+
 // Personal details are sealed as keyed hashes. The values sit beside the record, outside the seal, so a deletion
 // request can remove them and the record still verifies, and still matches the details if they are shown later.
 const PII = ["name", "phone", "email", "where", "description", "otherPartyCompany"];

@@ -7,6 +7,7 @@ import { moveError, needsReason } from "@/lib/moves";
 import { MoveReasonDialog, type PendingMove } from "@/components/MoveReasonDialog";
 import { FAULT_LABEL, OTHER_PARTY_LABEL, STATUSES, STATUS_LABEL, WHEN_LABEL, type AuditEvent, type Lead, type LeadStatus, type Note } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
+import { DeletionCard } from "@/components/DeletionCard";
 import { DuplicateCard } from "@/components/DuplicateCard";
 import { ValueCard } from "@/components/LeadValue";
 import { CallOutcomes } from "@/components/CallOutcomes";
@@ -84,6 +85,7 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
         )}
         <CallOutcomes key={`out-${l.updatedAt}`} leadId={l.id} status={l.status} represented={l.represented} doNotContact={l.doNotContact} onDone={load} />
         <DuplicateCard leadId={l.id} onChanged={load} />
+        <DeletionCard lead={l} onChanged={load} />
         <ValueCard l={l} />
         <section className="rounded-xl bg-white p-3 shadow-sm">
           <h2 className="mb-1 font-semibold">Move to</h2>

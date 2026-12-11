@@ -64,6 +64,7 @@ export interface Lead {
   relatedTo?: string; // shares a phone or email with that lead but a different name: likely the same crash, own case
   filledFrom?: Record<string, { ref: string; at: string }>; // answers taken from a second request, per field. Staff only
   consentProofs?: SealedProof[];
+  erasure?: Erasure; // personal details were erased on request
   chatEngaged?: boolean; // they wrote or tapped something in the chat
   doNotContact?: boolean; // read from store.isDoNotContact(phone)
   status: LeadStatus;
@@ -103,7 +104,7 @@ export interface Note {
   createdAt: string;
 }
 
-export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added" | "staff.created" | "staff.role_changed" | "staff.password_changed" | "staff.password_reset" | "staff.deactivated" | "staff.reactivated" | "attorney.created" | "attorney.updated" | "referral.created" | "referral.outcome" | "ai.suggestion_created" | "ai.review_approved" | "ai.review_rejected" | "auth.dev_bypass" | "lead.rules_checked" | "lead.assigned" | "lead.queued" | "practice.login" | "practice.invited" | "practice.joined" | "practice.member_deactivated" | "practice.member_reactivated" | "practice.listed" | "practice.viewed" | "practice.acknowledged" | "practice.declined" | "practice.outcome" | "practice.note" | "practice.revoked" | "lead.move_reason" | "firm.paused" | "firm.resumed" | "billing.terms_published" | "billing.terms_accepted" | "billing.charged" | "billing.credited" | "billing.voided" | "billing.signer_unclear" | "referral.confirmed_by_staff" | "message.sent" | "followup.prompted" | "followup.nudged" | "billing.disputed" | "billing.dispute_resolved" | "phone.presence" | "phone.answered" | "phone.declined" | "phone.ended" | "phone.disposition" | "sms.opt_out" | "lead.spam_cleared" | "firm.schedule_changed" | "referral.override" | "lead.warm_call_done" | "lead.auto_assign_cancelled" | "invoice.drafted" | "invoice.changed" | "invoice.issued" | "invoice.paid" | "invoice.voided" | "invoice.credited" | "invoice.payment_unmatched" | "chat.engaged" | "lead.duplicate_linked" | "lead.merged" | "lead.unmerged" | "lead.related_linked" | "lead.outcome_recorded" | "firm.notified_stop" | "consent.recorded" | "consent.pii_erased";
+export type AuditAction = "lead.created" | "lead.listed" | "lead.viewed" | "lead.status_changed" | "lead.updated" | "note.added" | "staff.created" | "staff.role_changed" | "staff.password_changed" | "staff.password_reset" | "staff.deactivated" | "staff.reactivated" | "attorney.created" | "attorney.updated" | "referral.created" | "referral.outcome" | "ai.suggestion_created" | "ai.review_approved" | "ai.review_rejected" | "auth.dev_bypass" | "lead.rules_checked" | "lead.assigned" | "lead.queued" | "practice.login" | "practice.invited" | "practice.joined" | "practice.member_deactivated" | "practice.member_reactivated" | "practice.listed" | "practice.viewed" | "practice.acknowledged" | "practice.declined" | "practice.outcome" | "practice.note" | "practice.revoked" | "lead.move_reason" | "firm.paused" | "firm.resumed" | "billing.terms_published" | "billing.terms_accepted" | "billing.charged" | "billing.credited" | "billing.voided" | "billing.signer_unclear" | "referral.confirmed_by_staff" | "message.sent" | "followup.prompted" | "followup.nudged" | "billing.disputed" | "billing.dispute_resolved" | "phone.presence" | "phone.answered" | "phone.declined" | "phone.ended" | "phone.disposition" | "sms.opt_out" | "lead.spam_cleared" | "firm.schedule_changed" | "referral.override" | "lead.warm_call_done" | "lead.auto_assign_cancelled" | "invoice.drafted" | "invoice.changed" | "invoice.issued" | "invoice.paid" | "invoice.voided" | "invoice.credited" | "invoice.payment_unmatched" | "chat.engaged" | "lead.duplicate_linked" | "lead.merged" | "lead.unmerged" | "lead.related_linked" | "lead.outcome_recorded" | "firm.notified_stop" | "consent.recorded" | "consent.pii_erased" | "lead.erased" | "dnc.hashed";
 
 export interface AuditEvent {
   id: string;
@@ -159,6 +160,19 @@ export interface Attorney {
   active: boolean;
   notes: string;
 }
+
+export const DELETION_REQUESTERS = { person: "the person", representative: "their representative", guardian: "a parent or guardian" } as const;
+export const DELETION_CHANNELS = { phone: "by phone", email: "by email", letter: "by letter", in_person: "in person" } as const;
+export const DELETION_VERIFICATIONS = { callback: "called the number on file", email_reply: "replied from the email on file", details: "matched details they gave", documents: "checked ID or authority documents" } as const;
+export interface DeletionRequest {
+  requestedBy: keyof typeof DELETION_REQUESTERS; channel: keyof typeof DELETION_CHANNELS; verification: keyof typeof DELETION_VERIFICATIONS;
+  note: string; neverContact: boolean;
+}
+export type Erasure = DeletionRequest & { at: string; by: string };
+export const ERASED_NAME = "Deleted on request";
+export const ERASED_TEXT = "[erased on request]";
+/** Lead fields that hold personal details (also the keys blanked in what was shared with a firm). */
+export const PERSONAL_FIELDS = ["name", "phone", "email", "where", "description", "otherPartyCompany"] as const;
 
 export interface ConsentProof {
   v: 1; kind: "consent" | "answers"; leadId: string; channel: string; formId: string; language: string; at: string;
