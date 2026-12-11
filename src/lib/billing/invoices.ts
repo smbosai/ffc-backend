@@ -2,9 +2,10 @@
 // "Overdue" is worked out from the due date. An issued invoice is never edited: later changes become lines on the next
 // invoice, or a credit note. Lines name a lead only by its opaque reference. SAMPLE MODE ONLY.
 import { store } from "../store";
+import { amountDue, badCredit, badLine, displayStatus, monthly, pendingLines, today, total, view } from "./invoice-rules";
 import { charges, type Charge } from "./ledger";
 import { billingProvider, type PaymentEvent } from "./provider";
-import { acceptanceOf, BILLING_DEFAULTS, billingOn, signedFeeOn, termsFor, type Terms } from "./terms";
+import { acceptanceOf, BILLING_DEFAULTS, billingOn, signedFeeOn, termsFor } from "./terms";
 
 export interface Line {
   kind: "monthly" | "charge" | "reversal" | "credit_note" | "manual";
@@ -23,53 +24,17 @@ type State = { invoices: Invoice[]; nextNumber: number; nextCredit: number; even
 const g = globalThis as unknown as { __ffcInvoices?: State };
 const state = (): State => (g.__ffcInvoices ??= { invoices: [], nextNumber: 1, nextCredit: 1, events: new Set() });
 
-const today = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
 export const currentPeriod = () => today().slice(0, 7);
-export const total = (i: Invoice) => i.lines.reduce((n, l) => n + l.amountCents, 0);
-export const amountDue = (i: Invoice) => (i.status === "issued" ? total(i) - i.creditNotes.reduce((n, c) => n + c.amountCents, 0) : 0);
-export const displayStatus = (i: Invoice, now = Date.now()) => (i.status === "issued" && today(now) > i.dueOn ? "overdue" : i.status);
-export const view = (i: Invoice) => ({ ...i, totalCents: total(i), dueCents: amountDue(i), shown: displayStatus(i) });
 export const invoices = (attorneyId?: string) => state().invoices.filter((i) => !attorneyId || i.attorneyId === attorneyId).slice().reverse();
 export const invoiceById = (id: string) => state().invoices.find((i) => i.id === id) ?? null;
+export { amountDue, displayStatus, total, view };
 
-const daysIn = (period: string) => new Date(Date.UTC(Number(period.slice(0, 4)), Number(period.slice(5, 7)), 0)).getUTCDate();
+export const monthlyLines = (attorneyId: string, period: string): Line[] =>
+  monthly(termsFor(attorneyId), (v) => acceptanceOf(attorneyId, v)?.at.slice(0, 10), period);
 
-/** The monthly fee for `period`: only days on which accepted terms with a fee were in force, charged by the day. */
-export function monthlyLines(attorneyId: string, period: string): Line[] {
-  const versions = termsFor(attorneyId), n = daysIn(period), days = new Map<Terms, number>();
-  for (let d = 1; d <= n; d++) {
-    const day = `${period}-${String(d).padStart(2, "0")}`;
-    const t = versions.filter((v) => v.effectiveOn <= day).at(-1);
-    const agreed = t ? acceptanceOf(attorneyId, t.version)?.at.slice(0, 10) : undefined;
-    if (t && t.monthlyFeeCents && agreed && agreed <= day && t.monthlyStart <= day && (!t.monthlyEnd || day <= t.monthlyEnd)) days.set(t, (days.get(t) ?? 0) + 1);
-  }
-  const all = [...days];
-  return (all.at(-1)?.[0].prorate === false ? all.slice(-1) : all).map(([t, count]) => ({
-    kind: "monthly" as const, ref: "", termsVersion: t.version,
-    text: t.prorate && count < n ? `Monthly fee, ${period} (${count} of ${n} days)` : `Monthly fee, ${period}`,
-    amountCents: t.prorate ? Math.round((t.monthlyFeeCents * count) / n) : t.monthlyFeeCents,
-  }));
-}
-
-const NAME: Record<Charge["type"], string> = { lead_fee: "Lead fee", signed_fee: "Signed case fee", credit: "Credit", adjustment: "Adjustment" };
 const billable = (c: Charge) => c.type !== "signed_fee" || signedFeeOn();
-
-/** Everything this firm owes for `period` that is on no invoice yet. Disputed charges are held back. */
-function pending(attorneyId: string, period: string): Line[] {
-  const end = `${period}-${String(daysIn(period)).padStart(2, "0")}`;
-  const rows = charges(attorneyId).filter((c) => billable(c) && c.at.slice(0, 10) <= end).reverse();
-  const lines: Line[] = monthlyLines(attorneyId, period);
-  for (const c of rows) {
-    if (c.status === "accrued" && !c.invoiceId) lines.push({ kind: "charge", text: NAME[c.type], ref: c.ref, amountCents: c.amountCents, termsVersion: c.termsVersion, chargeId: c.id });
-    // Voided after it was billed (dispute upheld, or Signed undone): give it back on this invoice.
-    const billed = c.invoiceId ? invoiceById(c.invoiceId) : null;
-    if (c.status === "void" && billed && (billed.status === "issued" || billed.status === "paid"))
-      lines.push({ kind: "reversal", text: `Reversal of ${NAME[c.type].toLowerCase()} on ${billed.number}`, ref: c.ref, amountCents: -c.amountCents, termsVersion: c.termsVersion, chargeId: c.id, previousInvoiceId: billed.id });
-  }
-  for (const i of invoices(attorneyId).filter((x) => x.status === "paid"))
-    for (const n of i.creditNotes.filter((x) => !x.appliedTo)) lines.push({ kind: "credit_note", text: `Credit note ${n.number} (${i.number})`, ref: "", amountCents: -n.amountCents, termsVersion: null, creditNote: n.number });
-  return lines;
-}
+const pending = (attorneyId: string, period: string): Line[] =>
+  pendingLines(monthlyLines(attorneyId, period), charges(attorneyId).filter(billable), invoices(attorneyId), period);
 
 const noteByNumber = (number: string) => state().invoices.flatMap((i) => i.creditNotes).find((n) => n.number === number);
 const rowById = (attorneyId: string, id: string) => charges(attorneyId).find((c) => c.id === id);
@@ -114,7 +79,7 @@ type Result = "ok" | "wrong_status" | "stale" | "bad_amount" | "busy" | "provide
 /** A one-off credit or charge on a draft, with the reason as its text. */
 export async function addLine(i: Invoice, amountCents: number, reason: string, actor: string): Promise<Result> {
   if (i.status !== "draft") return "wrong_status";
-  if (!Number.isInteger(amountCents) || amountCents === 0 || Math.abs(amountCents) > 10_000_000 || total(i) + amountCents < 0) return "bad_amount";
+  if (badLine(i, amountCents)) return "bad_amount";
   i.lines.push({ kind: "manual", text: reason, ref: "", amountCents, termsVersion: null });
   await audit(i, actor, "invoice.changed", { added: String(amountCents) });
   return "ok";
@@ -170,8 +135,7 @@ export async function markPaid(i: Invoice, actor: string): Promise<Result> {
 
 export async function creditNote(i: Invoice, amountCents: number, reason: string, actor: string): Promise<Result> {
   if (i.status !== "issued" && i.status !== "paid") return "wrong_status";
-  const already = i.creditNotes.reduce((n, c) => n + c.amountCents, 0);
-  if (!Number.isInteger(amountCents) || amountCents <= 0 || amountCents > total(i) - already) return "bad_amount";
+  if (badCredit(i, amountCents)) return "bad_amount";
   const number = `SAMPLE-CN-${String(state().nextCredit++).padStart(4, "0")}`;
   i.creditNotes.push({ number, amountCents, reason, at: new Date().toISOString(), by: actor, appliedTo: i.status === "issued" ? i.id : "" }); // unpaid: lowers this one
   await audit(i, actor, "invoice.credited", { creditNote: number, credit: String(amountCents) });

@@ -109,7 +109,7 @@ export default function Portal({ samplePassword, devKey, database = false }: { s
             <ul className="flex flex-col gap-3">{me.referrals.map((r) => <li key={r.id} id={`ref-${r.id}`} className={focus === r.id ? "rounded-xl ring-2 ring-primary" : ""}><LeadRow row={r} database={database} owner={me.role === "owner"} now={now} reload={load} /></li>)}</ul>
           </TabsContent>
           {!database && <TabsContent value="alerts"><AlertSettings /></TabsContent>}
-          {me.role === "owner" && <TabsContent value="billing"><Billing onAccepted={load} termsOnly={database} /></TabsContent>}
+          {me.role === "owner" && <TabsContent value="billing"><Billing onAccepted={load} noDisputes={database} /></TabsContent>}
           {me.role === "owner" && <TabsContent value="hours"><Hours /></TabsContent>}
           {me.role === "owner" && !database && <TabsContent value="team"><Team /></TabsContent>}
         </Tabs>
