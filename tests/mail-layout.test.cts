@@ -36,6 +36,9 @@ test("a firm alert keeps its one-line wording in the plain text", () => {
   const mail = firmAlertMail(alert);
   assert.equal(mail.subject, "FaultFreeClaims: a lead is waiting");
   assert.ok(mail.text.startsWith(`${firmAlertLine(alert)}\n`));
+  assert.ok(mail.html.includes(">New Car Accidents lead in FL.</td>")); // no second "FaultFreeClaims:" in the box
+  const ops = opsAlertMail("FaultFreeClaims: the sweeper has stopped.");
+  assert.ok(ops.html.includes(">the sweeper has stopped.</td>") && ops.text.startsWith("FaultFreeClaims: the sweeper has stopped."));
 });
 
 test("the previews: every template, fake data only, with no settings at all", () => {
