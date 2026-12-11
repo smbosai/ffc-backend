@@ -338,7 +338,10 @@ export async function pauseFirm(attorneyId: string, pause: Omit<Pause, "at">, ac
   let released = 0;
   for (const l of await store.list({ status: "sent_to_attorney" }))
     for (const ref of await store.referrals(l.id))
-      if (ref.attorneyId === attorneyId && ref.outcome === "pending" && !referralState(ref.id).acknowledgedAt && (await release(ref.id, l.id, "expired", "firm_paused"))) released++;
+      if (ref.attorneyId === attorneyId && ref.outcome === "pending" && !referralState(ref.id).acknowledgedAt) {
+        referralState(ref.id).pausedBy = pause.by;
+        if (await release(ref.id, l.id, "expired", "firm_paused")) released++;
+      }
   return released;
 }
 
