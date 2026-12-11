@@ -18,6 +18,7 @@ let _test: ReturnType<typeof makeDb> | null = null;
 
 // Two people merging cases at the same moment can, rarely, wait on each other: Postgres aborts one, which changed
 // nothing, so it is simply run once more. Each piece of work here writes in a single transaction.
+// KEEP IT SO: nothing inside withTxDb may call outside (email, fetch, after()) before commit, or the retry repeats it.
 async function retryDeadlock<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();

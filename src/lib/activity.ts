@@ -15,6 +15,8 @@ export const ACTIVITY_ACTIONS = [
   "attorney.created", "attorney.updated", "firm.schedule_changed", "firm.paused", "firm.resumed", "billing.terms_published", "billing.terms_accepted",
   "billing.charged", "billing.credited", "billing.voided", "referral.created", "referral.override", "referral.confirmed_by_staff", "practice.revoked",
   "lead.warm_call_done", "lead.auto_assign_cancelled", "lead.outcome_recorded", "firm.notified_stop", "firm.notified_deletion", "lead.held_stop", "dnc.cleared", "lead.status_changed", "lead.move_reason", "lead.spam_cleared", "alert.settings", "license.verified", "license.revoked", "license.task_closed",
+  "call.matched",
+  "conversion.exported",
 ] as const satisfies readonly AuditAction[];
 export const ACTIVITY_LIMIT = 100;
 
@@ -69,6 +71,8 @@ export function describe(events: AuditEvent[], who: (actor: string) => string, f
       case "dnc.cleared": title = "Do-not-contact lifted"; change = label(STOP_LIFT_VERIFICATIONS, d.verification); break;
       case "firm.notified_deletion": title = "Firm notified"; change = "The person asked us to delete their details"; break;
       case "lead.outcome_recorded": title = d.outcome === "asked_to_stop" ? "Asked us to stop" : "Says they have a lawyer"; if (d.left === "with_firm") change = "Left with the firm"; break;
+      case "call.matched": title = "Called a tracked number"; change = `${label({ lsa: "Local Services", google_ads: "Google Ads", meta: "Meta", organic: "Organic search", gbp: "Google Business Profile", other: "Other" }, d.channel)}, ${d.answered === "yes" ? "answered" : "missed"}`; break;
+      case "conversion.exported": title = "Sent to Google Ads file"; change = `${label({ qualified: "Lead qualified", accepted: "Firm accepted", signed: "Case signed" }, d.event)}${d.again ? " (again)" : ""}`; break;
       case "lead.warm_call_done": title = "Warm call done"; change = "Waiting for the firm to open"; break;
       case "lead.status_changed": title = `Status: ${label(STATUS_LABEL, d.from)} → ${label(STATUS_LABEL, d.to)}`; break;
       case "lead.move_reason": title = "Reason for the move"; change = label(REASONS, d.reason); break;
