@@ -3,6 +3,7 @@ import Link from "next/link";
 import { use, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ActivityCard } from "@/components/ActivityCard";
+import { FirmRouting } from "@/components/FirmRouting";
 import { CoverageCard } from "@/components/CoverageCard";
 import { TermsCard } from "@/components/TermsCard";
 import { ReceivingBadge, ReceivingSwitch } from "@/components/ReceivingSwitch";
@@ -20,6 +21,7 @@ export default function Firm({ params }: { params: Promise<{ id: string }> }) {
   const [pause, setPause] = useState<Pause | null>(null);
   const [admin, setAdmin] = useState(false);
   const [missing, setMissing] = useState(false);
+  const [saves, setSaves] = useState(0); // refreshes the activity list after a change made in another card
 
   const load = useCallback(async () => {
     const { status, data } = await api<{ attorneys: Attorney[]; paused?: Record<string, Pause> }>("/api/v1/attorneys");
@@ -57,8 +59,9 @@ export default function Firm({ params }: { params: Promise<{ id: string }> }) {
           await load();
           return r.status === 200;
         }} />
+        {admin && <FirmRouting key={`${a.active}|${pause?.at ?? ""}`} firmId={a.id} onSaved={() => setSaves((x) => x + 1)} />}
         {admin && <TermsCard firmId={a.id} />}
-        {admin && <ActivityCard key={JSON.stringify([a, pause])} of="firm" id={a.id} />}
+        {admin && <ActivityCard key={JSON.stringify([a, pause, saves])} of="firm" id={a.id} />}
         <Card size="sm"><CardContent className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">Account</h2><Badge variant="secondary">{a.active ? "On" : "Off"}</Badge></div>
           <p className="text-muted-foreground">{[a.contactName, a.phone, a.email].filter(Boolean).join(" · ") || "No contact details."}</p>

@@ -66,6 +66,7 @@ export function ReferralCard({ lead, onChanged, startOpen = false, onCancel }: {
   const [method, setMethod] = useState("manual");
   const [note, setNote] = useState("");
   const [msg, setMsg] = useState("");
+  const [warn, setWarn] = useState<{ attorneyId: string; warnings: string[] } | null>(null); // for the firm it was raised on
   const [alsoReason, setAlsoReason] = useState("");
   const [needsReason, setNeedsReason] = useState(false);
 
@@ -81,9 +82,11 @@ export function ReferralCard({ lead, onChanged, startOpen = false, onCancel }: {
 
   const toggle = (f: ShareableField) => setFields((s) => (s.includes(f) ? s.filter((x) => x !== f) : [...s, f]));
 
-  async function send() {
+  async function send(confirm = false) {
     setMsg("Sending…");
-    const { status, data } = await api<{ error?: string }>(`/api/v1/leads/${lead.id}/referrals`, { method: "POST", body: JSON.stringify({ attorneyId, fields, method, note, alsoReason: needsReason ? alsoReason : "" }) });
+    const { status, data } = await api<{ error?: string; warnings?: string[] }>(`/api/v1/leads/${lead.id}/referrals`, { method: "POST", body: JSON.stringify({ attorneyId, fields, method, note, confirm, alsoReason: needsReason ? alsoReason : "" }) });
+    if (data.error === "firm_unavailable") { setMsg(""); setWarn({ attorneyId, warnings: data.warnings ?? [] }); return; }
+    setWarn(null);
     if (data.error === "live_with_another_firm") setNeedsReason(true);
     if (status === 201) { setOpen(false); setNote(""); setMsg(""); setNeedsReason(false); setAlsoReason(""); await load(); onChanged(); }
     else setMsg(({ duplicate_case: "This person is already with a firm through another request. If it is someone else, an admin can separate them under Same person.", already_referred: "This firm already has this lead.", live_with_another_firm: "Another firm already holds this lead. An admin can send it to this firm too, with a reason.", reason_has_contact: "Leave contact details out of the reason.", forbidden: "Only an admin can send a lead to a second firm.", do_not_contact: "This person asked us to stop contacting them (DNC).", consent_required: "No stored consent for this lead.", possible_spam: REFER_BLOCK_TEXT.possible_spam, already_represented: "This person already has a lawyer.", not_qualified: REFER_BLOCK_TEXT.not_qualified, ai_review_required: "Review the AI suggestion on this lead first.", attorney_inactive: "That firm's account is off.", attorney_paused: "That firm is paused and is not receiving leads.", terms_not_accepted: "That firm has not accepted its current terms.", attorney_not_a_match: "That attorney does not cover this lead." } as Record<string, string>)[data.error ?? ""] ?? "Could not record the referral.");
@@ -125,9 +128,16 @@ export function ReferralCard({ lead, onChanged, startOpen = false, onCancel }: {
             <NativeSelect value={method} onChange={(e) => setMethod(e.target.value)} className="w-full [&>select]:min-h-11 [&>select]:text-base">{REFERRAL_METHODS.map((m) => <NativeSelectOption key={m}>{m}</NativeSelectOption>)}</NativeSelect></Label>
           <Label className="flex flex-col items-stretch gap-1 font-normal"><span className="text-muted-foreground">Note (optional)</span><Input value={note} onChange={(e) => setNote(e.target.value)} className="min-h-11 text-base" /></Label>
           <p className="text-xs text-slate-500">This records exactly the {fields.length} selected fields as shared now. It does not send anything by itself.</p>
+          <p className="text-xs text-slate-500">Business hours and lead caps only hold back automatic assignment, not what you send here.</p>
+          {warn && warn.attorneyId === attorneyId && (
+            <div role="alert" className="rounded-lg bg-amber-100 p-2 text-sm text-amber-900">
+              <p className="font-medium">This firm would not get a lead automatically right now: {warn.warnings.join(", ")}.</p>
+              <Button variant="outline" className="mt-2 min-h-11 bg-white" onClick={() => void send(true)}>Send anyway</Button>
+            </div>
+          )}
           {needsReason && <Label className="flex flex-col items-stretch gap-1 font-normal"><span className="text-muted-foreground">Why send to another firm too? (recorded)</span><Input value={alsoReason} onChange={(e) => setAlsoReason(e.target.value)} className="min-h-11 text-base" /></Label>}
           {msg && <p role="status" className="text-sm">{msg}</p>}
-          <div className="flex gap-2"><Button disabled={!attorneyId || fields.length === 0 || (needsReason && !alsoReason.trim())} onClick={send} className="min-h-11 px-4">{needsReason ? "Send to another firm too" : "Record referral"}</Button><Button variant="outline" onClick={() => { setOpen(false); onCancel?.(); }} className="min-h-11">Cancel</Button></div>
+          <div className="flex gap-2"><Button disabled={!attorneyId || fields.length === 0 || (needsReason && !alsoReason.trim())} onClick={() => void send()} className="min-h-11 px-4">{needsReason ? "Send to another firm too" : "Record referral"}</Button><Button variant="outline" onClick={() => { setOpen(false); onCancel?.(); }} className="min-h-11">Cancel</Button></div>
         </div>
       )}
 

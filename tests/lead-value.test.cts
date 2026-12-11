@@ -74,7 +74,7 @@ test("name, phone, language and city cannot change the value", () => {
 test("only staff screens import it", () => {
   const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]));
   const users = files("src").filter((f) => /\.tsx?$/.test(f) && /value\/(lead-value|lead-score|calibration|score-config)|components\/LeadValue/.test(readFileSync(f, "utf8"))).sort();
-  assert.deepEqual(users.filter((f) => !f.startsWith("src/lib/value/")), ["src/app/api/v1/reports/score/route.ts", "src/app/leads/[id]/page.tsx", "src/app/page.tsx", "src/app/reports/score/page.tsx", "src/components/LeadBoard.tsx", "src/components/LeadValue.tsx", "src/components/LeadViews.tsx"]);
+  assert.deepEqual(users.filter((f) => !f.startsWith("src/lib/value/")), ["src/app/api/v1/reports/score/route.ts", "src/app/leads/[id]/page.tsx", "src/app/page.tsx", "src/app/reports/score/page.tsx", "src/components/LeadBoard.tsx", "src/components/LeadValue.tsx", "src/components/LeadViews.tsx", "src/lib/routing/gaps.ts", "src/lib/routing/warm-calls.ts"]); // staff only: gap tier counts (never exported) and the warm-call order
 });
 
 test("do-not-contact and possible-spam leads are held out of the callback queue", () => {

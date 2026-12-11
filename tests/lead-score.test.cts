@@ -9,6 +9,8 @@ import { parseIntake } from "../src/lib/validate";
 import { GET as report } from "../src/app/api/v1/reports/score/route";
 import { calibration } from "../src/lib/value/calibration";
 import { callbackOrder, leadScore } from "../src/lib/value/lead-score";
+import { processLead, routingRecords, WAITING } from "../src/lib/routing/router";
+import { warmCalls } from "../src/lib/routing/warm-calls";
 import { WEIGHTS } from "../src/lib/value/score-config";
 import type { Lead, Referral } from "../src/lib/types";
 
@@ -48,6 +50,22 @@ test("next to call: long wait, then deadline, then score x value tier", () => {
   const strongSmall = lead({}, 2), weakBig = lead({ injured: "no", otherPartyType: "company", accidentDate: "2026-03-01" }, 3), strongBig = lead({ otherPartyType: "company" }, 1);
   const urgent = lead({ state: "TN", accidentDate: "2026-01-10" }, 1), waiting = lead({ injured: "no" }, 45);
   assert.deepEqual(callbackOrder([weakBig, strongSmall, strongBig, urgent, waiting], NOW).map((l) => l.id), [waiting, urgent, strongBig, strongSmall, weakBig].map((l) => l.id));
+});
+
+test("Warm calls use the same order: the stronger lead of the same age is called first", async () => {
+  const held = async (phone: string, o: Record<string, unknown>) => {
+    const p = parseIntake({ name: `FAKE Warm ${phone}`, phone, consent: true, consentVersion: "2026-12-v1", lang: "en", accidentType: "Car Accidents", date: new Date().toISOString().slice(0, 10), injured: "yes", represented: "no", fault: "no", source: { practice: "car-accidents", state: "SC", lang: "en" }, ...o });
+    assert.ok(p.ok);
+    return store.create(p.value, "website", { ip: "", userAgent: "" });
+  };
+  const weak = await held("(864) 555-0171", { injured: "no" }), strong = await held("(864) 555-0172", { treatment: "yes", email: "s@example.com" });
+  // Put both on hold the way a closed firm would.
+  for (const l of [weak, strong]) {
+    await processLead(l.id);
+    Object.assign(routingRecords().find((r) => r.leadId === l.id)!, { queue: WAITING, retryAt: new Date(Date.now() + 3600_000).toISOString(), retryTz: "America/New_York" });
+  }
+  const order = (await warmCalls()).map((x) => x.leadId).filter((id) => id === weak.id || id === strong.id);
+  assert.deepEqual(order, [strong.id, weak.id]);
 });
 
 test("using the chat is recorded once and counts", async () => {
