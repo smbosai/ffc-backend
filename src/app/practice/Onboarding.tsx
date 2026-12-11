@@ -39,7 +39,7 @@ export function Onboarding({ onChanged }: { onChanged: () => Promise<void> }) {
 
   async function step(body: object) {
     const r = await practiceApi("/onboarding", { method: "POST", body: JSON.stringify(body) });
-    setMsg(r.status === 200 ? "" : "Check the fields and try again.");
+    setMsg(r.status === 200 ? "" : (r.data as { error?: string }).error === "email_taken" ? "That email belongs to another account." : "Check the fields and try again.");
     await load(); await onChanged();
   }
   const profileForm = (button: string) => (

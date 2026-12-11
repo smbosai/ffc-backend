@@ -122,7 +122,7 @@ test("a licence covers only its own state", async () => {
 test("done means it receives: a signed-up, approved firm gets an automatic lead in its licensed state", async () => {
   const f = await signUp("signup-routed@example.com");
   const profile = (email: string) => step(req(f.token, { step: "profile", firm: "FAKE Routed Firm", contactName: "FAKE Owner", phone: "5550100199", email }));
-  assert.equal((await profile("signup-owner@example.com")).status, 422); // another firm's login
+  assert.equal((await profile("signup-owner@example.com")).status, 409); // another firm's login
   assert.equal((await profile("signup-routed@example.com")).status, 200);
   await step(req(f.token, { step: "coverage", states: ["SC"], languages: ["en"], allAccidentTypes: true }));
   await decide(req("dev-token", { approve: true, requestedAt: onboardingOf(f.id)!.request!.requestedAt, licences: [{ ...LICENCE, state: "SC" }] }), ctx(f.id));

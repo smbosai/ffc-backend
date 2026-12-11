@@ -37,7 +37,7 @@ const note = (actor: PracticeActor, step: string) =>
   store.record({ leadId: null, actor: `practice:${actor.memberId}`, action: "onboarding.step", detail: { attorneyId: actor.practiceId, step } });
 
 /** One step by the firm's owner. The firm id always comes from the session. */
-export async function ownerStep(actor: PracticeActor, b: Record<string, unknown>): Promise<"ok" | "invalid" | "not_found" | "already_approved"> {
+export async function ownerStep(actor: PracticeActor, b: Record<string, unknown>): Promise<"ok" | "invalid" | "email_taken" | "not_found" | "already_approved"> {
   const o = onboardingOf(actor.practiceId);
   if (!o) return "not_found";
   if (b.step === "profile") {
@@ -45,7 +45,7 @@ export async function ownerStep(actor: PracticeActor, b: Record<string, unknown>
     if (!r.ok || !r.value.firm || !r.value.phone) return "invalid";
     const { firm, contactName, phone, email } = r.value as AttorneyInput;
     const address = email?.toLowerCase() ?? "";
-    if (address && emailTaken(address) && !members(actor.practiceId).some((m) => m.email === address)) return "invalid"; // someone else's login
+    if (address && emailTaken(address) && !members(actor.practiceId).some((m) => m.email === address)) return "email_taken"; // someone else's login
     // FaultFreeClaims approved this firm by its name and contact, so after that a change waits for an admin.
     if (o.approvedAt) {
       o.profileChange = { firm, contactName, phone, email, requestedAt: new Date().toISOString() };
