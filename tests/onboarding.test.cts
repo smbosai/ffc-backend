@@ -20,7 +20,7 @@ const PASSWORD = "sample-password-1";
 const LICENCE = { state: "AL", holder: "FAKE Attorney", number: "FAKE-0001", verifiedOn: "2026-01-02", via: "FAKE state bar lookup" };
 let people = 0;
 const lead = async (state = "AL") => {
-  const l = await store.create({ name: "FAKE Signup Person", phone: `55503001${String(++people).padStart(2, "0")}`, email: "", bestTime: "", accidentType: "Car Accidents", date: "", where: "", description: "", policeReport: "", injured: "yes", treatment: "", fault: "no", represented: "no", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state, city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
+  const l = await store.create({ name: "FAKE Signup Person", phone: `55503001${String(++people).padStart(2, "0")}`, email: "", bestTime: "", accidentType: "Car Accidents", date: new Date().toISOString().slice(0, 10), where: "", description: "", policeReport: "", injured: "yes", treatment: "", fault: "no", represented: "no", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state, city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
   await store.setStatus(l.id, "qualified", "t");
   return l.id;
 };
@@ -114,4 +114,20 @@ test("a licence covers only its own state", async () => {
   assert.equal(await refer(f.id, "MS"), "no_license");
   assert.equal((await decide(req("dev-token", { licence: { ...LICENCE, state: "MS" } }), ctx(f.id))).status, 200);
   assert.equal(typeof (await refer(f.id, "MS")), "object");
+});
+
+test("done means it receives: a signed-up, approved firm gets an automatic lead in its licensed state", async () => {
+  const f = await signUp("signup-routed@example.com");
+  const profile = (email: string) => step(req(f.token, { step: "profile", firm: "FAKE Routed Firm", contactName: "FAKE Owner", phone: "5550100199", email }));
+  assert.equal((await profile("signup-owner@example.com")).status, 422); // another firm's login
+  assert.equal((await profile("signup-routed@example.com")).status, 200);
+  await step(req(f.token, { step: "coverage", states: ["SC"], languages: ["en"], allAccidentTypes: true }));
+  await decide(req("dev-token", { approve: true, requestedAt: onboardingOf(f.id)!.request!.requestedAt, licences: [{ ...LICENCE, state: "SC" }] }), ctx(f.id));
+  await acceptTermsInPortal(f);
+  await step(req(f.token, { step: "2fa" }));
+  assert.equal(status(onboardingOf(f.id)!).done, true);
+  const id = await lead("SC");
+  await store.setStatus(id, "new", "t");
+  const routed = await processLead(id);
+  assert.deepEqual([routed?.queue, routed?.attorneyId], ["", f.id]);
 });

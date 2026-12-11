@@ -6,7 +6,7 @@ import { licencesOf, requireLicences, saveLicence, type Licence } from "../licen
 import { profileOf, setProfile } from "../routing/router";
 import { store } from "../store";
 import { parseAttorney, type AttorneyInput } from "../validate";
-import { createFirstOwner, emailTaken, type PracticeActor } from "./store";
+import { createFirstOwner, emailTaken, members, type PracticeActor } from "./store";
 
 export interface CoverageRequest { states: string[]; accidentTypes: string[]; allAccidentTypes: boolean; languages: string[]; requestedAt: string }
 export interface Onboarding {
@@ -45,6 +45,8 @@ export async function ownerStep(actor: PracticeActor, b: Record<string, unknown>
     const r = parseAttorney({ firm: b.firm, contactName: b.contactName, phone: b.phone, email: b.email }, true);
     if (!r.ok || !r.value.firm || !r.value.phone) return "invalid";
     const { firm, contactName, phone, email } = r.value as AttorneyInput;
+    const address = email?.toLowerCase() ?? "";
+    if (address && emailTaken(address) && !members(actor.practiceId).some((m) => m.email === address)) return "invalid"; // someone else's login
     // FaultFreeClaims approved this firm by its name and contact, so after that a change waits for an admin.
     if (o.approvedAt) {
       o.profileChange = { firm, contactName, phone, email, requestedAt: new Date().toISOString() };
