@@ -17,9 +17,11 @@ import { clickIdCutoff } from "./click-ids";
 import { answersProof, consentProof, dncHash } from "./consent-proof";
 import type { AttorneyInput, IntakeInput, QualifierPatch } from "./validate";
 import { practiceSlug } from "./practices";
-import { matchAttorneys } from "./referrals";
+import { covers, firmBlock } from "./referrals";
 import type { IntakeMeta, LeadStore } from "./store";
 import { iso, toAttorney, toLead, toReferral } from "./repo/rows";
+import { firmRepo } from "./repo/firm";
+import { termsRepo } from "./repo/terms";
 import { lockCase, releaseAll, revokeReferral, sendReferral } from "./repo/referrals";
 import { contactMatches, leadsCase, linkNewLead, mergeCases, unmergeFromCase } from "./repo/duplicates";
 import { sameName } from "./duplicates";
@@ -375,7 +377,19 @@ export class DbStore implements LeadStore {
     await db().insert(auditEvents).values({ leadId: null, actor, action: "attorney.updated", detail: firmAudit(before, patch) });
     return toAttorney(a);
   }
-  async matches(lead: Lead) { return matchAttorneys(await this.attorneys(), lead); }
+  async firmStanding(lead: Lead) {
+    const fit = (await this.attorneys()).filter((a) => covers(a, lead));
+    return withTxDb(async (d) => {
+      const out = [];
+      for (const a of fit) {
+        const mine = firmRepo(d as unknown as Db, a.id);
+        const can = { paused: Boolean(await mine.pause()), terms: (await termsRepo(d as unknown as Db, a.id).acceptedVersion()) !== null, licensed: await mine.licenceOk(lead.state) };
+        out.push({ attorney: a, block: firmBlock(a, lead, can) });
+      }
+      return out;
+    });
+  }
+  async matches(lead: Lead) { return (await this.isDoNotContact(lead.phone)) ? [] : (await this.firmStanding(lead)).filter((x) => !x.block).map((x) => x.attorney); }
   async refer(leadId: string, attorneyId: string, actor: string, o: { fields: ShareableField[] | null; method: ReferralMethod; note: string; alsoReason?: string }) {
     if (DB_REFERRAL_GUARDS_MISSING.length) return "referrals_off" as const;
     if (!uuidRe.test(leadId)) return "no_lead" as const;

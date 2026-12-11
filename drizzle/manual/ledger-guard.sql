@@ -20,6 +20,17 @@ CREATE TRIGGER charges_no_truncate BEFORE TRUNCATE ON charges FOR EACH STATEMENT
 CREATE OR REPLACE FUNCTION ffc_invoice_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'DELETE' AND current_user = 'ffc_maintenance' THEN RETURN OLD; END IF;
+  IF TG_OP = 'UPDATE' THEN
+    -- Credit notes are only ever added. Which later invoice used one (appliedTo) is the only thing that may change.
+    IF EXISTS (SELECT 1 FROM jsonb_array_elements(OLD.credit_notes) WITH ORDINALITY AS o(note, n)
+               WHERE (NEW.credit_notes -> (o.n::int - 1)) - 'appliedTo' IS DISTINCT FROM o.note - 'appliedTo')
+    THEN RAISE EXCEPTION 'an issued credit note is never changed or removed'; END IF;
+    -- draft -> issued or void; issued -> paid or void; paid and void stay.
+    IF NEW.status <> OLD.status AND NOT ((OLD.status = 'draft' AND NEW.status IN ('issued', 'void')) OR (OLD.status = 'issued' AND NEW.status IN ('paid', 'void')))
+    THEN RAISE EXCEPTION 'an invoice cannot go from % to %', OLD.status, NEW.status; END IF;
+    IF NEW.paid_at IS DISTINCT FROM OLD.paid_at AND NOT (OLD.status = 'issued' AND NEW.status = 'paid')
+    THEN RAISE EXCEPTION 'the paid date is set only when an invoice is paid'; END IF;
+  END IF;
   IF TG_OP = 'UPDATE' AND NEW.id = OLD.id AND (OLD.number = '' OR (NEW.id, NEW.attorney_id, NEW.firm, NEW.period, NEW.number, NEW.lines, NEW.due_on, NEW.issued_at, NEW.created_at)
      IS NOT DISTINCT FROM (OLD.id, OLD.attorney_id, OLD.firm, OLD.period, OLD.number, OLD.lines, OLD.due_on, OLD.issued_at, OLD.created_at))
   THEN RETURN NEW; END IF;
