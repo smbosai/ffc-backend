@@ -9,7 +9,7 @@ const TEST_ONLY = "@electric-sql/pglite";
 const files = (dir: string): string[] => readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? files(join(dir, n)) : [join(dir, n)]));
 
 test("test-only packages are dev dependencies, pinned, and never imported by the app", () => {
-  assert.equal((pkg.devDependencies as Record<string, string>)[TEST_ONLY], "0.6.3");
+  assert.equal((pkg.devDependencies as Record<string, string>)[TEST_ONLY], "0.6.1");
   assert.equal(TEST_ONLY in pkg.dependencies, false);
   const root = join(__dirname, "..");
   const shipped = [...files(join(root, "src")), ...files(join(root, "scripts")), join(root, "next.config.ts"), join(root, "drizzle.config.ts")];
