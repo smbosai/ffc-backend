@@ -205,6 +205,14 @@ test("an owner manages only their own team, invites only by email, and a firm ke
   assert.equal(await patch(owner, boss.id, false), 409, "the last owner stays");
   assert.equal(await patch(owner, junior.id, false), 200);
   assert.equal((await R.list.GET(as(intake))).status, 401);
+  // An owner who is removed cannot come back through an invite they sent before.
+  const second = await person(firm, "team-second@example.com", "owner");
+  await withMail(true, async (sent) => {
+    assert.equal((await invite(second, "spare@example.com", "owner")).status, 201);
+    assert.equal(await patch(owner, (await idOf("team-second@example.com")).id, false), 200);
+    const { acceptFirmInvite } = require("../src/lib/practice/db-invites") as typeof import("../src/lib/practice/db-invites");
+    assert.equal(await acceptFirmInvite(sent[0].text.match(/invite#([\w-]+)/)![1], PASSWORD), "gone");
+  });
   assert.equal((await idOf("rival-owner@example.com")).active, true);
 });
 

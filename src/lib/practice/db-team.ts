@@ -1,9 +1,9 @@
 // A firm's own people, with a database. Every function takes the firm id from the signed-in owner (or, for FFC admins,
 // from the address) and matches user.firmId AND role "firm": a staff account or another firm's person is "not found".
 import { randomBytes } from "node:crypto";
-import { and, desc, eq, gt, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, like, ne, sql } from "drizzle-orm";
 import { db, withTxDb } from "@/db";
-import { account, attorneys, auditEvents, session, user } from "@/db/schema";
+import { account, attorneys, auditEvents, session, user, verification } from "@/db/schema";
 import { accountMailOn, mailFirmPasswordReset, RESET_LINK_HOURS, type MailResult } from "../account-mail";
 import { getAuth, revokeResetLinks, revokeTrustedDevices } from "../auth";
 import type { AuditAction } from "../types";
@@ -26,7 +26,11 @@ export async function setFirmMemberActive(actor: PracticeActor, memberId: string
       if (!other) return "last_owner" as const;
     }
     await tx.update(user).set({ active, updatedAt: new Date() }).where(person(firm, memberId));
-    if (!active) await tx.delete(session).where(eq(session.userId, memberId));
+    if (!active) {
+      await tx.delete(session).where(eq(session.userId, memberId));
+      // Invites they sent die with them, and stay dead if they come back.
+      await tx.delete(verification).where(and(like(verification.identifier, "firm-invite:%"), sql`(${verification.value})::jsonb ->> 'invitedBy' = ${`practice:${memberId}`}`));
+    }
     await tx.insert(auditEvents).values({ leadId: null, actor: `practice:${actor.memberId}`, action: active ? "practice.member_reactivated" : "practice.member_deactivated", detail: { attorneyId: firm, memberId } });
     return "ok" as const;
   }));

@@ -12,7 +12,7 @@ import { mailFirmInvite } from "../account-mail";
 import type { MemberRole } from "./store";
 
 const identifier = (token: string) => `firm-invite:${createHash("sha256").update(token).digest("hex")}`;
-type Invite = { firmId: string; email: string; name: string; role: MemberRole; emailed: boolean };
+type Invite = { firmId: string; email: string; name: string; role: MemberRole; emailed: boolean; invitedBy: string };
 const HOURS = 48;
 
 /**
@@ -26,7 +26,7 @@ export async function inviteFirmUser(firmId: string, i: { email: string; name: s
   const [taken] = await db().select({ role: user.role }).from(user).where(eq(user.email, email));
   if (taken && taken.role !== "none") return "email_taken";
   const token = randomBytes(32).toString("base64url"), id = randomUUID();
-  const invite: Invite = { firmId, email, name: i.name, role: i.role, emailed: false };
+  const invite: Invite = { firmId, email, name: i.name, role: i.role, emailed: false, invitedBy: staffId };
   await db().insert(verification).values({ id, identifier: identifier(token), value: JSON.stringify(invite), expiresAt: new Date(Date.now() + HOURS * 3600_000) });
   await db().insert(auditEvents).values({ leadId: null, actor: staffId, action: "practice.invited", detail: { attorneyId: firmId, role: i.role } });
   const mail = await mailFirmInvite(email, token);
