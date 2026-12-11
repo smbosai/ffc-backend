@@ -18,7 +18,7 @@ const { runDbSweep } = require("../src/lib/alerts/db-sweep") as typeof import(".
 const { alertPrefs, spendLinkDb } = require("../src/lib/repo/alerts") as typeof import("../src/lib/repo/alerts");
 const { DEFAULT_PREFS } = require("../src/lib/alerts/prefs") as typeof import("../src/lib/alerts/prefs");
 const { makeLink } = require("../src/lib/alerts/links") as typeof import("../src/lib/alerts/links");
-const { mockNotifier } = require("../src/lib/alerts/notifier") as typeof import("../src/lib/alerts/notifier");
+const { firmNotifier, mockNotifier } = require("../src/lib/alerts/notifier") as typeof import("../src/lib/alerts/notifier");
 const { flushOutbox, lateAssignments, waitingDb } = require("../src/lib/repo/sweep") as typeof import("../src/lib/repo/sweep");
 const { firmRepo } = require("../src/lib/repo/firm") as typeof import("../src/lib/repo/firm");
 const { firmReferrals, sendReferral } = require("../src/lib/repo/referrals") as typeof import("../src/lib/repo/referrals");
@@ -172,14 +172,15 @@ test("the cron endpoint runs the database sweeper and leaves a heartbeat", async
   assert.equal(await beatState("sweep"), "ok");
 });
 
-test("recipients are that firm's own active accounts, nobody else's", async () => {
+test("recipients are that firm's own active, verified accounts, nobody else's", async () => {
   const a = await firm("FAKE People A"), b = await firm("FAKE People B");
-  const person = (id: string, firmId: string, firmRole: string, active = true) =>
-    env.db.insert(schema.user).values({ id, name: id, email: `${id}@example.test`, role: "firm", firmId, firmRole, active });
+  const person = (id: string, firmId: string, firmRole: string, active = true, emailVerified = true) =>
+    env.db.insert(schema.user).values({ id, name: id, email: `${id}@example.test`, role: "firm", firmId, firmRole, active, emailVerified });
   await person("p-a-owner", a, "owner");
   await person("p-a-staff", a, "staff");
   await person("p-a-left", a, "staff", false);
   await person("p-b-owner", b, "owner");
+  await person("p-a-unverified", a, "staff", true, false);
   assert.deepEqual((await firmRecipients(db, a)).map((m) => [m.id, m.role]).sort(), [["p-a-owner", "owner"], ["p-a-staff", "staff"]]);
 });
 
@@ -199,4 +200,33 @@ test("more than 500 due at once: every one is reminded and flagged, and the take
   assert.equal(refs.filter((r) => seen.has(r.id)).length, n);
   const again = await runDbSweep(now, false);
   assert.deepEqual([again.reminded, again.staffAlerted], [0, 0]);
+});
+
+test("real email: only with both settings, one request per verified member, no lead details, refused ones retried", async (t) => {
+  await env.db.delete(schema.alertOutbox);
+  const calls: { url: string; auth: string; body: { from: string; to: string; subject: string; text: string } }[] = [];
+  let status = 500;
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    calls.push({ url, auth: (init.headers as Record<string, string>).authorization, body: JSON.parse(init.body as string) });
+    return new Response("{}", { status });
+  });
+  t.after(() => { delete process.env.RESEND_API_KEY; delete process.env.FFC_FIRM_ALERT_FROM; });
+  process.env.RESEND_API_KEY = "stub-not-a-key";
+  assert.equal(firmNotifier().name, "mock"); // no sender address yet
+  const now = Date.now(), r = await send("staff-1", 0, now);
+  await env.db.insert(schema.user).values([
+    { id: "p-real", name: "x", email: "real@example.test", role: "firm", firmId: r.firm, firmRole: "owner", emailVerified: true },
+    { id: "p-unproven", name: "y", email: "unproven@example.test", role: "firm", firmId: r.firm, firmRole: "staff" },
+  ]);
+  await runDbSweep(now, false);
+  assert.equal(calls.length, 0);
+  process.env.FFC_FIRM_ALERT_FROM = "alerts@example.test";
+  assert.equal((await runDbSweep(now, false)).sent, 0); // refused
+  status = 200;
+  assert.equal((await runDbSweep(now + 3 * MIN, false)).sent, 1);
+  assert.equal((await runDbSweep(now + 4 * MIN, false)).sent, 0);
+  const m = calls.at(-1)!;
+  assert.deepEqual([m.url, m.auth, m.body.from, m.body.to], ["https://api.resend.com/emails", "Bearer stub-not-a-key", "alerts@example.test", "real@example.test"]);
+  assert.match(m.body.text, /New Car Accidents lead in FL\. Open: https:\/\/app\.example\.test\/practice#o=/);
+  assert.doesNotMatch(JSON.stringify(calls.map((c) => c.body)), /FAKE Sweep|FAKE story|555019|unproven/);
 });

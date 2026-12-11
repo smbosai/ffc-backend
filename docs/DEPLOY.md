@@ -155,8 +155,10 @@ Vercel sends `Authorization: Bearer $CRON_SECRET` by itself when the variable is
 - **Sweeper (`/api/v1/cron/sweep`, every minute, needs Pro): schedule** once the alert tables' migration is applied:
   `{ "path": "/api/v1/cron/sweep", "schedule": "* * * * *" }`. It reminds at 5 minutes, flags staff at 10, and (only
   while auto-assign is on, which it is not with a database) takes an unanswered router assignment back at 15. Safe to run
-  twice. **It does not email anyone yet:** there is no real sender. Staff see who has not answered on `/alerts`. A real sender also needs `FFC_ALERT_LINK_SECRET`, an https `FFC_APP_URL` and
-  `FFC_OPS_ALERT_EMAIL`.
+  twice. Firm emails go out only when `RESEND_API_KEY`, `FFC_FIRM_ALERT_FROM` (a verified sender), `FFC_ALERT_LINK_SECRET`
+  (long, random) and an https `FFC_APP_URL` are all set; until then `/alerts` and `/ops` say firms are not being emailed.
+  The 10-minute staff email goes to `FFC_OPS_ALERT_EMAIL`. Only members with a **verified** email address are written to.
+  Turn click and open tracking **off** for the sending domain in Resend, so the one-tap link is not rewritten. No texts.
 
 ## 7. The website
 **Check first, today:** the website's pushed `origin/main` (as last fetched) has an `/api/lead` that **logs the whole

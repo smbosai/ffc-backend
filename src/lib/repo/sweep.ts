@@ -4,7 +4,7 @@
 import { and, eq, gt, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { alertOutbox, attorneys, auditEvents, leads, referralAlerts, referrals } from "../../db/schema";
 import { LINK_MINUTES, makeLink } from "../alerts/links";
-import { firmSmsOn, type Message, type Notifier } from "../alerts/notifier";
+import type { Message, Notifier } from "../alerts/notifier";
 import { onDuty } from "../alerts/prefs";
 import { PRACTICES } from "../practices";
 import { alertPrefs } from "./alerts";
@@ -68,7 +68,7 @@ export interface Recipient { id: string; email: string; role: "owner" | "staff";
 export interface Sender { notifier: Notifier; members: (attorneyId: string) => Promise<Recipient[]>; staffEmail: string }
 
 /** Why nothing can go out right now; "" if it can. Queued alerts wait, and are dropped once the firm has answered. */
-export const cannotSend = (n: Notifier) => (n.name === "mock" ? "no email sender yet" : !process.env.FFC_ALERT_LINK_SECRET ? "FFC_ALERT_LINK_SECRET is not set" : !/^https:\/\//.test(process.env.FFC_APP_URL ?? "") ? "FFC_APP_URL is not https" : "");
+export const cannotSend = (n: Notifier) => (n.name === "mock" ? "email is not configured (RESEND_API_KEY and FFC_FIRM_ALERT_FROM)" : !process.env.FFC_ALERT_LINK_SECRET ? "FFC_ALERT_LINK_SECRET is not set" : !/^https:\/\//.test(process.env.FFC_APP_URL ?? "") ? "FFC_APP_URL is not https" : "");
 
 export async function flushOutbox(db: Db, s: Sender, now = Date.now()): Promise<number> {
   if (cannotSend(s.notifier)) return 0;
@@ -101,8 +101,7 @@ export async function flushOutbox(db: Db, s: Sender, now = Date.now()): Promise<
           for (const m of active) {
             const p = await prefs.of(m.id);
             if (!onDuty(p, now)) continue;
-            if (p.email) await send(`${m.id}:email`, { channel: "email", to: m.email, text: body(m.id) });
-            if (p.sms && p.phone && firmSmsOn()) await send(`${m.id}:sms`, { channel: "sms", to: p.phone, text: body(m.id) });
+            if (p.email) await send(`${m.id}:email`, { channel: "email", to: m.email, text: body(m.id) }); // texts: off (counsel)
           }
           // Nobody on duty or reachable: every active owner, so a lead is never silent.
           if (!done.size) for (const m of active.filter((a) => a.role === "owner")) await send(`${m.id}:email`, { channel: "email", to: m.email, text: body(m.id) });

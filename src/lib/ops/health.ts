@@ -1,6 +1,7 @@
 // "No lost leads": checks that run every minute and tell staff when something has stopped. Alerts carry lead ids and
 // counts only, never a name, number or anything a person told us. One alert per condition per hour.
 import { deliver } from "../alerts/notifier";
+import { resendEmail } from "../alerts/resend";
 import { routingRecords } from "../routing/router";
 import { localTime } from "../routing/schedule";
 import { store } from "../store";
@@ -84,8 +85,7 @@ async function firstThisHour(condition: string) {
 async function email(text: string) {
   const key = process.env.RESEND_API_KEY, to = process.env.FFC_OPS_ALERT_EMAIL, from = process.env.FFC_OPS_ALERT_FROM;
   if (!key || !to || !from) return;
-  const res = await fetch("https://api.resend.com/emails", { method: "POST", signal: AbortSignal.timeout(5000), headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ from, to, subject: "FaultFreeClaims alert", text }) });
-  if (!res.ok) console.error("!!! ops: the alert email was refused", res.status);
+  await resendEmail(from, to, "FaultFreeClaims alert", text).catch((e: unknown) => console.error("!!! ops: the alert email was not sent", e instanceof Error ? e.message : ""));
 }
 
 export interface Alert extends Problem { at: string }

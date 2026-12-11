@@ -8,12 +8,12 @@ import type { Db } from "../repo/firm";
 import { cannotSend, flushOutbox, lateAssignments, sweepSteps, waitingDb, type Sender } from "../repo/sweep";
 import { autoAssignOn, release } from "../routing/router";
 import { store } from "../store";
-import { notifier } from "./notifier";
+import { firmNotifier } from "./notifier";
 
 const plain = () => db() as unknown as Db; // single statements
 
 /** `reassign`: only while auto-assign is on. Reminders and staff alerts always run. */
-export async function runDbSweep(now = Date.now(), reassign = autoAssignOn(), sender: Sender = { notifier: notifier(), members: (id) => firmRecipients(plain(), id), staffEmail: process.env.FFC_OPS_ALERT_EMAIL ?? "" }) {
+export async function runDbSweep(now = Date.now(), reassign = autoAssignOn(), sender: Sender = { notifier: firmNotifier(), members: (id) => firmRecipients(plain(), id), staffEmail: process.env.FFC_OPS_ALERT_EMAIL ?? "" }) {
   const swept = await withTxDb((d) => sweepSteps(d as unknown as Db, now));
   let released = 0;
   for (let page = reassign ? await lateAssignments(plain(), now) : []; page.length; page = await lateAssignments(plain(), now, page[page.length - 1].id)) {
@@ -30,4 +30,4 @@ export async function runDbSweep(now = Date.now(), reassign = autoAssignOn(), se
   return { ...swept, released, sent };
 }
 
-export const dbLadder = async () => ({ waiting: await waitingDb(plain()), settings: await ladderFrom(plain()), notSending: cannotSend(notifier()) });
+export const dbLadder = async () => ({ waiting: await waitingDb(plain()), settings: await ladderFrom(plain()), notSending: cannotSend(firmNotifier()) });
