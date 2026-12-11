@@ -62,3 +62,6 @@ For each firm that **opened** it (the app posts it a fixed notice and flags staf
 - [ ] How long to keep the request log.
 - [ ] Retention periods: chat transcripts (30 days by default; the answers taken from them and the consent record stay
       with the lead), ad click ids (90 days), and everything the app keeps with no end date today.
+- [ ] How long to keep the firm owner's **IP address and browser (user agent)** stored with each terms acceptance
+      (`terms_acceptances`, contract evidence, cannot be edited). For example the life of the agreement plus the
+      limitation period. This is the firm's data, not the claimant's.
