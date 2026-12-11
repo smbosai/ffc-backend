@@ -83,6 +83,7 @@ async function main() {
   await step("the database is empty", async () => {
     const [r] = await target.query("select count(*)::int n from pg_tables where schemaname not in ('pg_catalog','information_schema')");
     must(r.n === 0, `it already has ${r.n} tables: use a new, empty one`);
+    must(!(await target.query("select 1 from pg_roles where rolname in ('ffc_app','ffc_maintenance')")).length, "the app's roles already exist here: use a separate Neon project or a new branch, never the production one");
   });
   await step("§3 every migration applies from zero, in order", async () => {
     const files = readdirSync(join(root, "drizzle")).filter((f) => /^\d{4}_.*\.sql$/.test(f)).sort();

@@ -7,6 +7,7 @@
 // A real database is used only if its DATABASE NAME says QA (for example "ffc_qa") and it has no tables. The URL must
 // be the owner's, unpooled. `--pretend-merged`: where migrations are still to be generated, report the FAIL and then
 // create what is missing anyway, so the later steps can be rehearsed before the merge.
+// Neon roles are shared by a whole branch: use a separate Neon project or a new branch, never the production one.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
