@@ -241,8 +241,8 @@ test("every API handler checks who is calling", () => {
   const walk = (d: string): string[] => readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : [join(d, n)]));
   const root = join(__dirname, "..", "src", "app", "api", "v1");
   // Public by nature: they ARE the sign-in or invite step.
-  // billing/webhook is called by the payment provider: its signature is the check.
-  const open = new Set(["auth/login/route.ts", "practice/login/route.ts", "practice/invites/accept/route.ts", "billing/webhook/route.ts"]);
+  // billing/webhook and webhooks/callrail are called by those services: their signature is the check.
+  const open = new Set(["auth/login/route.ts", "practice/login/route.ts", "practice/invites/accept/route.ts", "billing/webhook/route.ts", "webhooks/callrail/route.ts"]);
   for (const f of walk(root).filter((p) => p.endsWith("route.ts"))) {
     const name = f.slice(root.length + 1);
     if (open.has(name)) continue;

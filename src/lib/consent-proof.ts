@@ -12,6 +12,9 @@ const hashKey = () => process.env.FFC_IP_HASH_SALT || (devStubAllowed() ? "sampl
 const digest = (v: string) => { const key = hashKey(); return key ? createHmac("sha256", key).update(v).digest("hex") : ""; };
 
 /** Keyed, so an address cannot be found by trying every IP. */
+/** The same keyed hash for any other personal value we only need to match, never read back. */
+export const keyedHash = (v: string) => digest(v);
+
 export const ipHash = (ip: string) => (ip ? digest(ip) : "");
 
 // Personal details are sealed as keyed hashes. The values sit beside the record, outside the seal, so a deletion

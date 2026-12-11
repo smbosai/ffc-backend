@@ -1,5 +1,6 @@
 // Where signed cases and billed fees come from. Counts only. One case per person (duplicates are folded into their
 // first lead, whose first touch is the one counted); possible spam is left out.
+import { callIsFrom, type Call, type CallChannel } from "../calls";
 import type { Lead, Referral } from "../types";
 
 export function marketingChannel(l: Lead): string {
@@ -16,6 +17,8 @@ export function marketingChannel(l: Lead): string {
   return u.landing_page ? "Direct" : "Not recorded";
 }
 
+const BY_CALL: Record<CallChannel, string> = { lsa: "Local Services calls", google_ads: "Paid search", meta: "Paid social", organic: "Organic search", gbp: "Google Business Profile", other: "Phone call" };
+
 export const DIMENSIONS = {
   "Landing page": (l: Lead) => l.source.utm.landing_page || "Not recorded",
   State: (l: Lead) => l.state || "Not recorded",
@@ -27,7 +30,7 @@ export interface SourceRow { key: string; leads: number; qualified: number; ackn
 export interface CaseRow { lead: Lead; referrals: (Referral & { acknowledged: boolean; revoked: boolean; billedCents: number })[] }
 
 /** One entry per person: duplicates folded into the first lead, possible spam left out. */
-export function caseFacts(rows: CaseRow[]) {
+export function caseFacts(rows: CaseRow[], calls: Call[] = []) {
   const cases = new Map<string, CaseRow[]>();
   for (const r of rows) { const id = r.lead.duplicateOf || r.lead.id; cases.set(id, [...(cases.get(id) ?? []), r]); }
   return [...cases].flatMap(([id, members]) => {
@@ -35,8 +38,11 @@ export function caseFacts(rows: CaseRow[]) {
     if (head.spamSuspect) return [];
     const refs = members.flatMap((m) => m.referrals), live = refs.filter((r) => !r.revoked);
     const signed = live.some((r) => r.outcome === "signed") || members.some((m) => m.lead.status === "signed");
+    // First touch: their earliest tracked call, if it came before the website request (or there was none).
+    const earliest = calls.filter((c) => members.some((m) => callIsFrom(c, m.lead))).sort((a, b) => a.at.localeCompare(b.at))[0];
+    const call = earliest && (head.source.channel !== "website" || earliest.at < head.createdAt) ? earliest : null;
     return [{
-      head, signed,
+      head, signed, call,
       qualified: signed || refs.length > 0 || members.some((m) => m.lead.qualifiedAt || m.lead.status === "qualified" || m.lead.status === "sent_to_attorney"),
       acknowledged: signed || live.some((r) => r.acknowledged),
       billedCents: refs.reduce((n, r) => n + r.billedCents, 0),
@@ -45,13 +51,13 @@ export function caseFacts(rows: CaseRow[]) {
 }
 
 /** `money` false: the revenue column is withheld (non-admins). Billed fees net of credits, not cash received. */
-export function sourceReport(rows: CaseRow[], money: boolean): Record<string, SourceRow[]> {
-  const cases = caseFacts(rows);
+export function sourceReport(rows: CaseRow[], money: boolean, calls: Call[] = []): Record<string, SourceRow[]> {
+  const cases = caseFacts(rows, calls);
   const out: Record<string, SourceRow[]> = {};
   for (const [name, keyOf] of Object.entries(DIMENSIONS)) {
     const table = new Map<string, SourceRow>();
     for (const c of cases) {
-      const key = keyOf(c.head);
+      const key = name === "Channel" && c.call ? BY_CALL[c.call.channel] : keyOf(c.head);
       const row = table.get(key) ?? { key, leads: 0, qualified: 0, acknowledged: 0, signed: 0, revenueCents: money ? 0 : null };
       row.leads++;
       if (c.qualified) row.qualified++;
