@@ -3,24 +3,30 @@ import { useCallback, useEffect, useState } from "react";
 import { EMPTY_LICENCE, LicenceFields, type LicenceDraft } from "@/components/LicenceFields";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { api } from "@/lib/client";
+import { REVOKE_REASONS, type Licence, type LicenceState, type RevokeReason } from "@/lib/licences";
 
-type Licence = LicenceDraft & { state: string };
+type Row = Licence & { status: LicenceState };
 
-/** The firm page: a checked licence for each state it covers. A state without one gets no leads. */
-export function LicenceCard({ firmId, states, canEdit }: { firmId: string; states: string[]; canEdit: boolean }) {
-  const [list, setList] = useState<Licence[] | null>(null);
-  const [open, setOpen] = useState("");
-  const [draft, setDraft] = useState(EMPTY_LICENCE);
+/** The firm page: a checked license for each state it covers. A state without one that counts gets no leads. */
+export function LicenceCard({ firmId, states, canEdit, onSaved }: { firmId: string; states: string[]; canEdit: boolean; onSaved: () => void }) {
+  const [list, setList] = useState<Row[] | null>(null);
+  const [open, setOpen] = useState<{ state: string; mode: "record" | "revoke" } | null>(null);
+  const [draft, setDraft] = useState<LicenceDraft>(EMPTY_LICENCE);
+  const [reason, setReason] = useState<RevokeReason>("lapsed");
+  const [note, setNote] = useState("");
   const [msg, setMsg] = useState("");
-  const load = useCallback(async () => { const r = await api<{ licences?: Licence[] }>(`/api/v1/attorneys/${firmId}/licences`); setList(r.status === 200 ? r.data.licences ?? [] : null); }, [firmId]);
+  const load = useCallback(async () => { const r = await api<{ licences?: Row[] }>(`/api/v1/attorneys/${firmId}/licences`); setList(r.status === 200 ? r.data.licences ?? [] : null); }, [firmId]);
   useEffect(() => { void load(); }, [load]); // eslint-disable-line react-hooks/set-state-in-effect -- fetch on mount
   if (!list) return null; // not on sample data
 
-  async function save(state: string) {
-    const r = await api(`/api/v1/attorneys/${firmId}/licences`, { method: "POST", body: JSON.stringify({ ...draft, state }) });
-    if (r.status !== 201) { setMsg("Fill in the holder, number, the date checked (not in the future) and where you checked."); return; }
-    setOpen(""); setDraft(EMPTY_LICENCE); setMsg(""); await load();
+  const show = (state: string, mode: "record" | "revoke") => { setOpen({ state, mode }); setDraft(EMPTY_LICENCE); setNote(""); setReason("lapsed"); setMsg(""); };
+  async function post(body: object, error: string) {
+    const r = await api(`/api/v1/attorneys/${firmId}/licences`, { method: "POST", body: JSON.stringify(body) });
+    if (r.status >= 300) { setMsg(error); return; }
+    setOpen(null); setMsg(""); await load(); onSaved();
   }
 
   return (
@@ -29,13 +35,28 @@ export function LicenceCard({ firmId, states, canEdit }: { firmId: string; state
       {states.length === 0 && <p className="text-sm text-muted-foreground">No states covered yet.</p>}
       {states.map((s) => {
         const l = list.find((x) => x.state === s);
+        const mode = open?.state === s ? open.mode : null;
         return (
           <div key={s} className="flex flex-col gap-2 border-t pt-2 text-sm first:border-t-0">
-            <p><b>{s}</b> · {l ? <>{l.holder} · <span className="font-mono">{l.number}</span> · verified {l.verifiedOn} via {l.via}</> : <span className="text-red-700">No license recorded: no leads from {s}.</span>}</p>
-            {canEdit && (open === s ? <>
+            <p><b>{s}</b> · {l ? <>{l.holder} · <span className="font-mono">{l.number}</span> · verified {l.verifiedOn} via {l.via}{l.reverifyBy ? ` · re-verify by ${l.reverifyBy}` : ""}</> : <span className="text-red-700">No license recorded: no leads from {s}.</span>}</p>
+            {l?.status === "revoked" && <p className="text-red-700">Revoked ({REVOKE_REASONS[l.revoked!.reason]}){l.revoked!.note ? `: ${l.revoked!.note}` : ""}. No leads from {s}.</p>}
+            {l?.status === "expired" && <p className="text-red-700">The re-verify date has passed. No leads from {s}.</p>}
+            {l?.status === "due" && <p className="text-amber-800">Check it again soon: leads from {s} stop after {l.reverifyBy}.</p>}
+            {canEdit && mode === "record" && <>
               <LicenceFields state={s} value={draft} onChange={setDraft} />
-              <div className="flex gap-2"><Button className="min-h-11 px-4" onClick={() => void save(s)}>Save {s} license</Button><Button variant="outline" className="min-h-11" onClick={() => setOpen("")}>Cancel</Button></div>
-            </> : <Button variant="outline" className="min-h-11 self-start" onClick={() => { setOpen(s); setDraft(EMPTY_LICENCE); setMsg(""); }}>{l ? "Replace" : "Record"} {s} license</Button>)}
+              <div className="flex gap-2"><Button className="min-h-11 px-4" onClick={() => void post({ ...draft, state: s }, "Fill in the holder, number, the date checked (not in the future) and where you checked. A re-verify date cannot be in the past.")}>Save {s} license</Button><Button variant="outline" className="min-h-11" onClick={() => setOpen(null)}>Cancel</Button></div>
+            </>}
+            {canEdit && mode === "revoke" && <>
+              <NativeSelect aria-label="Reason" value={reason} onChange={(e) => setReason(e.target.value as RevokeReason)} className="[&>select]:min-h-11">
+                {Object.entries(REVOKE_REASONS).map(([k, v]) => <NativeSelectOption key={k} value={k}>{v}</NativeSelectOption>)}</NativeSelect>
+              <Input aria-label="Note" placeholder={reason === "other" ? "What happened (required)" : "Note (optional)"} value={note} onChange={(e) => setNote(e.target.value)} className="min-h-11 text-base" />
+              <p className="text-muted-foreground">New leads from {s} stop at once. Leads the firm already has stay with it and appear under Follow-ups.</p>
+              <div className="flex gap-2"><Button variant="destructive" className="min-h-11 px-4" onClick={() => void post({ revoke: { state: s, reason, note } }, "Could not revoke. A note is required for Other.")}>Revoke {s} license</Button><Button variant="outline" className="min-h-11" onClick={() => setOpen(null)}>Cancel</Button></div>
+            </>}
+            {canEdit && !mode && <div className="flex flex-wrap gap-2">
+              <Button variant="outline" className="min-h-11" onClick={() => show(s, "record")}>{l ? "Replace" : "Record"} {s} license</Button>
+              {l && l.status !== "revoked" && <Button variant="outline" className="min-h-11" onClick={() => show(s, "revoke")}>Revoke…</Button>}
+            </div>}
           </div>
         );
       })}

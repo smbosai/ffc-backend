@@ -34,6 +34,7 @@ export function FirmRouting({ firmId, onSaved }: { firmId: string; onSaved: () =
           {d.lastAssignedAt ? ` Last assigned ${new Date(d.lastAssignedAt).toLocaleString()}.` : " Nothing assigned automatically since the server started."}</p>
         <p className={d.skippedBecause.length ? "rounded-lg bg-amber-100 p-2 text-amber-900" : "text-muted-foreground"}>
           {d.skippedBecause.length ? `Skipped by the router right now: ${d.skippedBecause.join(", ")}.` : "The router can give this firm a lead right now."}</p>
+        {d.noLicenseStates.length > 0 && <p className="rounded-lg bg-amber-100 p-2 text-amber-900">No license: {d.noLicenseStates.join(", ")}. No leads from {d.noLicenseStates.length === 1 ? "that state" : "those states"}.</p>}
       </CardContent></Card>
       <ScheduleCard key={JSON.stringify(schedule)} schedule={schedule} caps onSave={async (next) => {
         const r = await api<{ error?: string }>(`/api/v1/attorneys/${firmId}/schedule`, { method: "POST", body: JSON.stringify(next) });
