@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getToken, setToken } from "@/lib/client";
 
-// Staff set-up of two-step sign-in (required for admins). Talks to Better Auth's twoFactor endpoints.
+// Staff set-up of two-step sign-in (required for everyone). Talks to Better Auth's twoFactor endpoints.
 export default function TwoFactorSetup() {
   const router = useRouter();
   const [password, setPassword] = useState("");
@@ -28,7 +28,7 @@ export default function TwoFactorSetup() {
       <h1 className="text-2xl font-bold">Two-step sign-in</h1>
       {!setup && (
         <form onSubmit={start} className="flex flex-col gap-3">
-          <p className="text-sm text-muted-foreground">Required for admins. Enter your password to start.</p>
+          <p className="text-sm text-muted-foreground">Required for all staff. Enter your password to start.</p>
           <Input aria-label="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="min-h-11 text-base" />
           {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
           <Button type="submit" className="min-h-11" disabled={!password}>Start</Button>

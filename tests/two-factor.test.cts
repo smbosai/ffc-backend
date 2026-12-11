@@ -8,7 +8,9 @@ import { base32 } from "@better-auth/utils/base32";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { makeAuth } from "../src/lib/auth";
 import { staffSetupNeeded } from "../src/lib/session";
-import { requirePractice, signIn, completeSignIn, enrol, createFirstOwner, acceptInvite, resetMemberTwoFactor, members } from "../src/lib/practice/store";
+import { requirePractice, signIn, completeSignIn, enrol, createFirstOwner, acceptInvite, resetMemberTwoFactor, members, acceptInviteAndEnrol, myDevices, signOutOtherDevices } from "../src/lib/practice/store";
+import { trustedDevice } from "../src/lib/practice/trusted-devices";
+import { POST as verifyRoute } from "../src/app/api/v1/practice/two-factor/verify/route";
 import { MAX_WRONG_CODES } from "../src/lib/practice/two-factor";
 import { store } from "../src/lib/store";
 import { POST as adminReset } from "../src/app/api/v1/attorneys/[id]/members/[memberId]/reset-two-factor/route";
@@ -88,11 +90,51 @@ test("admin reset: audited, sessions end, set up again; agents and firms cannot"
   assert.ok((await store.activity({ attorneyId: firm.id }, 20)).some((e) => e.action === "practice.two_factor_reset" && e.detail.memberId === m.id));
 });
 
-test("admins must have it; agents need not; a one-time password comes first", () => {
-  assert.equal(staffSetupNeeded({ role: "admin" }), "two_factor_required");
-  assert.equal(staffSetupNeeded({ role: "admin", twoFactorEnabled: true }), null);
-  assert.equal(staffSetupNeeded({ role: "agent" }), null);
-  assert.equal(staffSetupNeeded({ role: "admin", mustChangePassword: true }), "password_change_required");
+test("all staff must have it, agents too; a one-time password comes first", () => {
+  assert.equal(staffSetupNeeded({}), "two_factor_required");
+  assert.equal(staffSetupNeeded({ twoFactorEnabled: true }), null);
+  assert.equal(staffSetupNeeded({ mustChangePassword: true }), "password_change_required");
+});
+
+test("firm: a trusted device skips the code, not the password; list, sign out others, and revocation", async () => {
+  const firm = await newOwner("owner-trust@example.com");
+  const { backup } = await setUp("owner-trust@example.com");
+  const withCode = async (agent: string) => {
+    const s = (await signIn("owner-trust@example.com", PASSWORD))!;
+    assert.ok("challenge" in s);
+    const res = await verifyRoute(new Request("http://x/", { method: "POST", headers: { "user-agent": agent }, body: JSON.stringify({ challenge: s.challenge, backupCode: backup.shift(), trust: true }) }));
+    const cookie = res.headers.get("set-cookie")!;
+    assert.match(cookie, /HttpOnly; SameSite=Strict; Max-Age=2592000/);
+    return { token: ((await res.json()) as { token: string }).token, cookie: cookie.split(";")[0] };
+  };
+  const phone = await withCode("Mozilla/5.0 (iPhone) Safari"), laptop = await withCode("Mozilla/5.0 (Windows) Chrome/1");
+  const back = (await signIn("owner-trust@example.com", PASSWORD, phone.cookie))!;
+  assert.ok("token" in back && !back.enrol && (await requirePractice(as(back.token))));
+  assert.equal(await signIn("owner-trust@example.com", "wrong-password-xx", phone.cookie), null);
+  await newOwner("owner-other@example.com"); await setUp("owner-other@example.com");
+  assert.ok("challenge" in (await signIn("owner-other@example.com", PASSWORD, phone.cookie))!); // bound to the person
+  assert.equal(trustedDevice(members(firm.id)[0].id, phone.cookie, Date.now() + 31 * 86_400_000), null);
+
+  const actor = (await requirePractice(as(laptop.token)))!;
+  const list = myDevices(as(laptop.token), actor);
+  assert.deepEqual(list.map((d) => [d.label, d.current]), [["Safari on iPhone", false], ["Chrome on Windows", true]]);
+  await signOutOtherDevices(as(laptop.token), actor);
+  assert.equal(await requirePractice(as(phone.token)), null);
+  assert.ok("challenge" in (await signIn("owner-trust@example.com", PASSWORD, phone.cookie))!);
+  assert.ok("token" in (await signIn("owner-trust@example.com", PASSWORD, laptop.cookie))!);
+
+  assert.equal(await resetMemberTwoFactor(firm.id, actor.memberId, "t"), true);
+  const after = (await signIn("owner-trust@example.com", PASSWORD, laptop.cookie))!;
+  assert.ok("token" in after && after.enrol);
+});
+
+test("accepting an invite goes straight to set-up, with a session that can do nothing else", async () => {
+  const firm = await store.createAttorney({ firm: "FAKE invite", contactName: "x", phone: "5550100001", email: "f@example.com", states: ["SC"], cities: [], accidentTypes: [], allAccidentTypes: true, languages: ["en"], active: true } as never, "t");
+  const r = await acceptInviteAndEnrol(await createFirstOwner(firm.id, "owner-invite@example.com", "FAKE", "t"), PASSWORD);
+  assert.ok(typeof r === "object");
+  assert.equal(await requirePractice(as(r.token)), null);
+  const start = await enrol(as(r.token));
+  assert.ok(typeof start === "object" && "key" in start);
 });
 
 test("staff (Better Auth): password gives no session once enrolled; code or one-time backup code does", async () => {
@@ -121,7 +163,12 @@ test("staff (Better Auth): password gives no session once enrolled; code or one-
   assert.equal(db.user[0].twoFactorEnabled, true);
   assert.equal(enrolledIds.length, 1);
 
-  for (const path of ["/two-factor/disable", "/two-factor/get-totp-uri", "/two-factor/send-otp", "/two-factor/verify-otp"]) assert.equal((await post(path, { password }, bearer)).status, 404, path);
+  // Once verified, the authenticator cannot be replaced, and later updates of the user are not "enrolment".
+  assert.equal((await post("/two-factor/enable", { password }, { authorization: `Bearer ${[...db.session].at(-1)!.token}` })).status, 400);
+  await (await auth.$context).internalAdapter.updateUser(db.user[0].id as string, { name: "FAKE Renamed" });
+  assert.equal(enrolledIds.length, 1);
+
+  for (const path of ["/update-user", "/two-factor/generate-backup-codes", "/two-factor/disable", "/two-factor/get-totp-uri", "/two-factor/send-otp", "/two-factor/verify-otp"]) assert.equal((await post(path, { password }, bearer)).status, 404, path);
 
   const passwordOnly = async () => {
     jar.clear(); db.session.length = 0;
@@ -133,8 +180,14 @@ test("staff (Better Auth): password gives no session once enrolled; code or one-
   assert.equal((await post("/two-factor/verify-totp", { code: "000000" })).status, 401);
   const ok = await post("/two-factor/verify-totp", { code: await createOTP(secret).totp(), trustDevice: true });
   assert.ok(ok.status === 200 && ok.token);
-  // "Trust this device" is ignored: the next sign-in asks again, even keeping every cookie.
-  assert.equal((await post("/sign-in/email", { email, password })).body.twoFactorRedirect, true);
+  // Trusted: this device skips the code for 7 days; another one (no cookie) does not.
+  const trusted = await post("/sign-in/email", { email, password });
+  assert.ok(trusted.body.twoFactorRedirect !== true && trusted.token);
+  const rows = db.verification.filter((v) => String(v.identifier).startsWith("trust-device-"));
+  assert.deepEqual(rows.map((v) => v.value), [db.user[0].id]); // what revokeTrustedDevices deletes
+  assert.ok(new Date(rows[0].expiresAt as string).getTime() - Date.now() <= 7 * 86_400_000);
+  db.verification = db.verification.filter((v) => !rows.includes(v));
+  assert.equal((await post("/sign-in/email", { email, password })).body.twoFactorRedirect, true); // revoked
 
   await passwordOnly();
   assert.equal((await post("/two-factor/verify-backup-code", { code: backup[0] })).status, 200);

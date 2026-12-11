@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { account, auditEvents, session, twoFactor, user } from "@/db/schema";
-import { getAuth, makeAuth } from "./auth";
+import { getAuth, makeAuth, revokeTrustedDevices } from "./auth";
 
 export type Role = "admin" | "agent";
 export interface StaffRow { id: string; name: string; email: string; role: Role; active: boolean; createdAt: string; lastSignIn: string | null }
@@ -53,7 +53,7 @@ export async function setActive(id: string, active: boolean, actor: string, acto
   const guard = !active && u.role === "admin" ? sql`${activeAdmins} > 1` : sql`true`;
   const done = await db().update(user).set({ active, updatedAt: new Date() }).where(and(eq(user.id, id), guard)).returning({ id: user.id });
   if (!done.length) return "last_admin";
-  if (!active) await db().delete(session).where(eq(session.userId, id)); // revoke every session now
+  if (!active) { await db().delete(session).where(eq(session.userId, id)); await revokeTrustedDevices(id); } // revoke now
   await audit(actor, active ? "staff.reactivated" : "staff.deactivated", { userId: id });
   return "ok";
 }
@@ -100,6 +100,7 @@ export async function changeOwnPassword(headers: Headers, userId: string, curren
     return null; // wrong current password (or rejected by Better Auth); no detail leaked
   }
   await db().update(user).set({ mustChangePassword: false, updatedAt: new Date() }).where(eq(user.id, userId));
+  await revokeTrustedDevices(userId);
   await audit(userId, "staff.password_changed", { userId });
   return { token };
 }
@@ -113,6 +114,7 @@ export async function resetPassword(userId: string, actor: string): Promise<stri
   await db().update(account).set({ password: hash, updatedAt: new Date() }).where(and(eq(account.userId, userId), eq(account.providerId, "credential")));
   await db().update(user).set({ mustChangePassword: true, updatedAt: new Date() }).where(eq(user.id, userId));
   await db().delete(session).where(eq(session.userId, userId));
+  await revokeTrustedDevices(userId);
   await audit(actor, "staff.password_reset", { userId });
   return tempPassword;
 }
@@ -128,6 +130,7 @@ export async function resetTwoFactor(userId: string, actor: string, actorUserId:
   await db().update(user).set({ twoFactorEnabled: false, updatedAt: new Date() }).where(eq(user.id, userId));
   await db().delete(twoFactor).where(eq(twoFactor.userId, userId));
   await db().delete(session).where(eq(session.userId, userId));
+  await revokeTrustedDevices(userId);
   await audit(actor, "staff.two_factor_reset", { userId });
   return "ok";
 }

@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 /** Ask for a code from the authenticator app, or a one-time backup code. `onSubmit` returns an error to show, or "". */
-export function CodeStep({ onSubmit, backup = true }: { onSubmit: (input: { code?: string; backupCode?: string }) => Promise<string>; backup?: boolean }) {
+export function CodeStep({ onSubmit, backup = true, trustDays = 0 }: { onSubmit: (input: { code?: string; backupCode?: string; trust: boolean }) => Promise<string>; backup?: boolean; trustDays?: number }) {
+  const [trust, setTrust] = useState(false);
   const [useBackup, setUseBackup] = useState(false);
   const [value, setValue] = useState("");
   const [err, setErr] = useState("");
@@ -12,12 +13,13 @@ export function CodeStep({ onSubmit, backup = true }: { onSubmit: (input: { code
   return (
     <form className="flex flex-col gap-3" onSubmit={async (e) => {
       e.preventDefault(); setBusy(true); setErr("");
-      setErr(await onSubmit(useBackup ? { backupCode: value.trim() } : { code: value.replace(/\s/g, "") }));
+      setErr(await onSubmit({ ...(useBackup ? { backupCode: value.trim() } : { code: value.replace(/\s/g, "") }), trust }));
       setBusy(false); setValue("");
     }}>
       <label className="flex flex-col gap-1 text-sm font-medium">{useBackup ? "Backup code" : "6-digit code from your authenticator app"}
         <Input autoFocus value={value} onChange={(e) => setValue(e.target.value)} inputMode={useBackup ? "text" : "numeric"} autoComplete="one-time-code" className="min-h-11 text-base" />
       </label>
+      {trustDays > 0 && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={trust} onChange={(e) => setTrust(e.target.checked)} />Trust this device for {trustDays} days (not on a shared computer)</label>}
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
       <Button type="submit" className="min-h-11" disabled={busy || !value.trim()}>Continue</Button>
       {backup && <Button type="button" variant="ghost" className="min-h-11 self-start px-0 underline" onClick={() => { setUseBackup(!useBackup); setValue(""); setErr(""); }}>{useBackup ? "Use the authenticator app" : "Lost your phone? Use a backup code"}</Button>}

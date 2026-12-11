@@ -1,4 +1,4 @@
-import { acceptInvite, practicesOn } from "@/lib/practice/store";
+import { acceptInviteAndEnrol, practicesOn } from "@/lib/practice/store";
 import { clientMeta, json } from "@/lib/session";
 import { store } from "@/lib/store";
 
@@ -10,5 +10,6 @@ export async function POST(req: Request) {
   const b = await req.json().catch(() => null);
   if (typeof b?.token !== "string" || typeof b?.password !== "string") return json({ ok: false, error: "invalid_body" }, 422);
   if (b.password.length < 12 || b.password.length > 200) return json({ ok: false, error: "weak_password" }, 422);
-  return (await acceptInvite(b.token.slice(0, 100), b.password)) === "ok" ? json({ ok: true }, 201) : json({ ok: false, error: "invite_gone" }, 410);
+  const r = await acceptInviteAndEnrol(b.token.slice(0, 100), b.password);
+  return r === "gone" ? json({ ok: false, error: "invite_gone" }, 410) : json({ ok: true, token: r.token }, 201);
 }

@@ -23,10 +23,10 @@ export const staffRole = (r: unknown): Role | null => (r === "admin" || r === "a
 // Why a request was refused although it carried a valid token (read by unauthorized()).
 const blocked = new WeakMap<Request, "password_change_required" | "two_factor_required">();
 
-/** What an account still has to do before it may use the app, or null. Admins must have two-step sign-in. */
-export function staffSetupNeeded(u: { role?: string; mustChangePassword?: boolean; twoFactorEnabled?: boolean | null }) {
+/** What an account still has to do before it may use the app, or null. All staff see lead PII, so all need two steps. */
+export function staffSetupNeeded(u: { mustChangePassword?: boolean; twoFactorEnabled?: boolean | null }) {
   if (u.mustChangePassword) return "password_change_required" as const;
-  return u.role === "admin" && !u.twoFactorEnabled ? ("two_factor_required" as const) : null;
+  return u.twoFactorEnabled ? null : ("two_factor_required" as const);
 }
 
 /** FFC staff only (practice sessions never pass). Accepts `Authorization: Bearer <token>` (same for browser and native shell). */
@@ -48,7 +48,7 @@ export async function requireStaff(req: Request, opts: { allowSetup?: boolean } 
       const s = await getAuth().api.getSession({ headers: req.headers });
       const u = s?.user as { id: string; role?: string; active?: boolean; mustChangePassword?: boolean; twoFactorEnabled?: boolean } | undefined;
       const role = staffRole(u?.role);
-      // Setup not finished (one-time password, or an admin without two-step sign-in): nothing works except /me,
+      // Setup not finished (one-time password, or no two-step sign-in yet): nothing works except /me,
       // change-password, sign-out and the sign-in endpoints themselves.
       const setup = u && u.active !== false && !opts.allowSetup ? staffSetupNeeded(u) : null;
       if (setup) { blocked.set(req, setup); return null; }

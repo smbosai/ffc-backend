@@ -33,9 +33,9 @@ export default function SignIn() {
     } finally { setBusy(false); }
   }
 
-  async function verify({ code, backupCode }: { code?: string; backupCode?: string }) {
+  async function verify({ code, backupCode, trust }: { code?: string; backupCode?: string; trust: boolean }) {
     // The pending sign-in travels in a short-lived cookie set by the password step.
-    const res = await fetch(`/api/auth/two-factor/${backupCode ? "verify-backup-code" : "verify-totp"}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: backupCode ?? code }) });
+    const res = await fetch(`/api/auth/two-factor/${backupCode ? "verify-backup-code" : "verify-totp"}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: backupCode ?? code, trustDevice: trust }) });
     const token = res.headers.get("set-auth-token");
     if (res.ok && token) { setToken(token); router.replace("/"); return ""; }
     return res.status === 429 ? "Too many wrong codes. Wait 15 minutes." : "That code is not right. If this keeps happening, sign in again.";
@@ -46,7 +46,7 @@ export default function SignIn() {
     <main className="pt-safe pb-safe flex flex-1 flex-col justify-center px-6">
       <h1 className="text-2xl font-bold">FFC Leads</h1>
       <p className="mt-1 text-sm text-slate-600">Staff sign-in</p>
-      {codeStep ? <div className="mt-6"><CodeStep onSubmit={verify} /></div> : <form onSubmit={submit} className="mt-6 flex flex-col gap-3">
+      {codeStep ? <div className="mt-6"><CodeStep onSubmit={verify} trustDays={7} /></div> : <form onSubmit={submit} className="mt-6 flex flex-col gap-3">
         <label className="text-sm font-medium" htmlFor="em">Email</label>
         <input id="em" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} className={input} />
         <label className="text-sm font-medium" htmlFor="pw">Password</label>

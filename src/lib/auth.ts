@@ -1,7 +1,7 @@
 import { betterAuth } from "better-auth";
 import { bearer, twoFactor } from "better-auth/plugins";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { eq } from "drizzle-orm";
+import { and, eq, like } from "drizzle-orm";
 import { db } from "@/db";
 import { authBaseUrl } from "./mode";
 import * as schema from "@/db/schema";
@@ -16,8 +16,13 @@ export interface AuthOptions {
   /** Tests only: run the same configuration on Better Auth's in-memory adapter. */
   test?: { database: Parameters<typeof betterAuth>[0]["database"]; onEnrolled?: (userId: string) => void };
 }
+export const STAFF_TRUST_DAYS = 7;
+/** The plugin keeps one row per trusted device: identifier "trust-device-…", value = the user id. */
+export const revokeTrustedDevices = (userId: string) =>
+  db().delete(schema.verification).where(and(eq(schema.verification.value, userId), like(schema.verification.identifier, "trust-device-%")));
 // First code accepted: record it, and end every session opened with the password alone (a new one follows).
 async function enrolled(userId: string) {
+  await revokeTrustedDevices(userId);
   await db().delete(schema.session).where(eq(schema.session.userId, userId));
   await db().insert(schema.auditEvents).values({ leadId: null, actor: userId, action: "staff.two_factor_enrolled", detail: { userId } });
 }
@@ -48,8 +53,11 @@ export function makeAuth(opts: AuthOptions = {}) {
         const [u] = await db().select({ active: schema.user.active }).from(schema.user).where(eq(schema.user.id, String(session.userId)));
         return u?.active === false ? false : undefined;
       } } },
-      user: { update: { after: async (u) => {
-        if ((u as { twoFactorEnabled?: boolean }).twoFactorEnabled) await (opts.test ? opts.test.onEnrolled?.(u.id) : enrolled(u.id));
+      // Only the change from off to on (the first accepted code), never a later update of an enrolled user.
+      user: { update: { after: async (u, ctx) => {
+        const was = (ctx?.context.session?.user as { twoFactorEnabled?: boolean } | undefined);
+        if (ctx?.path === "/two-factor/verify-totp" && was && !was.twoFactorEnabled && (u as { twoFactorEnabled?: boolean }).twoFactorEnabled)
+          await (opts.test ? opts.test.onEnrolled?.(u.id) : enrolled(u.id));
       } } },
     },
     emailAndPassword: { enabled: true, disableSignUp: !opts.allowSignUp, autoSignIn: false, minPasswordLength: 12 },
@@ -60,10 +68,13 @@ export function makeAuth(opts: AuthOptions = {}) {
     // after 10 wrong codes at sign-in.
     rateLimit: { enabled: !opts.test, storage: "database", window: 60, max: 30, customRules: { "/sign-in/email": { window: 60, max: 5 } } },
     // Password changes go through /api/v1/me/password (audited, clears the forced-change flag), not the raw route.
-    // Nobody turns two-step sign-in off or reads the secret back: recovery is a backup code or an admin reset (audited).
-    disabledPaths: ["/change-password", "/two-factor/disable", "/two-factor/get-totp-uri", "/two-factor/send-otp", "/two-factor/verify-otp"],
-    // trustDeviceMaxAge 0: no "remember this device", a code is asked at every sign-in.
-    plugins: [bearer(), twoFactor({ issuer: "FFC Leads", trustDeviceMaxAge: 0 })],
+    // Nobody turns two-step sign-in off, reads the secret back or makes new backup codes: recovery is a backup code or
+    // an admin reset (audited). The plugin itself refuses /two-factor/enable once an authenticator is verified.
+    // /update-user: this app never lets a user edit their own record.
+    disabledPaths: ["/change-password", "/update-user", "/two-factor/generate-backup-codes", "/two-factor/disable", "/two-factor/get-totp-uri", "/two-factor/send-otp", "/two-factor/verify-otp"],
+    // "Trust this device" skips the code for 7 days (signed httpOnly cookie; renewed each time it is used). The password
+    // is still asked. Ended by a password change or reset, a two-step reset or deactivation (revokeTrustedDevices).
+    plugins: [bearer(), twoFactor({ issuer: "FFC Leads", trustDeviceMaxAge: STAFF_TRUST_DAYS * 86_400 })],
   });
 }
 export const getAuth = () => (_auth ??= makeAuth());

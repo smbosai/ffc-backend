@@ -7,7 +7,7 @@ const wrong = (error?: string) => (error === "locked" ? "Too many wrong codes. W
 
 /** Sign-in step 2 for someone already set up. */
 export function Verify({ challenge, onDone }: { challenge: string; onDone: () => Promise<void> }) {
-  return <CodeStep onSubmit={async (input) => {
+  return <CodeStep trustDays={30} onSubmit={async (input) => {
     const r = await practiceApi<{ token?: string; error?: string }>("/two-factor/verify", { method: "POST", body: JSON.stringify({ challenge, ...input }) });
     if (!r.data.token) return wrong(r.data.error);
     localStorage.setItem(PRACTICE_KEY, r.data.token);
@@ -27,8 +27,8 @@ export function Enrol({ onDone }: { onDone: () => Promise<void> }) {
       <h2 className="font-semibold">Set up two-step sign-in</h2>
       <p className="text-sm text-muted-foreground">Required before you can see leads or accept terms.</p>
       {setup && <SetupKey setupKey={setup.key} uri={setup.uri} />}
-      <CodeStep backup={false} onSubmit={async ({ code }) => {
-        const r = await practiceApi<{ backupCodes?: string[]; error?: string }>("/two-factor/enrol", { method: "POST", body: JSON.stringify({ code }) });
+      <CodeStep backup={false} trustDays={30} onSubmit={async ({ code, trust }) => {
+        const r = await practiceApi<{ backupCodes?: string[]; error?: string }>("/two-factor/enrol", { method: "POST", body: JSON.stringify({ code, trust }) });
         if (!r.data.backupCodes) return wrong(r.data.error);
         setCodes(r.data.backupCodes);
         return "";

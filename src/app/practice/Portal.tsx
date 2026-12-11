@@ -17,6 +17,7 @@ import { ReceivingBadge, ReceivingSwitch } from "@/components/ReceivingSwitch";
 import { SEND_ERRORS, Thread, type ThreadMessage } from "@/components/Thread";
 import { Billing } from "./Billing";
 import { PRACTICE_KEY, practiceApi } from "./client";
+import { Devices } from "./Devices";
 import { Enrol, Verify } from "./TwoStep";
 
 type Row = { id: string; ref: string; final: boolean; unread: number; billing: string | null; assignedAt: string; acknowledgeBy: string | null; acknowledgedAt: string | null; outcome: string; summary: Record<string, string> };
@@ -68,7 +69,8 @@ export default function Portal({ samplePassword, devKey }: { samplePassword: str
         {me.termsNeeded && <p role="alert" className="mb-3 rounded-lg bg-amber-100 p-2 text-sm text-amber-900">You will not receive new leads until {me.role === "owner" ? "you accept your current terms, under Billing." : "an owner accepts your firm's current terms."}</p>}
         {me.termsDue && <p role="alert" className="mb-3 rounded-lg bg-amber-100 p-2 text-sm text-amber-900">Accept terms version {me.termsDue.version} before {me.termsDue.effectiveOn}, under Billing, or your firm stops receiving new leads that day.</p>}
         <Tabs defaultValue="leads">
-          <TabsList><TabsTrigger value="leads">Leads{waiting ? ` (${waiting} waiting)` : ""}{unread ? <Badge className="bg-red-600 text-white" aria-label={`${unread} new messages`}>{unread}</Badge> : null}</TabsTrigger>{me.role === "owner" && <><TabsTrigger value="billing">Billing</TabsTrigger><TabsTrigger value="hours">Hours</TabsTrigger><TabsTrigger value="team">Team</TabsTrigger></>}</TabsList>
+          <TabsList><TabsTrigger value="leads">Leads{waiting ? ` (${waiting} waiting)` : ""}{unread ? <Badge className="bg-red-600 text-white" aria-label={`${unread} new messages`}>{unread}</Badge> : null}</TabsTrigger>{me.role === "owner" && <><TabsTrigger value="billing">Billing</TabsTrigger><TabsTrigger value="hours">Hours</TabsTrigger><TabsTrigger value="team">Team</TabsTrigger></>}<TabsTrigger value="devices">Devices</TabsTrigger></TabsList>
+          <TabsContent value="devices"><Devices /></TabsContent>
           <TabsContent value="leads">
             {me.referrals.length === 0 && <p className="p-2 text-sm text-muted-foreground">No leads have been referred to your firm yet.</p>}
             <ul className="flex flex-col gap-3">{me.referrals.map((r) => <li key={r.id}><LeadRow row={r} owner={me.role === "owner"} now={now} reload={load} /></li>)}</ul>

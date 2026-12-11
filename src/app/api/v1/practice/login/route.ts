@@ -11,6 +11,6 @@ export async function POST(req: Request) {
   const who = createHash("sha256").update(email).digest("hex").slice(0, 24);
   // Per email, and per address so one source cannot try many emails.
   if (!(await store.allow(`practice:login-ip:${clientMeta(req).ip || "unknown"}`, 60, 900)) || !(await store.allow(`practice:login:${who}`, 10, 900))) return json({ ok: false, error: "rate_limited" }, 429);
-  const s = email && password ? await signIn(email, password) : null;
+  const s = email && password ? await signIn(email, password, req.headers.get("cookie") ?? "") : null;
   return s ? json({ ok: true, ...s }) : json({ ok: false, error: "invalid_login" }, 401);
 }
