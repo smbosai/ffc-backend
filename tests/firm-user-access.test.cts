@@ -33,7 +33,7 @@ before(async () => {
   const { testDb } = require("./pg-helper") as typeof import("./pg-helper");
   const { db } = await testDb();
   const dbModule = require("../src/db") as Lib["db"];
-  dbModule.useDbForTests(db);
+  dbModule.useTestDb(db);
   L = { db: dbModule, schema: require("../src/db/schema"), auth: require("../src/lib/auth"), firm: require("../src/lib/firm-users"), staff: require("../src/lib/staff"), store: require("../src/lib/store") };
   const [a] = await db.insert(L.schema.attorneys).values({ firm: "FAKE Firm", states: ["FL"], languages: ["en"] }).returning();
   firmId = a.id;

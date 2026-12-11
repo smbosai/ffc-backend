@@ -10,8 +10,8 @@ function makeDb() {
   return drizzle(neon(url), { schema });
 }
 /** Tests only: run the real queries (and sign-in) against a stand-in database; null puts it back. Refused in production. */
-export function useDbForTests(fake: unknown) {
-  if (process.env.NODE_ENV === "production") throw new Error("useDbForTests is for tests only");
+export function useTestDb(fake: unknown) {
+  if (process.env.NODE_ENV === "production") throw new Error("useTestDb is for tests only");
   _db = _test = fake as ReturnType<typeof makeDb> | null;
 }
 let _test: ReturnType<typeof makeDb> | null = null;
