@@ -27,7 +27,9 @@ export function makeAuth(opts: { allowSignUp?: boolean } = {}) {
     ],
     // App role. input:false = a client can never set it, not even at sign-up; only our scripts/admin routes write it.
     user: { additionalFields: {
-      role: { type: "string", required: false, defaultValue: "agent", input: false },
+      role: { type: "string", required: false, defaultValue: "none", input: false },
+      firmId: { type: "string", required: false, input: false },
+      firmRole: { type: "string", required: false, input: false },
       active: { type: "boolean", required: false, defaultValue: true, input: false },
       mustChangePassword: { type: "boolean", required: false, defaultValue: false, input: false },
     } },

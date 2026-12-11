@@ -261,6 +261,7 @@ export class DbStore implements LeadStore {
     if (!before) return null;
     const [a] = await db().update(attorneys).set(patch).where(eq(attorneys.id, id)).returning();
     if (!a) return null;
+    if (patch.active === false) await (await import("./firm-users")).endFirmSessions(id); // imported late: auth needs the store
     await db().insert(auditEvents).values({ leadId: null, actor, action: "attorney.updated", detail: firmAudit(before, patch) });
     return toAttorney(a);
   }

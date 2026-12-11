@@ -1,7 +1,9 @@
 // Mirrors Better Auth 1.7.30 core schema, read from node_modules/@better-auth/core/dist/db/get-tables.mjs
 // and schema/{user,session,account,verification}.mjs. The bearer plugin adds no tables.
 // Docs: https://www.better-auth.com/docs/concepts/database
-import { bigint, boolean, index, integer, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { bigint, boolean, check, index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { attorneys } from "./app-schema";
 
 export const user = pgTable("user", {
   id: text("id").primaryKey(),
@@ -11,10 +13,18 @@ export const user = pgTable("user", {
   image: text("image"),
   active: boolean("active").notNull().default(true), // false = deactivated: cannot sign in, kept for audit
   mustChangePassword: boolean("must_change_password").notNull().default(false), // true after a one-time password is issued
-  role: text("role").notNull().default("agent"), // app role: "admin" | "agent" (additionalField, not settable by clients)
+  // "admin" | "agent" = FFC staff; "firm" = an outside firm's person; "none" = no access (the default, so an account
+  // is never staff by accident). Additional field, not settable by clients.
+  role: text("role").notNull().default("none"),
+  firmId: uuid("firm_id").references(() => attorneys.id), // set exactly when role is "firm"
+  firmRole: text("firm_role"), // "owner" | "staff", set exactly when role is "firm"
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-});
+}, (t) => [
+  check("user_firm", sql`(${t.role} = 'firm') = (${t.firmId} is not null) and (${t.role} = 'firm') = (${t.firmRole} is not null)`),
+  check("user_firm_role", sql`${t.firmRole} in ('owner','staff')`),
+  index("user_firm_idx").on(t.firmId),
+]);
 
 export const session = pgTable("session", {
   id: text("id").primaryKey(),
