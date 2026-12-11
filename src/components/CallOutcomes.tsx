@@ -5,9 +5,11 @@ import { api } from "@/lib/client";
 import type { Outcome } from "@/lib/outcomes";
 import type { LeadStatus } from "@/lib/types";
 
-const TEXT: Record<Outcome, { button: string; confirm: string }> = {
-  has_lawyer: { button: "Says they have a lawyer", confirm: "This marks them as having a lawyer, stops any automatic assignment and closes the lead." },
-  asked_to_stop: { button: "Asked us to stop", confirm: "This puts their number on do-not-contact, stops any automatic assignment and closes the lead." },
+const TEXT: Record<Outcome, { button: string; confirm: string; withFirm: string }> = {
+  has_lawyer: { button: "Says they have a lawyer", confirm: "This marks them as having a lawyer, stops any automatic assignment and closes the lead.",
+    withFirm: "A firm has this lead. Next you will be asked whether to take it back from them." },
+  asked_to_stop: { button: "Asked us to stop", confirm: "This puts their number on do-not-contact, stops any automatic assignment and closes the lead.",
+    withFirm: "This puts their number on do-not-contact and tells the firm. Next you will be asked whether to take the lead back." },
 };
 
 /** One tap to choose, one to confirm. */
@@ -30,13 +32,19 @@ export function CallOutcomes({ leadId, status, represented, doNotContact, onDone
   const close = (message: string) => { setAsking(null); setFirms(null); setMsg(message); };
   async function keepWithFirm() {
     const stopped = asking === "asked_to_stop"; // already recorded
+    if (!stopped) {
+      const r = await api(`/api/v1/leads/${leadId}/outcome`, { method: "POST", body: JSON.stringify({ outcome: asking, keep: true }) });
+      close(r.status === 200 ? `Noted. ${firms!.join(", ")} still has the lead.` : "Could not record that. Reload and try again.");
+      return void (await onDone());
+    }
     close(stopped ? `Do-not-contact recorded. ${firms!.join(", ")} still has the lead.${notified ? " Firm notified." : ""}` : "");
     if (stopped) await onDone();
   }
   if (!offer.length && !msg) return null;
   const warning = asking && (firms
     ? `${asking === "asked_to_stop" ? "Their number is now on do-not-contact. " : ""}This takes the lead back from ${firms.join(", ")} and credits them. Continue?`
-    : status === "signed" ? "This puts their number on do-not-contact. The signed case stays with its firm." : TEXT[asking].confirm);
+    : status === "signed" ? "This puts their number on do-not-contact. The signed case stays with its firm."
+    : status === "sent_to_attorney" ? TEXT[asking].withFirm : TEXT[asking].confirm);
   return (
     <div className="flex flex-col gap-2">
       {asking ? (
