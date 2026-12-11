@@ -1,5 +1,6 @@
 // A lead held until a firm opens still deserves a call now. Staff only. Marking one done changes nothing about the
 // hold or the routing: it is a record that we called.
+import { localTime } from "./schedule";
 import { CASE, STATE } from "../phone/script";
 import { CALL_US } from "../qualifier/templates";
 import { store } from "../store";
@@ -15,10 +16,12 @@ export function warmScript(l: Lead, opensAt: string, tz: string): string {
   const lang = l.language === "es" ? "es" : "en";
   const at = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(`${lang}-US`, { timeZone: tz, ...o }).format(Date.parse(opensAt));
   const day = at({ weekday: "long" }), time = at({ hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+  // An opening at midnight (a day off ending) is not a time anyone will call, so only the day is said.
+  const midnight = localTime(Date.parse(opensAt), tz).time === "00:00";
   const type = CASE[l.source.practice]?.[lang], place = STATE[l.state]?.[lang];
   return lang === "es"
-    ? `Hemos recibido su solicitud. FaultFreeClaims no es un bufete de abogados. La enviaremos a una oficina de abogados independiente que atiende casos${type ? ` de ${type}` : ""}${place ? ` en ${place}` : ""}. Abren el ${day} a las ${time} y deberían comunicarse con usted después. Si no tiene noticias de ellos, llámenos al ${CALL_US}.`
-    : `We've received your request. FaultFreeClaims is not a law firm. We'll pass it to an independent attorney's office that handles ${type ? `${type} ` : ""}cases${place ? ` in ${place}` : ""}. They open at ${time} on ${day} and should contact you after that. If you don't hear from them, call us at ${CALL_US}.`;
+    ? `Hemos recibido su solicitud. FaultFreeClaims no es un bufete de abogados. La enviaremos a una oficina de abogados independiente que atiende casos${type ? ` de ${type}` : ""}${place ? ` en ${place}` : ""}. Abren el ${day}${midnight ? "" : ` a las ${time}`} y deberían comunicarse con usted después. Si no tiene noticias de ellos, llámenos al ${CALL_US}.`
+    : `We've received your request. FaultFreeClaims is not a law firm. We'll pass it to an independent attorney's office that handles ${type ? `${type} ` : ""}cases${place ? ` in ${place}` : ""}. They open ${midnight ? "" : `at ${time} `}on ${day} and should contact you after that. If you don't hear from them, call us at ${CALL_US}.`;
 }
 
 export interface WarmCall { leadId: string; name: string; phone: string; language: Lead["language"]; opensAt: string; script: string; calledAt: string | null }

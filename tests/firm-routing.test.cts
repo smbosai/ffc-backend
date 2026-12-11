@@ -275,9 +275,10 @@ test("a held lead gets a warm call with a script; done is audited and changes no
   const r = await route("LA");
   assert.equal(r.queue, WAITING);
   const item = (await warmCalls()).find((x) => x.leadId === r.leadId)!;
-  assert.match(item.script, /^We've received your request\. FaultFreeClaims is not a law firm\. We'll pass it to an independent attorney's office that handles car accident cases in Louisiana\. They open at 12:00 AM EST on \w+day and should contact you after that\. If you don't hear from them, call us at 866-331-6985\.$/);
+  assert.match(item.script, /^We've received your request\. FaultFreeClaims is not a law firm\. We'll pass it to an independent attorney's office that handles car accident cases in Louisiana\. They open on \w+day and should contact you after that\. If you don't hear from them, call us at 866-331-6985\.$/);
   assert.doesNotMatch(item.script, new RegExp(f.firm));
-  assert.match(warmScript({ ...(await store.get(r.leadId))!, language: "es" }, r.retryAt!, "America/Chicago"), /no es un bufete de abogados.+accidentes de auto en Luisiana\. Abren el .+ a las .+ 866-331-6985\.$/);
+  assert.match(warmScript({ ...(await store.get(r.leadId))!, language: "es" }, r.retryAt!, "America/Chicago"), /no es un bufete de abogados.+accidentes de auto en Luisiana\. Abren el .+ a las .+ 866-331-6985\.$/); // 11 PM Central
+  assert.match(warmScript((await store.get(r.leadId))!, "2026-12-14T13:00:00.000Z", "America/New_York"), /They open at 8:00 AM EST on Monday and should/);
 
   const done = (token: string) => warmDone(new Request("http://x/", { method: "POST", headers: token ? { authorization: `Bearer ${token}` } : {} }), { params: Promise.resolve({ id: r.leadId }) });
   assert.equal((await done("")).status, 401);
