@@ -39,13 +39,12 @@ export function Billing({ onAccepted, termsOnly = false }: { onAccepted: () => P
         </CardContent></Card>
       ))}
       {msg && <p role="status" className="text-sm text-red-700">{msg}</p>}
-      {termsOnly ? <p className="text-sm text-muted-foreground">Charges and invoices are not shown here yet.</p> : <>
+      {termsOnly ? <p className="text-sm text-muted-foreground">Invoices are not shown here yet.</p> :
       <Card size="sm"><CardContent className="flex flex-col gap-1"><h2 className="font-semibold">Invoices</h2>
         {!invoices ? <p className="text-sm text-muted-foreground">Loading…</p> : invoices.length === 0 && <p className="text-sm text-muted-foreground">No invoices yet.</p>}
         {invoices?.map((i) => <Link key={i.id} href={`/practice/invoices/${i.id}`} className="flex min-h-11 items-center gap-2 text-sm"><span className="mr-auto"><span className="font-mono">{i.number}</span> · {i.period}</span><Badge variant="secondary">{i.shown}</Badge><span className="font-mono">{dollars(i.totalCents)}</span></Link>)}
-      </CardContent></Card>
-      <Card size="sm"><CardContent className="flex flex-col gap-2"><h2 className="font-semibold">Charges</h2><LedgerList rows={data.ledger} action={(r) => (r.status === "accrued" && !r.dispute && (r.type === "lead_fee" || r.type === "signed_fee") ? <DisputeForm chargeId={r.id} onDone={load} /> : null)} /></CardContent></Card>
-      </>}
+      </CardContent></Card>}
+      <Card size="sm"><CardContent className="flex flex-col gap-2"><h2 className="font-semibold">Charges</h2><LedgerList rows={data.ledger} action={(r) => (!termsOnly && r.status === "accrued" && !r.dispute && (r.type === "lead_fee" || r.type === "signed_fee") ? <DisputeForm chargeId={r.id} onDone={load} /> : null)} /></CardContent></Card>
     </div>
   );
 }
