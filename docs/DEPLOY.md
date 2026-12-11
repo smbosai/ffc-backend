@@ -141,9 +141,9 @@ who used the form is only in those logs, which expire.
 **Also check:** local website `main` is 45 commits ahead of `origin/main`. A push publishes all of them.
 
 **Stopgap while the leads app is not live:** `coderb/lead-email-hotfix` (from the live commit) emails each submission
-instead (`RESEND_API_KEY`, `FFC_LEAD_ALERT_EMAIL`, `FFC_LEAD_FROM_EMAIL`). The branches below replace that email with
+instead (`RESEND_API_KEY`, `FFC_LEAD_ALERT_EMAIL`, `FFC_LEAD_ALERT_FROM`). The branches below replace that email with
 forwarding, so publish them only when the leads app works; they conflict with the hotfix in `route.ts` and
-`GetStartedForm.tsx` (take theirs, delete `leadEmail.ts` and its test), and name the sender `FFC_LEAD_ALERT_FROM`.
+`GetStartedForm.tsx` (take theirs, delete `leadEmail.ts` and its test). Same setting names on both.
 
 Order matters: a production website with these branches and **no** working intake URL answers every form with an error
 ("call us"). So the leads app goes live and passes section 8 steps 1-3 **first**.
