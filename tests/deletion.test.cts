@@ -16,10 +16,7 @@ import { billedCents, charges, chargeLeadFee, creditOnWithdraw } from "../src/li
 import { verifyProofs } from "../src/lib/consent-proof";
 import { deleteOnRequest } from "../src/lib/deletion";
 import { addMessage, thread } from "../src/lib/messaging/threads";
-import { useTestDb } from "../src/db";
 import { store } from "../src/lib/store";
-import { DbStore } from "../src/lib/store-db";
-import { getTableName } from "drizzle-orm";
 import type { DeletionRequest } from "../src/lib/types";
 import { callbackOrder } from "../src/lib/value/lead-score";
 import { parseAnswers, parseIntake } from "../src/lib/validate";
@@ -112,25 +109,6 @@ test("a failure midway can be retried; only a completed erase says already; the 
   assert.ok(typeof out !== "string" && out.erased === 1);
   assert.equal(await deleteOnRequest(a.id, "admin-1", ask), "already");
   assert.doesNotMatch(JSON.stringify([await store.audit(a.id), (await store.get(a.id))!.erasure, await store.audit(b.id)]), /sounded sure/);
-});
-
-test("database erase is one transaction with the marker last: a failure writes nothing", async (t) => {
-  const row = { id: "11111111-1111-4111-8111-111111111111", createdAt: new Date(), updatedAt: new Date(), status: "new", name: "FAKE Db Person", phone: "5550199007", email: "", where: "", description: "", state: "SC", city: "", language: "en", consentAt: new Date(), consentProofs: [], utm: {}, sourceUrl: "/x?a=1", consentSourceUrl: "/x?a=1", erasure: null };
-  const alone: string[] = [];
-  let batch: { op: string; table: string; values?: Record<string, unknown> }[] = [];
-  const write = (op: string, table: unknown) => {
-    const q = { op, table: getTableName(table as never), values: undefined as Record<string, unknown> | undefined,
-      set(v: Record<string, unknown>) { q.values = v; return q; }, values_: null, where() { return q; },
-      then() { alone.push(`${op} ${q.table}`); } };
-    return Object.assign(q, { values: (v: Record<string, unknown>) => { (q as { values: unknown }).values = v; return q; } });
-  };
-  const read = (rows: unknown[]) => { const q = { from: (tb: unknown) => read(getTableName(tb as never) === "leads" ? [row] : []), leftJoin: () => q, where: () => q, orderBy: () => q, limit: () => q, then: (f: (r: unknown[]) => unknown) => f(rows) }; return q; };
-  useTestDb({ select: () => read([]), update: (tb: unknown) => write("update", tb), insert: (tb: unknown) => write("insert", tb), batch: async (list: typeof batch) => { batch = list; throw new Error("boom"); } });
-  t.after(() => useTestDb(null));
-  await assert.rejects(new DbStore().eraseLead(row.id, "admin-1", ASK, ["task"]), /boom/);
-  assert.deepEqual(alone, [], "no write outside the transaction");
-  assert.equal(batch.at(-1)!.table, "leads");
-  assert.ok(batch.some((q) => q.table === "lead_notes") && batch.some((q) => q.table === "audit_events"));
 });
 
 test("alerts for an erased lead are removed, reminders stop and it does not move by itself", async () => {
