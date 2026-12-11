@@ -1,4 +1,4 @@
-import { opsSettings, problems, recentAlerts, saveOpsSettings } from "@/lib/ops/health";
+import { opsSettings, problems, recentAlerts, rejectedThisHour, saveOpsSettings } from "@/lib/ops/health";
 import { beatState } from "@/lib/ops/state";
 import { forbidden, json, requireStaff, unauthorized, unavailable } from "@/lib/session";
 import { store } from "@/lib/store";
@@ -10,7 +10,7 @@ export async function GET(req: Request) {
   if (!actor) return unauthorized(req);
   if (actor.role !== "admin") return forbidden();
   return json({
-    ok: true, problems: await problems(), alerts: await recentAlerts(), settings: await opsSettings(),
+    ok: true, problems: await problems(), alerts: await recentAlerts(), settings: await opsSettings(), rejected: await rejectedThisHour(),
     sweeper: await beatState("sweep"), checks: await beatState("ops"),
     emailOn: Boolean(process.env.RESEND_API_KEY && process.env.FFC_OPS_ALERT_EMAIL && process.env.FFC_OPS_ALERT_FROM),
   });

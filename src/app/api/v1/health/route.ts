@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { usingDatabase } from "@/lib/mode";
-import { beatState } from "@/lib/ops/state";
+import { beatState, dailyCronsOnly } from "@/lib/ops/state";
 import { json, unavailable } from "@/lib/session";
 
 // For an outside uptime monitor: no sign-in, no data, only up or down. 503 when something needs a person.
@@ -17,8 +17,9 @@ async function check() {
   ]);
   const state = (n: "sweep" | "ops") => beatState(n).catch(() => "unknown" as const);
   const sweeper = await state("sweep"), checks = await state("ops");
-  const ok = database !== "down" && sweeper !== "stalled" && checks !== "stalled";
-  return { status: ok ? 200 : 503, body: { ok, db: database, sweeper, checks, build } };
+  const daily = dailyCronsOnly();
+  const ok = database !== "down" && (daily || (sweeper !== "stalled" && checks !== "stalled"));
+  return { status: ok ? 200 : 503, body: { ok, db: database, sweeper, checks, build, ...(daily ? { warning: "cron: daily-only plan" } : {}) } };
 }
 
 export async function GET() {

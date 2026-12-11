@@ -146,7 +146,8 @@ There is no `vercel.json` yet. Add this one in a reviewed commit before launch:
 ```
 Vercel sends `Authorization: Bearer $CRON_SECRET` by itself when the variable is set.
 - **Health checks (`/api/v1/cron/ops`, every minute, needs Pro):** add `{ "path": "/api/v1/cron/ops", "schedule": "* * * * *" }`.
-  Needs the `ops_state` migration. Alerts are emailed only when `RESEND_API_KEY`, `FFC_OPS_ALERT_EMAIL` and
+  Needs the `ops_state` table: **its migration is generated at merge time** (`npm run db:generate`), not before.
+  On a plan with daily crons only, set `FFC_CRON_DAILY_ONLY=1`: health then warns instead of failing. Alerts are emailed only when `RESEND_API_KEY`, `FFC_OPS_ALERT_EMAIL` and
   `FFC_OPS_ALERT_FROM` are set; otherwise they are only listed on `/ops`.
 - **Outside monitor:** point an uptime service at `/api/v1/health` (503 = database down or a cron stopped). It is the only
   thing that notices if the whole app or all crons stop: nothing inside the app can.

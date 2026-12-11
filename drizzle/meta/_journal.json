@@ -92,13 +92,6 @@
       "when": 1796950025680,
       "tag": "0012_consent_proofs",
       "breakpoints": true
-    },
-    {
-      "idx": 13,
-      "version": "7",
-      "when": 1796955420707,
-      "tag": "0013_ops_state",
-      "breakpoints": true
     }
   ]
 }

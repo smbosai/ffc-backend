@@ -4,7 +4,7 @@ import { autoAssignOn, reprocess, startSweeper } from "@/lib/routing/router";
 import { clientMeta, requireStaff, idempotencyKey, isIntake, json, unauthorized, unavailable } from "@/lib/session";
 import { parseAnswers, parseStatus } from "@/lib/validate";
 import { intake } from "@/lib/intake";
-import { noteIntakeError } from "@/lib/ops/health";
+import { noteIntakeError, noteUnauthenticated } from "@/lib/ops/health";
 import { LANGS, type Lang } from "@/lib/types";
 
 // Never log request or lead bodies (PII).
@@ -28,13 +28,17 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   const down = unavailable(); if (down) return down;
-  // A website request we could not take is counted: several in a few minutes raises a staff alert.
-  const fromSite = req.headers.has("x-ffc-intake-secret");
+  // A request from our website (secret checked) that we could not take is counted: several in a few minutes alerts staff.
+  let fromSite = false;
   const failed = async (res: Response) => { if (fromSite) await noteIntakeError(); return res; };
   try {
     // A request that presents the intake header is the website: its secret must be right. No staff session stands in for it.
     const actor = req.headers.has("x-ffc-intake-secret") ? null : await requireStaff(req);
-    if (!actor && !isIntake(req)) return failed(unauthorized(req));
+    if (!actor && !isIntake(req)) {
+      if (req.headers.has("x-ffc-intake-secret")) await noteUnauthenticated(); // anyone can send one: shown, never alerted
+      return unauthorized(req);
+    }
+    fromSite = !actor;
     let body: unknown = null;
     let unreadable = false;
     try { body = await req.json(); } catch { unreadable = true; }

@@ -1,12 +1,13 @@
 // "No lost leads": checks that run every minute and tell staff when something has stopped. Alerts carry lead ids and
 // counts only, never a name, number or anything a person told us. One alert per condition per hour.
 import { deliver } from "../alerts/notifier";
+import { routingRecords } from "../routing/router";
 import { localTime } from "../routing/schedule";
 import { store } from "../store";
-import { beatState, opsGet, opsSet } from "./state";
+import { beatState, dailyCronsOnly, opsGet, opsSet } from "./state";
 
-export interface OpsSettings { open: string; close: string; weekends: boolean; quietHours: number; unassignedMinutes: number; spamPercent: number; intakeErrors: number }
-export const DEFAULT_OPS: OpsSettings = { open: "09:00", close: "18:00", weekends: false, quietHours: 6, unassignedMinutes: 15, spamPercent: 40, intakeErrors: 5 };
+export interface OpsSettings { open: string; close: string; weekends: boolean; quietOn: boolean; quietHours: number; unassignedMinutes: number; spamPercent: number; intakeErrors: number }
+export const DEFAULT_OPS: OpsSettings = { open: "09:00", close: "18:00", weekends: false, quietOn: false, quietHours: 6, unassignedMinutes: 15, spamPercent: 40, intakeErrors: 5 };
 export const OPS_TZ = "America/New_York";
 export const opsSettings = async (): Promise<OpsSettings> => ({ ...DEFAULT_OPS, ...(await opsGet<Partial<OpsSettings>>("settings")) });
 
@@ -14,7 +15,7 @@ const RANGES = { quietHours: [1, 72], unassignedMinutes: [5, 240], spamPercent: 
 export async function saveOpsSettings(body: unknown): Promise<OpsSettings | null> {
   const b = (body ?? {}) as Record<string, unknown>;
   const time = (v: unknown) => (typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : "");
-  const out = { open: time(b.open), close: time(b.close), weekends: b.weekends === true } as OpsSettings;
+  const out = { open: time(b.open), close: time(b.close), weekends: b.weekends === true, quietOn: b.quietOn === true } as OpsSettings;
   if (!out.open || !out.close || out.open >= out.close) return null;
   for (const [k, [min, max]] of Object.entries(RANGES) as [keyof typeof RANGES, readonly [number, number]][]) {
     const n = Number(b[k]);
@@ -41,21 +42,24 @@ export interface Problem { condition: string; text: string }
 
 export async function problems(now = Date.now()): Promise<Problem[]> {
   const s = await opsSettings(), out: Problem[] = [];
-  if ((await beatState("sweep", now)) === "stalled") out.push({ condition: "sweeper_stalled", text: "The sweeper has not run for more than 3 minutes: waiting leads and firm reminders are not moving." });
+  if (!dailyCronsOnly() && (await beatState("sweep", now)) === "stalled") out.push({ condition: "sweeper_stalled", text: "The sweeper has not run for more than 3 minutes: waiting leads and firm reminders are not moving." });
   const leads = await store.list({});
   const site = leads.filter((l) => l.source.channel === "website");
   const ago = (iso: string) => now - Date.parse(iso);
 
   const recent = site.filter((l) => ago(l.createdAt) < 14 * 86_400_000);
   const last = recent.map((l) => Date.parse(l.createdAt)).sort((a, b) => b - a)[0];
-  if (isOpen(now, s) && last && businessMinutes(last, now, s) >= s.quietHours * 60)
+  if (s.quietOn && isOpen(now, s) && last && businessMinutes(last, now, s) >= s.quietHours * 60)
     out.push({ condition: "no_website_leads", text: `No website request for ${s.quietHours} business hours, though there were some in the past two weeks. Send a test request.` });
 
   if (isOpen(now, s)) {
     const waiting: string[] = [];
-    // Untouched: still "New" and sent to no firm. Older than a week is a backlog, not an alarm.
-    for (const l of leads.filter((x) => x.status === "new" && !x.spamSuspect && !x.duplicateOf && x.source.channel !== "manual" && ago(x.createdAt) < 7 * 86_400_000))
-      if (businessMinutes(Date.parse(l.createdAt), now, s) >= s.unassignedMinutes && !(await store.referrals(l.id)).length) waiting.push(l.id);
+    // Untouched: still "New", sent to no firm, nothing written by staff, and not being held on purpose until firms open.
+    // Older than a week is a backlog, not an alarm.
+    const held = new Set(routingRecords().filter((r) => r.retryAt && Date.parse(r.retryAt) > now).map((r) => r.leadId));
+    const worked = async (id: string) => (await store.referrals(id)).length > 0 || (await store.audit(id)).some((e) => e.action === "note.added" && !/^(system:|ai$|ai:|intake$)/.test(e.actor));
+    for (const l of leads.filter((x) => x.status === "new" && !held.has(x.id) && !x.spamSuspect && !x.duplicateOf && x.source.channel !== "manual" && ago(x.createdAt) < 7 * 86_400_000))
+      if (businessMinutes(Date.parse(l.createdAt), now, s) >= s.unassignedMinutes && !(await worked(l.id))) waiting.push(l.id);
     if (waiting.length) out.push({ condition: "lead_unassigned", text: `${waiting.length} new ${waiting.length === 1 ? "lead has" : "leads have"} waited over ${s.unassignedMinutes} minutes with nobody on it: ${waiting.slice(0, 5).join(", ")}${waiting.length > 5 ? "…" : ""}` });
   }
 
@@ -107,7 +111,24 @@ export async function runChecks(now = Date.now()) {
   return { found: found.map((p) => p.condition), sent };
 }
 
-/** Called for each website request we could not take. Never throws. */
+export interface Unauthenticated { hour: string; count: number }
+const u = globalThis as unknown as { __ffcUnauth?: Unauthenticated & { written: number } };
+/** Intake calls with a wrong secret, this hour. Information for /ops only; written at most once a minute. Never throws. */
+export async function noteUnauthenticated(now = Date.now()) {
+  const hour = new Date(now).toISOString().slice(0, 13);
+  const s = u.__ffcUnauth?.hour === hour ? u.__ffcUnauth : (u.__ffcUnauth = { hour, count: 0, written: 0 });
+  s.count++;
+  if (now - s.written < 60_000) return;
+  s.written = now;
+  try { await opsSet("unauthenticated", { hour, count: s.count }); } catch { /* information only */ }
+}
+export async function rejectedThisHour(now = Date.now()) {
+  const hour = new Date(now).toISOString().slice(0, 13);
+  const saved = await opsGet<Unauthenticated>("unauthenticated");
+  return Math.max(saved?.hour === hour ? saved.count : 0, u.__ffcUnauth?.hour === hour ? u.__ffcUnauth.count : 0);
+}
+
+/** Called for each authenticated website request we could not take. Never throws. */
 export async function noteIntakeError() {
   try {
     const limit = (await opsSettings().catch(() => DEFAULT_OPS)).intakeErrors;

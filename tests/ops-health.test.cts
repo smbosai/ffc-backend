@@ -19,6 +19,11 @@ const staff = (token: string, method = "GET", body?: unknown) => new Request("ht
 const site = (secret: string, body: unknown) => new Request("http://x/", { method: "POST", headers: { "x-ffc-intake-secret": secret, "content-type": "application/json" }, body: JSON.stringify(body) });
 const conditions = async (now: number) => (await problems(now)).map((p) => p.condition);
 
+const routingFor = (leadId: string, retryAt: string) => {
+  const s = (globalThis as unknown as { __ffcRouting: { records: Map<string, unknown> } }).__ffcRouting;
+  s.records.set(leadId, { leadId, retryAt: retryAt || undefined });
+};
+
 test("business time: weekdays in New York, within opening hours", () => {
   assert.equal(isOpen(NOON_THU, DEFAULT_OPS), true);
   assert.equal(isOpen(Date.parse("2026-12-12T17:00:00Z"), DEFAULT_OPS), false); // Saturday
@@ -43,6 +48,8 @@ test("a stalled sweeper, a quiet website, an untouched lead and a spam flood are
   for (const l of await store.list({})) l.createdAt = new Date(NOON_THU - 30 * 86_400_000).toISOString();
   const first = await make(1, 26 * 60);
   Object.assign(first, { status: "contacted" });
+  assert.deepEqual(await conditions(NOON_THU), []); // the quiet alarm is off until someone turns it on
+  assert.equal((await saveOps(staff("dev-token", "PUT", { ...DEFAULT_OPS, quietOn: true }))).status, 200);
   assert.deepEqual(await conditions(NOON_THU), ["no_website_leads"]); // yesterday 10:00: more than 6 business hours
   const fresh = await make(2, 10);
   assert.deepEqual(await conditions(NOON_THU), []);
@@ -50,6 +57,12 @@ test("a stalled sweeper, a quiet website, an untouched lead and a spam flood are
   const waiting = (await problems(NOON_THU)).find((p) => p.condition === "lead_unassigned")!;
   assert.ok(waiting.text.includes(fresh.id));
   assert.doesNotMatch(waiting.text, /FAKE|5550300|Car/);
+  // Held until firms open, or already written on by staff: not waiting.
+  routingFor(fresh.id, new Date(NOON_THU + 3_600_000).toISOString());
+  assert.deepEqual(await conditions(NOON_THU), []);
+  routingFor(fresh.id, "");
+  await store.addNote(fresh.id, "staff-1", "FAKE note");
+  assert.ok(!(await conditions(NOON_THU)).includes("lead_unassigned"));
   for (let k = 3; k < 8; k++) await make(k, 5, { spamSuspect: "honeypot" });
   assert.ok((await conditions(NOON_THU)).includes("spam_rate"));
 });
@@ -57,7 +70,7 @@ test("a stalled sweeper, a quiet website, an untouched lead and a spam flood are
 test("one alert per condition per hour, to the staff outbox, with nothing personal", async () => {
   const before = outbox().length;
   const first = await runChecks(NOON_THU);
-  assert.ok(first.sent >= 2, JSON.stringify(first));
+  assert.ok(first.sent >= 1, JSON.stringify(first));
   assert.equal((await runChecks(NOON_THU)).sent, 0);
   const sent = outbox().slice(before);
   assert.ok(sent.every((m) => m.audience === "staff" && m.channel === "email"));
@@ -67,7 +80,12 @@ test("one alert per condition per hour, to the staff outbox, with nothing person
 });
 
 test("repeated failed website requests and the website's fallback ping raise alerts", async () => {
-  for (let i = 0; i < 5; i++) assert.equal((await leadsPost(site("wrong-secret", {}))).status, 401);
+  const before = outbox().length;
+  for (let i = 0; i < 30; i++) assert.equal((await leadsPost(site("wrong-secret", {}))).status, 401); // a flood of fakes
+  assert.equal(outbox().length, before);
+  assert.ok(!(await recentAlerts()).some((a) => a.condition === "intake_errors"));
+  assert.equal((await (await ops(staff("dev-token"))).json()).rejected, 30);
+  for (let i = 0; i < 5; i++) assert.equal((await leadsPost(site("fake-intake-secret", { name: "x" }))).status, 422); // ours, refused
   assert.ok((await recentAlerts()).some((a) => a.condition === "intake_errors"));
   assert.equal((await ping(site("wrong", { reason: "config" }))).status, 401);
   assert.equal((await ping(site("fake-intake-secret", { reason: "rejected", name: "FAKE Person" }))).status, 200);
@@ -88,4 +106,14 @@ test("health is open and holds no data; cron and ops are guarded", async () => {
   assert.equal((await saveOps(staff("dev-token", "PUT", { ...DEFAULT_OPS, close: "08:00" }))).status, 422);
   assert.equal((await saveOps(staff("dev-token", "PUT", { ...DEFAULT_OPS, quietHours: 8 }))).status, 200);
   assert.equal((await (await ops(staff("dev-token"))).json()).settings.quietHours, 8);
+});
+
+test("on a daily-cron plan a missing heartbeat is a warning, never a 503", async () => {
+  process.env.FFC_CRON_DAILY_ONLY = "1";
+  await beat("sweep", Date.now() - 86_400_000);
+  await new Promise((r) => setTimeout(r, 10_100)); // past the health cache
+  const res = await health(), body = await res.json();
+  assert.deepEqual([res.status, body.sweeper, body.warning], [200, "stalled", "cron: daily-only plan"]);
+  assert.ok(!(await conditions(Date.now())).includes("sweeper_stalled"));
+  delete process.env.FFC_CRON_DAILY_ONLY;
 });

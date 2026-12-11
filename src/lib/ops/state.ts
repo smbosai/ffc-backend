@@ -24,6 +24,8 @@ export async function beat(name: Beat, now = Date.now()) {
   try { await opsSet(`beat:${name}`, now); } catch { console.error(`ops: could not record the ${name} heartbeat`); }
 }
 export const STALLED_MS = 3 * 60_000;
+/** Set on a plan whose crons run once a day: a missing heartbeat then means nothing, so it is never an outage. */
+export const dailyCronsOnly = () => process.env.FFC_CRON_DAILY_ONLY === "1";
 /** "never" is normal for a job that is not switched on (the sweeper has no database step yet). */
 export async function beatState(name: Beat, now = Date.now()): Promise<"ok" | "stalled" | "never"> {
   const at = await opsGet<number>(`beat:${name}`);
