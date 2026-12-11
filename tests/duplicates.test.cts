@@ -11,8 +11,8 @@ import { callbackOrder } from "../src/lib/value/lead-score";
 import { GET, POST } from "../src/app/api/v1/leads/[id]/duplicates/route";
 import type { Lead, Referral } from "../src/lib/types";
 
-async function intake(phone: string, email = "", channel: Lead["source"]["channel"] = "website") {
-  const p = parseIntake({ name: "FAKE Twice Person", phone, email, consent: true, consentVersion: "2026-12-v1", lang: "en", accidentType: "Car Accidents", injured: "yes", treatment: "yes", represented: "no", fault: "no", date: new Date().toISOString().slice(0, 10), source: { practice: "car-accidents", state: "SC", lang: "en" } });
+async function intake(phone: string, email = "", channel: Lead["source"]["channel"] = "website", o: Record<string, unknown> = {}) {
+  const p = parseIntake({ name: "FAKE Twice Person", phone, email, consent: true, consentVersion: "2026-12-v1", lang: "en", accidentType: "Car Accidents", injured: "yes", treatment: "yes", represented: "no", fault: "no", date: new Date().toISOString().slice(0, 10), source: { practice: "car-accidents", state: "SC", lang: "en" }, ...o });
   assert.ok(p.ok);
   return store.create(p.value, channel, { ip: "", userAgent: "" });
 }
@@ -42,6 +42,7 @@ test("one case goes to one firm and the router holds the second request", async 
   assert.equal(typeof ref, "object");
   const b = await intake("(864) 555-0210");
   assert.equal((await processLead(b.id))!.queue, "duplicate");
+  assert.equal((await store.referrals(b.id)).length, 0);
   assert.equal(await send(b, second.id), "duplicate");
   assert.equal(await send(b, first.id), "duplicate");
   await withdraw(a.id, "t", { reason: "no_contact" });
@@ -71,22 +72,91 @@ test("a note reaches the held lead when the same person writes again", async () 
   assert.match((await store.notes(a.id)).at(-1)!.body, /not sent or billed again/);
 });
 
-test("staff unmerge and merge, audited, staff only", async () => {
-  const a = await intake("(864) 555-0240"), b = await intake("(864) 555-0240"), c = await intake("(864) 555-0240");
-  const ctx = (id: string) => ({ params: Promise.resolve({ id }) }) as never;
-  const req = (body?: unknown, token = "dev-token") => new Request("http://x/", { method: body ? "POST" : "GET", headers: { authorization: `Bearer ${token}` }, body: body ? JSON.stringify(body) : undefined });
-  assert.equal((await GET(req(undefined, "nope"), ctx(a.id))).status, 401);
-  assert.equal((await POST(req({ action: "unmerge" }, "nope"), ctx(a.id))).status, 401);
+const named = (phone: string, name: string, o: Record<string, unknown> = {}) => intake(phone, "", "website", { name, ...o });
 
-  assert.equal((await POST(req({ action: "unmerge" }), ctx(a.id))).status, 200); // the first one leaves
+test("another name on the same phone is a related lead: its own case, sent to the same firm first", async () => {
+  const sameName = await named("(864) 555-0250", "José Pérez");
+  assert.equal((await named("(864) 555-0250", "jose perez garcia")).duplicateOf, sameName.id, "accents, case and a second surname");
+
+  const other = await firm(), theirs = await firm();
+  const a = await named("(864) 555-0251", "Ana Ruiz");
+  assert.equal(typeof (await send(a, theirs.id)), "object");
+  const b = await named("(864) 555-0251", "Luis Ruiz");
+  assert.deepEqual([b.duplicateOf, b.relatedTo], [undefined, a.id]);
+  assert.deepEqual((await store.relatedLeads(a.id)).map((l) => l.id), [b.id]);
+  assert.deepEqual((await store.relatedLeads(b.id)).map((l) => l.id), [a.id]);
+  const routed = (await processLead(b.id))!;
+  assert.equal(routed.attorneyId, theirs.id, `not ${other.id}`);
+});
+
+test("a second request fills the first one's empty answers while no firm has it, then it is routed; the second never is", async () => {
+  await firm();
+  const a = await named("(864) 555-0260", "Eva Sol", { injured: "", represented: "", fault: "", date: "" });
+  assert.notEqual((await processLead(a.id))!.queue, "");
+  const b = await named("(864) 555-0260", "Eva Sol", { injured: "yes", represented: "no", fault: "no" });
+  assert.equal((await processLead(b.id))!.queue, "duplicate");
+  const after = (await store.get(a.id))!;
+  assert.deepEqual([after.injured, after.represented, after.status], ["yes", "no", "sent_to_attorney"]);
+  assert.equal((await store.referrals(b.id)).length, 0);
+  assert.ok((await store.audit(a.id)).some((e) => e.action === "lead.updated" && e.detail?.from === b.id));
+
+  const c = await named("(864) 555-0261", "Ivo Mar", { injured: "no", represented: "no", fault: "" });
+  const d = await named("(864) 555-0261", "Ivo Mar", { injured: "yes", represented: "yes" });
+  await processLead(d.id);
+  assert.deepEqual([(await store.get(c.id))!.injured, (await store.get(c.id))!.represented], ["no", "no"], "nothing already answered changes");
+  assert.match((await store.notes(c.id)).at(-1)!.body, /^URGENT/);
+});
+
+test("a possible-spam lead never heads a case", async () => {
+  const junk = await named("(864) 555-0270", "Pia Roca", { spamSuspect: "honeypot" });
+  junk.spamSuspect = "honeypot" as Lead["spamSuspect"];
+  const real = await named("(864) 555-0270", "Pia Roca");
+  assert.deepEqual([(await store.get(real.id))!.duplicateOf, (await store.get(junk.id))!.duplicateOf], [undefined, real.id]);
+});
+
+const ctx = (id: string) => ({ params: Promise.resolve({ id }) }) as never;
+const req = (body?: unknown, token = "dev-token") => new Request("http://x/", { method: body ? "POST" : "GET", headers: { authorization: `Bearer ${token}` }, body: body ? JSON.stringify(body) : undefined });
+const unmerge = (id: string) => POST(req({ action: "unmerge", reason: "different_person" }), ctx(id));
+const merge = (id: string, otherId: string) => POST(req({ action: "merge", otherId, reason: "confirmed_by_phone" }), ctx(id));
+const error = async (r: Response) => [r.status, (await r.json()).error];
+
+test("merge and unmerge: signed in as admin, with a reason, audited", async () => {
+  const a = await intake("(864) 555-0240"), b = await intake("(864) 555-0240"), c = await intake("(864) 555-0240");
+  assert.equal((await GET(req(undefined, "nope"), ctx(a.id))).status, 401);
+  assert.equal((await POST(req({ action: "unmerge", reason: "wrong_match" }, "nope"), ctx(a.id))).status, 401);
+  assert.deepEqual(await error(await POST(req({ action: "unmerge" }), ctx(a.id))), [422, "reason_required"]);
+  assert.deepEqual(await error(await POST(req({ action: "merge", otherId: b.id, reason: "call 864-555-0240" }), ctx(a.id))), [422, "reason_required"]);
+
+  assert.equal((await unmerge(a.id)).status, 200); // the first one leaves
   assert.deepEqual((await store.caseOf(b.id)).map((l) => l.id), [b.id, c.id]);
   assert.equal((await store.get(c.id))!.duplicateOf, b.id);
   const seen = await (await GET(req(), ctx(a.id))).json();
   assert.deepEqual([seen.linked.length, seen.candidates.length], [0, 2]);
-  assert.equal((await POST(req({ action: "merge", otherId: c.id }), ctx(a.id))).status, 200);
+  assert.equal((await merge(a.id, c.id)).status, 200);
   assert.deepEqual((await store.caseOf(c.id)).map((l) => l.id), [a.id, b.id, c.id]);
-  assert.equal((await POST(req({ action: "merge", otherId: b.id }), ctx(a.id))).status, 409);
+  assert.deepEqual(await error(await merge(a.id, b.id)), [409, "nothing_to_change"]);
   assert.equal((await POST(req({ action: "delete" }), ctx(a.id))).status, 422);
-  const log = (await store.audit(a.id)).map((e) => e.action);
-  assert.ok(log.includes("lead.unmerged") && log.includes("lead.merged"));
+  const log = await store.audit(a.id);
+  assert.ok(log.some((e) => e.action === "lead.unmerged" && e.detail?.reason === "different_person"));
+  assert.ok(log.some((e) => e.action === "lead.merged" && e.detail?.reason === "confirmed_by_phone"));
+});
+
+test("merge is only for one person, and never joins two live referrals", async () => {
+  const x = await named("(864) 555-0280", "Ana Ruiz"), y = await named("(864) 555-0280", "Luis Ruiz"), z = await intake("(864) 555-0281");
+  assert.deepEqual(await error(await merge(x.id, y.id)), [409, "not_same_person"]);
+  assert.deepEqual(await error(await merge(x.id, z.id)), [409, "not_same_person"]);
+
+  const f = await firm(), g = await firm();
+  const a = await intake("(864) 555-0282");
+  assert.equal((await unmerge(a.id)).status, 409);
+  const b = await intake("(864) 555-0282");
+  assert.equal((await unmerge(b.id)).status, 200);
+  const one = (await send(a, f.id)) as Referral, two = (await send(b, g.id)) as Referral;
+  assert.deepEqual([typeof one, typeof two], ["object", "object"]);
+  assert.deepEqual(await error(await merge(a.id, b.id)), [409, "both_referred"]);
+  await withdraw(b.id, "t", { reason: "mistake" });
+  await chargeLeadFee(one, "t");
+  assert.equal((await merge(a.id, b.id)).status, 200);
+  await chargeLeadFee(one, "t");
+  assert.deepEqual([charges(f.id).length, charges(g.id).length], [1, 0], "the live referral and its one fee stay");
 });

@@ -5,7 +5,6 @@ export const BASE = 25;
 export const WEIGHTS = {
   rules_qualified: 15, rules_needs_review: 0, rules_not_qualified: -30,
   treated: 15, injured: 8, not_injured: -20,
-  other_side_at_fault: 12, partly_at_fault: -8, mostly_at_fault: -20,
   accident_this_week: 10, accident_this_month: 6, accident_this_year: 0, accident_older: -10,
   against_company: 8,
   step2_complete: 8,

@@ -25,12 +25,19 @@ test("each input moves the score the expected way and it stays within 0-100", ()
   assert.ok(score({ otherPartyType: "company" }) > base);
   assert.ok(score({ email: "a@example.com" }) > base);
   assert.ok(score({ chatEngaged: true }) > base);
-  for (const worse of [{ treatment: "no" }, { injured: "no" }, { fault: "mostly_me" }, { accidentDate: "2026-03-01" }, { accidentDate: "2020-01-01" }, { phone: "5550100" }, { spamSuspect: "honeypot" }, { fault: "" }] as unknown as Partial<Lead>[])
+  for (const worse of [{ treatment: "no" }, { injured: "no" }, { accidentDate: "2026-03-01" }, { accidentDate: "2020-01-01" }, { phone: "5550100" }, { spamSuspect: "honeypot" }] as unknown as Partial<Lead>[])
     assert.ok(score(worse) < base, JSON.stringify(worse));
   assert.equal(score({ represented: "yes" }), 0);
-  assert.ok(base <= 100 && score({ injured: "no", fault: "mostly_me", spamSuspect: "honeypot", phone: "1" } as unknown as Partial<Lead>) === 0);
+  assert.ok(base <= 100 && score({ injured: "no", spamSuspect: "honeypot", phone: "1" } as unknown as Partial<Lead>) === 0);
   assert.ok(leadScore(lead(), NOW).drivers.length <= 4);
   assert.ok(Object.values(WEIGHTS).every(Number.isInteger));
+});
+
+test("the fault answer does not move the score, in any state", () => {
+  for (const state of ["GA", "AL", "NC", "LA"]) {
+    const seen = ["", "no", "partly", "partly_me", "mostly_me", "other_side_mostly", "not_sure"].map((fault) => score({ state, fault } as Partial<Lead>));
+    assert.equal(new Set(seen).size, 1, `${state}: ${seen}`);
+  }
 });
 
 test("name, language, city and which valid number it is cannot change the score", () => {
@@ -38,7 +45,7 @@ test("name, language, city and which valid number it is cannot change the score"
 });
 
 test("next to call: long wait, then deadline, then score x value tier", () => {
-  const strongSmall = lead({}, 2), weakBig = lead({ fault: "mostly_me", otherPartyType: "company", accidentDate: "2026-03-01" }, 3), strongBig = lead({ otherPartyType: "company" }, 1);
+  const strongSmall = lead({}, 2), weakBig = lead({ injured: "no", otherPartyType: "company", accidentDate: "2026-03-01" }, 3), strongBig = lead({ otherPartyType: "company" }, 1);
   const urgent = lead({ state: "TN", accidentDate: "2026-01-10" }, 1), waiting = lead({ injured: "no" }, 45);
   assert.deepEqual(callbackOrder([weakBig, strongSmall, strongBig, urgent, waiting], NOW).map((l) => l.id), [waiting, urgent, strongBig, strongSmall, weakBig].map((l) => l.id));
 });
@@ -63,7 +70,8 @@ test("calibration counts only leads sent to a firm, by band; the route returns c
     { lead: { ...strong(), status: "signed" }, referrals: ref("sent") }, { lead: strong(), referrals: ref("declined") }, { lead: strong(), referrals: ref("sent") },
     { lead: lead({ injured: "no", fault: "mostly_me" }), referrals: ref("no_response") }, { lead: strong(), referrals: [] },
   ], NOW);
-  assert.deepEqual(r.bands.at(-1), { band: "75-100", leads: 3, signed: 1, notSigned: 1, open: 1, signedRate: 50 });
+  assert.deepEqual(r.bands.at(-1), { band: "75-100", leads: 3, signed: 1, notSigned: 1, open: 1, signedRate: 50, ownFault: { leads: 0, signed: 0, notSigned: 0 } });
+  assert.deepEqual(r.bands.map((b) => b.ownFault.notSigned).reduce((n, x) => n + x, 0), 1);
   assert.equal(r.bands.reduce((n, b) => n + b.leads, 0), 4);
   assert.equal((await report(new Request("http://x/"))).status, 401);
   const res = await report(new Request("http://x/", { headers: { authorization: "Bearer dev-token" } }));

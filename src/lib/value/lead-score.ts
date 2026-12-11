@@ -10,7 +10,6 @@ import { BASE, DRIVERS_SHOWN, SCORE_VERSION, TIER_FACTOR, WEIGHTS, type Signal }
 const TEXT: Record<Signal, string> = {
   rules_qualified: "Passes the qualification rules", rules_needs_review: "Rules want a staff review", rules_not_qualified: "Fails the qualification rules",
   treated: "Injured and got treatment", injured: "Injured", not_injured: "No injury reported",
-  other_side_at_fault: "Says the other side was at fault", partly_at_fault: "Says partly their own fault", mostly_at_fault: "Says mostly their own fault",
   accident_this_week: "Accident within a week", accident_this_month: "Accident within a month", accident_this_year: "Accident within a year", accident_older: "Accident over a year ago",
   against_company: "Against a company", step2_complete: "Answered the follow-up questions", chat_engaged: "Used the chat",
   email_given: "Gave an email", phone_invalid: "Phone number looks wrong", deadline_passed: "Filing deadline appears to have passed", possible_spam: "Flagged as possible spam", duplicate: "Second request from the same person",
@@ -19,19 +18,18 @@ const TEXT: Record<Signal, string> = {
 export interface LeadScore { score: number; drivers: { text: string; points: number }[]; version: string }
 
 const validPhone = (p: string) => /^1?[2-9]\d{2}[2-9]\d{6}$/.test(p.replace(/\D/g, ""));
-const FAULT: Record<string, Signal> = { no: "other_side_at_fault", other_side_mostly: "other_side_at_fault", partly: "partly_at_fault", partly_me: "partly_at_fault", mostly: "mostly_at_fault", mostly_me: "mostly_at_fault" };
 
 export function signals(l: Lead, now: Date = new Date()): Signal[] {
-  const s: Signal[] = [`rules_${qualify(l, now).outcome}`];
+  // The fault answer is a layperson's guess and is not weighted (the report shows it, to decide later from outcomes).
+  const s: Signal[] = [`rules_${qualify({ ...l, fault: "no" }, now).outcome}`];
   if (l.injured === "yes") s.push(l.treatment === "yes" ? "treated" : "injured");
   else if (l.injured === "no") s.push("not_injured");
-  if (FAULT[l.fault]) s.push(FAULT[l.fault]);
   const days = l.accidentDate ? (now.getTime() - Date.parse(l.accidentDate)) / 86_400_000 : null;
   const when = days === null ? l.accidentWhen : days <= 7 ? "week" : days <= 31 ? "month" : days <= 365 ? "year" : "older";
   if (when) s.push(`accident_${when === "older" ? "older" : (`this_${when}` as const)}`);
   if (l.accidentDate && (deadline(l.state, l.source.practice, l.accidentDate, now)?.days ?? 0) < 0) s.push("deadline_passed");
   if (l.otherPartyType === "company") s.push("against_company");
-  if (l.injured && l.represented && l.fault && (l.accidentDate || l.accidentWhen)) s.push("step2_complete");
+  if (l.injured && l.represented && (l.accidentDate || l.accidentWhen)) s.push("step2_complete");
   if (l.chatEngaged) s.push("chat_engaged");
   if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(l.email)) s.push("email_given");
   if (!validPhone(l.phone)) s.push("phone_invalid");

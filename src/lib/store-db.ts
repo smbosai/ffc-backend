@@ -144,7 +144,9 @@ export class DbStore implements LeadStore {
   // Duplicate cases are sample mode only: they need a duplicate_of column (migration after review).
   async caseOf(leadId: string) { const l = await this.get(leadId); return l ? [l] : []; }
   async duplicateCandidates(): Promise<Lead[]> { return []; }
-  async mergeLeads(): Promise<boolean> { return false; }
+  async mergeLeads() { return "nothing" as const; }
+  async relatedLeads(): Promise<Lead[]> { return []; }
+  async fillFromDuplicate(): Promise<string[]> { return []; }
   async unmergeLead(): Promise<boolean> { return false; }
   async record(e: Omit<AuditEvent, "id" | "at">) {
     await db().insert(auditEvents).values({ leadId: e.leadId, actor: e.actor, action: e.action, detail: e.detail });

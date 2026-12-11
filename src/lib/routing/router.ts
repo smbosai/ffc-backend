@@ -6,7 +6,7 @@ import { usingDatabase } from "../mode";
 import { moveError } from "../moves";
 import { matchAttorneys } from "../referrals";
 import { pauses, resumeDue, type Pause } from "../receiving";
-import { store } from "../store";
+import { isLiveReferral, store } from "../store";
 import type { Attorney, Lead } from "../types";
 import { ACK_WINDOW_MS, referralState } from "../practice/referral-state";
 import { qualify, RULES_VERSION, type Outcome } from "./qualify";
@@ -56,6 +56,19 @@ const toQueue = async (r: Routing, why: string) => {
 };
 
 /** Runs once per lead. Never throws and never drops: anything not assigned ends in the staff queue with a reason. */
+/** A second request can complete the first one, while no firm has the case: empty answers only, then qualify and route it. */
+async function feedFirst(dup: Lead) {
+  const members = await store.caseOf(dup.id);
+  const first = members.find((x) => x.id === dup.duplicateOf);
+  if (!first || dup.spamSuspect || (first.status !== "new" && first.status !== "qualified")) return;
+  for (const m of members) if ((await store.referrals(m.id)).some(isLiveReferral)) return;
+  if (dup.represented === "yes" && first.represented === "no") {
+    await store.addNote(first.id, "system", "URGENT: a second request from this person says they have a lawyer. Check before sending this one.");
+    return;
+  }
+  if ((await store.fillFromDuplicate(first.id, dup.id)).length && first.status === "new") await reprocess(first.id);
+}
+
 export async function processLead(leadId: string): Promise<Routing | null> {
   const s = state();
   const lead = await store.get(leadId);
@@ -63,11 +76,12 @@ export async function processLead(leadId: string): Promise<Routing | null> {
   const r: Routing = { leadId, submittedAt: lead.createdAt, qualifiedAt: null, assignedAt: null, acknowledgedAt: null, outcome: "error", reasons: [], attorneyId: "", firm: "", queue: "", reassigned: 0 };
   s.records.set(leadId, r); // claimed before any await below, so a second run does nothing
   try {
+    if (lead.duplicateOf) await feedFirst(lead);
     const q = qualify(lead);
     r.outcome = q.outcome; r.reasons = q.reasons;
     await store.record({ leadId, actor: "system:rules", action: "lead.rules_checked", detail: { version: RULES_VERSION, outcome: q.outcome, reasons: q.reasons.join(",") } });
+    if (lead.duplicateOf) return await toQueue(r, "duplicate"); // never sent itself: the first lead of this person leads
     if (q.outcome !== "qualified") return await toQueue(r, q.outcome);
-    if (lead.duplicateOf) return await toQueue(r, "duplicate"); // staff look: the first lead of this person leads the case
     if (moveError(lead, "qualified", "system") || (await store.setStatus(leadId, "qualified", "system:rules", "new")) === "conflict") return await toQueue(r, "staff_got_there_first");
     r.qualifiedAt = new Date().toISOString();
 
@@ -94,7 +108,12 @@ async function assign(r: Routing): Promise<Routing> {
   s.times = s.times.filter((t) => Date.now() - t < 3600_000);
   if (s.times.length >= MAX_ASSIGNMENTS_PER_HOUR) return toQueue(r, "assignment_limit");
   const tried = new Set((await store.referrals(r.leadId)).map((x) => x.attorneyId));
-  for (const a of (await candidates((await store.get(r.leadId))!)).filter((x) => !tried.has(x.id))) {
+  const lead = (await store.get(r.leadId))!;
+  // A related lead (likely the same crash) goes to the firm already holding the other one, when that firm fits.
+  const theirs = new Set<string>();
+  if (lead.relatedTo) for (const m of await store.caseOf(lead.relatedTo)) for (const x of await store.referrals(m.id)) if (isLiveReferral(x)) theirs.add(x.attorneyId);
+  const firms = (await candidates(lead)).filter((x) => !tried.has(x.id)).sort((a, b) => Number(theirs.has(b.id)) - Number(theirs.has(a.id)));
+  for (const a of firms) {
     s.last.set(a.id, ++s.seq); // take the turn before awaiting
     const ref = await store.refer(r.leadId, a.id, "system:router", { fields: null, method: "portal", note: `auto-assigned (${RULES_VERSION})` });
     if (typeof ref === "string") continue;

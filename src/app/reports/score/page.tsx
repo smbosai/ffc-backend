@@ -20,10 +20,11 @@ export default function Page() {
       {data && (
         <>
           <Table>
-            <TableHeader><TableRow>{["Score", "Sent", "Signed", "Not signed", "Open", "Signed rate"].map((h) => <TableHead key={h}>{h}</TableHead>)}</TableRow></TableHeader>
+            <TableHeader><TableRow>{["Score", "Sent", "Signed", "Not signed", "Open", "Signed rate", "Said own fault (observed, not weighted)"].map((h) => <TableHead key={h}>{h}</TableHead>)}</TableRow></TableHeader>
             <TableBody>{data.bands.map((b) => (
               <TableRow key={b.band}><TableCell>{b.band}</TableCell><TableCell>{b.leads}</TableCell><TableCell>{b.signed}</TableCell><TableCell>{b.notSigned}</TableCell><TableCell>{b.open}</TableCell>
-                <TableCell>{b.signedRate === null ? "no outcomes yet" : `${b.signedRate}%`}</TableCell></TableRow>
+                <TableCell>{b.signedRate === null ? "no outcomes yet" : `${b.signedRate}%`}</TableCell>
+                <TableCell>{b.ownFault.leads ? `${b.ownFault.leads}: ${b.ownFault.signed} signed, ${b.ownFault.notSigned} not` : "none"}</TableCell></TableRow>
             ))}</TableBody>
           </Table>
           <p className="text-xs text-muted-foreground">{data.version}</p>
