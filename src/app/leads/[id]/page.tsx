@@ -24,6 +24,8 @@ const Row = ({ k, v }: { k: string; v: string }) => (
   </div>
 );
 
+const FILLED_LABEL: Record<string, string> = { injured: "Injured", treatment: "Treatment", represented: "Has attorney", fault: "Fault", accidentDate: "Date", accidentWhen: "When", state: "State", accidentType: "Type", bestTime: "Best time", policeReport: "Police report", otherPartyType: "Other party" };
+
 export default function LeadDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
@@ -97,6 +99,11 @@ export default function LeadDetail({ params }: { params: Promise<{ id: string }>
         <section className="rounded-xl bg-white p-3 shadow-sm"><h2 className="font-semibold">Contact</h2><dl>
           <Row k="Phone" v={l.phone} /><Row k="Email" v={l.email} /><Row k="Best time" v={l.bestTime} /><Row k="Language" v={l.language.toUpperCase()} /></dl></section>
         <section className="rounded-xl bg-white p-3 shadow-sm"><h2 className="font-semibold">Accident</h2><dl>
+          {l.filledFrom && Object.keys(l.filledFrom).length > 0 && (
+            <ul className="mb-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-900">
+              {Object.entries(l.filledFrom).map(([k, m]) => <li key={k}>{FILLED_LABEL[k] ?? k}: from duplicate {m.ref}, {new Date(m.at).toLocaleDateString()}</li>)}
+            </ul>
+          )}
           <Row k="Type" v={l.accidentType} /><Row k="Where" v={[l.city, l.state].filter(Boolean).join(", ")} /><Row k="Date" v={l.accidentDate || WHEN_LABEL[l.accidentWhen]} />
           <Row k={l.source.practice === "wrongful-death" ? "Family member passed away" : "Injured"} v={l.injured} /><Row k="Treatment" v={l.treatment} /><Row k="Fault" v={FAULT_LABEL[l.fault]} /><Row k="Has attorney" v={l.represented} />
           <Row k="Other party" v={OTHER_PARTY_LABEL[l.otherPartyType]} />{l.otherPartyCompany && <Row k="Company" v={l.otherPartyCompany} />}</dl>

@@ -95,18 +95,27 @@ test("a second request fills the first one's empty answers while no firm has it,
   await firm();
   const a = await named("(864) 555-0260", "Eva Sol", { injured: "", represented: "", fault: "", date: "" });
   assert.notEqual((await processLead(a.id))!.queue, "");
-  const b = await named("(864) 555-0260", "Eva Sol", { injured: "yes", represented: "no", fault: "no" });
+  const b = await named("(864) 555-0260", "Eva Sol", { injured: "yes", represented: "no", fault: "no", desc: "FAKE free text", where: "1 Fake Street", email: "eva@example.com" });
   assert.equal((await processLead(b.id))!.queue, "duplicate");
   const after = (await store.get(a.id))!;
   assert.deepEqual([after.injured, after.represented, after.status], ["yes", "no", "sent_to_attorney"]);
   assert.equal((await store.referrals(b.id)).length, 0);
-  assert.ok((await store.audit(a.id)).some((e) => e.action === "lead.updated" && e.detail?.from === b.id));
+  assert.deepEqual([after.description, after.where, after.email], ["", "", ""], "no free text or contact details copied");
+  const ref = `R-${b.id.slice(0, 8).toUpperCase()}`;
+  assert.deepEqual([after.filledFrom!.injured.ref, after.filledFrom!.represented.ref, "description" in after.filledFrom!], [ref, ref, false]);
+  assert.ok((await store.audit(a.id)).some((e) => e.action === "lead.updated" && e.detail?.from === b.id && e.detail?.ref === ref));
+  await store.updateQualifier(a.id, { injured: "no" }, "staff-1");
+  assert.equal(after.filledFrom!.injured, undefined);
 
   const c = await named("(864) 555-0261", "Ivo Mar", { injured: "no", represented: "no", fault: "" });
   const d = await named("(864) 555-0261", "Ivo Mar", { injured: "yes", represented: "yes" });
   await processLead(d.id);
   assert.deepEqual([(await store.get(c.id))!.injured, (await store.get(c.id))!.represented], ["no", "no"], "nothing already answered changes");
   assert.match((await store.notes(c.id)).at(-1)!.body, /^URGENT/);
+  const e = await named("(864) 555-0262", "Uma Lis", { injured: "", represented: "" });
+  await processLead((await named("(864) 555-0262", "Uma Lis", { desc: "my son is 12 years old and was hurt" })).id);
+  assert.equal((await store.get(e.id))!.injured, "");
+  assert.match((await store.notes(e.id)).at(-1)!.body, /minor or another person/);
 });
 
 test("a possible-spam lead never heads a case", async () => {

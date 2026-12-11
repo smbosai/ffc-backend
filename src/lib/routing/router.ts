@@ -6,6 +6,7 @@ import { usingDatabase } from "../mode";
 import { moveError } from "../moves";
 import { matchAttorneys } from "../referrals";
 import { pauses, resumeDue, type Pause } from "../receiving";
+import { isMinor, isThirdParty } from "../qualifier/keywords";
 import { isLiveReferral, store } from "../store";
 import type { Attorney, Lead } from "../types";
 import { isLive } from "../types";
@@ -63,8 +64,11 @@ async function feedFirst(dup: Lead) {
   const first = members.find((x) => x.id === dup.duplicateOf);
   if (!first || dup.spamSuspect || (first.status !== "new" && first.status !== "qualified")) return;
   for (const m of members) if ((await store.referrals(m.id)).some(isLiveReferral)) return;
-  if (dup.represented === "yes" && first.represented === "no") {
-    await store.addNote(first.id, "system", "URGENT: a second request from this person says they have a lawyer. Check before sending this one.");
+  // What needs a person is not copied over silently: the first lead waits for staff.
+  const check = dup.represented === "yes" && first.represented === "no" ? "says they have a lawyer"
+    : isMinor(dup.description) || isThirdParty(dup.description) ? "may be about a minor or another person" : "";
+  if (check) {
+    await store.addNote(first.id, "system", `URGENT: a second request from this person ${check}. Check before sending this one.`);
     return;
   }
   if ((await store.fillFromDuplicate(first.id, dup.id)).length && first.status === "new") await reprocess(first.id);

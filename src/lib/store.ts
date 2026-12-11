@@ -12,7 +12,7 @@ import { type AttorneyInput, type IntakeInput, type QualifierPatch } from "./val
 import { usingDatabase } from "./mode";
 import { referBlock } from "./moves";
 import { DbStore } from "./store-db";
-import { practiceSlug } from "./practices";
+import { PRACTICE_SLUGS, practiceSlug } from "./practices";
 import { matchAttorneys, snapshotOf } from "./referrals";
 
 export interface IntakeMeta { ip: string; userAgent: string; key?: string; actor?: string /* staff id when a person typed it in */ }
@@ -82,8 +82,9 @@ const sameName = (a: string, b: string) => {
   const [x, y] = [nameWords(a), nameWords(b)].sort((p, q) => p.length - q.length);
   return x.every((w) => y.includes(w));
 };
-// Taken from a second request only where the first one has nothing.
-const FILLABLE = ["injured", "treatment", "represented", "fault", "accidentDate", "accidentWhen", "state", "accidentType", "where", "description", "email", "bestTime", "policeReport", "otherPartyType", "otherPartyCompany"] as const;
+// Taken from a second request only where the first one has nothing. Picked answers only: no free text and no contact
+// details, which could reach a firm unread.
+const FILLABLE = ["injured", "treatment", "represented", "fault", "accidentDate", "accidentWhen", "state", "accidentType", "bestTime", "policeReport", "otherPartyType"] as const;
 export type MergeResult = "ok" | "nothing" | "both_referred" | "not_same_person";
 const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 
@@ -274,12 +275,14 @@ class MemoryStore implements LeadStore {
   async fillFromDuplicate(leadId: string, fromId: string) {
     const to = this.leads.get(leadId), from = this.leads.get(fromId);
     if (!to || !from) return [];
-    const patch = Object.fromEntries(FILLABLE.filter((k) => !to[k] && from[k]).map((k) => [k, from[k]]));
+    // The accident type is only taken when it is one of ours (the field itself accepts any text).
+    const patch = Object.fromEntries(FILLABLE.filter((k) => !to[k] && from[k] && (k !== "accidentType" || PRACTICE_SLUGS.includes(practiceSlug("", from[k])))).map((k) => [k, from[k]]));
     const fields = Object.keys(patch);
     if (!fields.length) return [];
-    Object.assign(to, patch, { updatedAt: now() });
+    const mark = { ref: `R-${fromId.slice(0, 8).toUpperCase()}`, at: now() };
+    Object.assign(to, patch, { updatedAt: mark.at, filledFrom: { ...to.filledFrom, ...Object.fromEntries(fields.map((k) => [k, mark])) } });
     if (patch.accidentType) to.source.practice = practiceSlug("", String(patch.accidentType));
-    await this.record({ leadId, actor: "system", action: "lead.updated", detail: { fields: fields.join(","), from: fromId } });
+    await this.record({ leadId, actor: "system", action: "lead.updated", detail: { fields: fields.join(","), from: fromId, ref: mark.ref } });
     return fields;
   }
   private async mark(l: Lead) {
@@ -293,6 +296,7 @@ class MemoryStore implements LeadStore {
   async updateQualifier(id: string, patch: QualifierPatch, actor: string) {
     const l = this.leads.get(id); if (!l) return null;
     const changes = auditChanges(l, patch);
+    for (const k of Object.keys(patch)) delete l.filledFrom?.[k]; // overwritten by staff: no longer from the duplicate
     Object.assign(l, patch); if (patch.accidentType !== undefined) l.source.practice = practiceSlug("", patch.accidentType); l.updatedAt = now(); l.qualifiedAt = now(); l.qualifiedBy = actor === "ai" ? "ai" : "staff";
     await this.record({ leadId: id, actor, action: "lead.updated", detail: { fields: Object.keys(patch).join(","), changes } });
     return l;

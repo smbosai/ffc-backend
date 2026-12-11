@@ -62,6 +62,7 @@ export interface Lead {
   updatedAt: string;
   duplicateOf?: string; // id of the first lead of the same person: together they are one case
   relatedTo?: string; // shares a phone or email with that lead but a different name: likely the same crash, own case
+  filledFrom?: Record<string, { ref: string; at: string }>; // answers taken from a second request, per field. Staff only
   chatEngaged?: boolean; // they wrote or tapped something in the chat
   doNotContact?: boolean; // read from store.isDoNotContact(phone)
   status: LeadStatus;
