@@ -394,10 +394,15 @@ export class DbStore implements LeadStore {
       .where(eq(referrals.leadId, leadId)).orderBy(asc(referrals.sentAt));
     return rows.map((x) => toReferral(x.r, x.firm));
   }
-  async referralHistory() {
+  async referralHistory(attorneyId?: string) {
+    if (attorneyId && !uuidRe.test(attorneyId)) return [];
     const rows = await db().select({ r: referrals, firm: attorneys.firm, leadStatus: leads.status }).from(referrals)
-      .innerJoin(attorneys, eq(attorneys.id, referrals.attorneyId)).innerJoin(leads, eq(leads.id, referrals.leadId));
-    return rows.map((x) => ({ r: toReferral(x.r, x.firm), leadStatus: x.leadStatus }));
+      .innerJoin(attorneys, eq(attorneys.id, referrals.attorneyId)).innerJoin(leads, eq(leads.id, referrals.leadId))
+      .where(attorneyId ? eq(referrals.attorneyId, attorneyId) : undefined);
+    return rows.map((x) => ({
+      r: toReferral(x.r, x.firm), leadStatus: x.leadStatus,
+      st: { acknowledgedAt: x.r.acknowledgedAt ? iso(x.r.acknowledgedAt) : null, revokedAt: x.r.revokedAt ? iso(x.r.revokedAt) : null, confirmedBy: (x.r.confirmedBy || undefined) as "phone" | "email" | undefined, excused: x.r.excused, autoReassign: x.r.autoReassign, windowMs: x.r.windowMs ?? undefined },
+    }));
   }
   async heldReferrals(attorneyId?: string) {
     if (attorneyId && !uuidRe.test(attorneyId)) return [];

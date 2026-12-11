@@ -7,6 +7,7 @@ import { referBlock } from "../moves";
 import { covers, snapshotOf } from "../referrals";
 import { DEFAULT_SHARED, isLive, liveBlock, type ReferralMethod, type ReferralOutcome, type Revoke, type ShareableField } from "../types";
 import { startAlerts } from "./alerts";
+import { chargeLeadFeeIn, creditIn } from "./ledger";
 import { numberStopped } from "./do-not-contact";
 import { firmRepo, type Db } from "./firm";
 import { toAttorney, toLead, toReferral } from "./rows";
@@ -78,6 +79,8 @@ export async function revokeIn(tx: Db, referralId: string, actor: string, o: Rev
   const [r] = await tx.update(referrals).set({ revokedAt: new Date(), revokedReason: o.reason ?? "", excused: Boolean(o.excused), pausedBy: o.pausedBy ?? null, autoReassign: false, outcome: o.outcome, outcomeAt: new Date() })
     .where(and(eq(referrals.id, referralId), isNull(referrals.revokedAt), o.unopened ? and(isNull(referrals.acknowledgedAt), notInArray(referrals.outcome, ["accepted", "signed"])) : undefined)).returning({ leadId: referrals.leadId });
   if (r) await record(tx, r.leadId, actor, "referral.outcome", { referralId, outcome: o.outcome });
+  // Taken back by us (not declined or timed out, which were never acknowledged): the credit goes in with it.
+  if (r && o.outcome === "withdrawn") await creditIn(tx, referralId, o.reason ?? "", actor);
   return Boolean(r);
 }
 
@@ -126,6 +129,7 @@ export function firmReferrals(db: Db, attorneyId: string) {
         if (!confirmedBy && r.autoReassign && r.windowMs && now > r.sentAt.getTime() + r.windowMs) return "window_closed";
         await tx.update(referrals).set({ acknowledgedAt: new Date(now), acknowledgedBy: actor, confirmedBy: confirmedBy ?? "", ...(r.outcome === "pending" ? { outcome: "accepted", outcomeAt: new Date(now) } : {}) }).where(own(referralId));
         await record(tx, r.leadId, actor, confirmedBy ? "referral.confirmed_by_staff" : "practice.acknowledged", { referralId, attorneyId, ...(confirmedBy ? { how: confirmedBy } : {}) });
+        await chargeLeadFeeIn(tx, r, await caseIds(tx, lead.duplicateOf ?? lead.id), actor); // the fee, in the same transaction
         return "ok";
       }),
     /** Before acknowledging only: after that, a charge is disputed, not declined away. */

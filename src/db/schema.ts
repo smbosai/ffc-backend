@@ -5,3 +5,4 @@ export * from "./privacy-schema";
 export * from "./terms-schema";
 export * from "./alert-schema";
 export * from "./message-schema";
+export * from "./ledger-schema";

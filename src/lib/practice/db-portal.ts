@@ -6,11 +6,11 @@ import { db, withTxDb } from "@/db";
 import { auditEvents, leads, referrals, user } from "@/db/schema";
 import { requireFirmUser } from "../firm-users";
 import { usingDatabase } from "../mode";
-import { leadRef } from "../billing/ledger";
-import { isFinal } from "../messaging/followups";
-import type { UpdateKind } from "../messaging/outcomes";
+import { leadRef, statusOf } from "../billing/rows";
+import { isFinal, type UpdateKind } from "../messaging/update-rules";
 import { firmThreads, unreadCounts, visibleToFirm } from "../repo/threads";
 import { firmRepo, type Db } from "../repo/firm";
+import { chargesByReferral, firmCharges } from "../repo/ledger";
 import { firmReferrals } from "../repo/referrals";
 import { termsRepo } from "../repo/terms";
 import { store } from "../store";
@@ -44,8 +44,13 @@ export function databasePortal(actor: PracticeActor) {
     acknowledgeBy: r.autoReassign && r.windowMs && !r.acknowledgedAt ? new Date(r.sentAt.getTime() + r.windowMs).toISOString() : null,
     acknowledgedAt: r.acknowledgedAt?.toISOString() ?? "", outcome: r.outcome,
     summary: Object.fromEntries(SUMMARY.map((k) => [k, r.snapshot[k] ?? ""])),
-    final: isFinal({ outcome: r.outcome as ReferralOutcome }), unread: 0, billing: null,
+    final: isFinal({ outcome: r.outcome as ReferralOutcome }), unread: 0,
   });
+  // Money is the owner's business only.
+  const billed = async (list: (typeof referrals.$inferSelect)[]) => {
+    const by = actor.memberRole === "owner" ? await chargesByReferral(db() as unknown as Db, list.map((r) => r.id)) : null;
+    return list.map((r) => { const v = view(r); return { ...v, billing: by ? statusOf(by.get(r.id) ?? [], v.final) : null }; });
+  };
 
   return {
     /** What the portal's first screen needs. */
@@ -62,7 +67,7 @@ export function databasePortal(actor: PracticeActor) {
       });
       const held = await rows();
       const unread = await unreadCounts(plain(), actor.memberId, held.filter((r) => r.acknowledgedAt).map((r) => r.id), "firm"); // the thread opens on acknowledge
-      const list = held.map((r) => ({ ...view(r), unread: unread.get(r.id) ?? 0 })); // summaries only: contact details are read one at a time, so each read is audited
+      const list = (await billed(held)).map((v) => ({ ...v, unread: unread.get(v.id) ?? 0 })); // summaries only: contact details are read one at a time, so each read is audited
       await audit("practice.listed", null, { count: String(list.length) });
       return {
         role: actor.memberRole, firm: record?.firm ?? "", name: member?.name ?? "",
@@ -75,10 +80,11 @@ export function databasePortal(actor: PracticeActor) {
     async get(referralId: string) {
       const r = await find(referralId);
       if (!r) return null;
-      if (!r.acknowledgedAt) return { ...view(r), contact: null, notes: [], messages: [] };
+      const [v] = await billed([r]);
+      if (!r.acknowledgedAt) return { ...v, contact: null, notes: [], messages: [] };
       await audit("practice.viewed", r.leadId, { referralId });
       const open = await firmThreads(plain(), firm).open(referralId, actor.memberId);
-      return { ...view(r), contact: r.snapshot, notes: open?.notes ?? [], messages: open?.messages ?? [] };
+      return { ...v, contact: r.snapshot, notes: open?.notes ?? [], messages: open?.messages ?? [] };
     },
     message: async (referralId: string, body: string) => {
       const name = await myName();
@@ -102,7 +108,9 @@ export function databasePortal(actor: PracticeActor) {
         const versions = [];
         for (const t of (await repo.history()).filter((x) => x.version >= (current ?? 1)))
           versions.push({ version: t.version, effectiveOn: t.effectiveOn, current: t.version === current, text: t.renderedText, hash: t.textHash, acceptedAt: (await repo.acceptance(t.version))?.at.toISOString() ?? null });
-        return { versions, ledger: [] };
+        // The firm sees the reference, never the lead behind it.
+        const ledger = (await firmCharges(d as unknown as Db, firm)).map(({ id, ref, type, amountCents, termsVersion, status, at, policy, dispute, invoiced }) => ({ id, ref, type, amountCents, termsVersion, status, at, policy, invoiced, dispute: dispute ? { note: dispute.note, resolution: dispute.resolution, resolutionNote: dispute.resolutionNote } : null }));
+        return { versions, ledger };
       });
     },
     async accept(version: number, hash: string, meta: { ip: string; userAgent: string }) {

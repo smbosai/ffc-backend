@@ -6,7 +6,7 @@ import { canComplete, emptyOnly } from "./intake-complete";
 import type { Answers } from "./validate";
 import { ACTIVITY_ACTIONS } from "./activity";
 import { firmAudit } from "./firm-audit";
-import { referralState } from "./practice/referral-state";
+import { referralState, type ReferralState } from "./practice/referral-state";
 import { isReceiving } from "./receiving";
 import { pinTerms, termsOk } from "./billing/terms";
 // Repository interface + in-memory implementation with FAKE sample data.
@@ -40,8 +40,8 @@ export interface LeadStore {
   referralTrail(leadId: string): Promise<Map<string, ReferralTrail>>;
   // The two below are for jobs that must see EVERYTHING. Never build such a job on list(): it is a screen's list and a
   // database caps it, so leads would be skipped without a word.
-  /** Every referral ever made, with its lead's status now (the router's counts). */
-  referralHistory(): Promise<{ r: Referral; leadStatus: Lead["status"] }[]>;
+  /** Every referral ever made (or one firm's), with its lead's status now and what the firm did with it (the router's counts). */
+  referralHistory(attorneyId?: string): Promise<{ r: Referral; leadStatus: Lead["status"]; st: ReferralState }[]>;
   /** Every referral a firm still holds (not taken back, not declined or expired), with its lead. Staff use only. */
   heldReferrals(attorneyId?: string): Promise<{ lead: Lead; referral: Referral; all: Referral[] }[]>;
   /** Takes a referral back for good. False if it already was (or, with `unopened`, was opened). */
@@ -447,8 +447,8 @@ class MemoryStore implements LeadStore {
     await this.record({ leadId: r.leadId, actor, action: "referral.outcome", detail: { referralId: id, outcome } });
     return r;
   }
-  async referralHistory() {
-    return this._referrals.flatMap((r) => { const l = this.leads.get(r.leadId); return l ? [{ r, leadStatus: l.status }] : []; });
+  async referralHistory(attorneyId?: string) {
+    return this._referrals.flatMap((r) => { const l = this.leads.get(r.leadId); return l && (!attorneyId || r.attorneyId === attorneyId) ? [{ r, leadStatus: l.status, st: referralState(r.id) }] : []; });
   }
   async heldReferrals(attorneyId?: string) {
     return this._referrals.filter((r) => isLiveReferral(r) && (!attorneyId || r.attorneyId === attorneyId))

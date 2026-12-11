@@ -6,6 +6,7 @@ import { DUPLICATE_DAYS, sameName, sharedContact } from "../duplicates";
 import { isTestLead, TEST_KEY } from "../test-lead";
 import { toLead } from "./rows";
 import { isLive, type ReferralOutcome } from "../types";
+import { creditDuplicatesIn } from "./ledger";
 import { numberStopped } from "./do-not-contact";
 import type { Db } from "./firm";
 import { caseIds, lockKey } from "./referrals";
@@ -104,6 +105,7 @@ export function mergeCases(db: Db, leadId: string, otherId: string, actor: strin
     const all = [...mine, ...theirs];
     await tx.update(leads).set({ relatedTo: null }).where(inArray(leads.id, all.map((x) => x.id)));
     const head = await setHead(tx, all);
+    await creditDuplicatesIn(tx, all.map((x) => x.id), actor);
     await record(tx, leadId, actor, "lead.merged", { with: otherId, primary: head.id, reason, ...(nameDiffers ? { nameDiffers: "yes" } : {}) });
     return "ok";
   });

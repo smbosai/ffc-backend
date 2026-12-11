@@ -104,7 +104,7 @@ export default function Portal({ samplePassword, devKey, database = false }: { s
         {me.role === "owner" && !database && <Onboarding onChanged={load} />}
         {linkMsg && <p role="status" className="mb-3 text-sm">{linkMsg}</p>}
         <Tabs defaultValue="leads">
-          <TabsList className="max-w-full justify-start overflow-x-auto"><TabsTrigger value="leads" aria-label={waiting ? `Leads, ${waiting} waiting` : "Leads"}>Leads{waiting ? ` (${waiting})` : ""}{unread ? <Badge className="bg-red-600 text-white" aria-label={`${unread} new messages`}>{unread}</Badge> : null}</TabsTrigger>{me.role === "owner" && <TabsTrigger value="billing">Billing</TabsTrigger>}{me.role === "owner" && !database && <TabsTrigger value="hours">Hours</TabsTrigger>}{me.role === "owner" && <TabsTrigger value="team">Team</TabsTrigger>}{!database && <TabsTrigger value="alerts">Alerts</TabsTrigger>}<TabsTrigger value="devices">Devices</TabsTrigger></TabsList>
+          <TabsList className="max-w-full justify-start overflow-x-auto"><TabsTrigger value="leads" aria-label={waiting ? `Leads, ${waiting} waiting` : "Leads"}>Leads{waiting ? ` (${waiting})` : ""}{unread ? <Badge className="bg-red-600 text-white" aria-label={`${unread} new messages`}>{unread}</Badge> : null}</TabsTrigger>{me.role === "owner" && <TabsTrigger value="billing">Billing</TabsTrigger>}{me.role === "owner" && <TabsTrigger value="hours">Hours</TabsTrigger>}{me.role === "owner" && <TabsTrigger value="team">Team</TabsTrigger>}{!database && <TabsTrigger value="alerts">Alerts</TabsTrigger>}<TabsTrigger value="devices">Devices</TabsTrigger></TabsList>
           <TabsContent value="devices"><Devices database={database} /></TabsContent>
           <TabsContent value="leads">
             {me.referrals.length === 0 && <p className="p-2 text-sm text-muted-foreground">No leads have been referred to your firm yet.</p>}
@@ -112,7 +112,7 @@ export default function Portal({ samplePassword, devKey, database = false }: { s
           </TabsContent>
           {!database && <TabsContent value="alerts"><AlertSettings /></TabsContent>}
           {me.role === "owner" && <TabsContent value="billing"><Billing onAccepted={load} termsOnly={database} /></TabsContent>}
-          {me.role === "owner" && !database && <TabsContent value="hours"><Hours /></TabsContent>}
+          {me.role === "owner" && <TabsContent value="hours"><Hours /></TabsContent>}
           {me.role === "owner" && <TabsContent value="team"><Team database={database} /></TabsContent>}
         </Tabs>
       </main>
