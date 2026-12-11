@@ -56,7 +56,7 @@ export async function POST(req: Request) {
     return json({ ok: true, id: out.id }, 200);
   }
   const r = await intake(body, actor ? "manual" : "website", { ...clientMeta(req, !actor && isIntake(req)), key: idempotencyKey(req) });
-  if (!r.ok) return json({ ok: false, error: r.error }, 422);
+  if (!r.ok) return json({ ok: false, error: r.error }, r.error === "not_configured" ? 503 : 422);
   const { lead } = r;
   // A retried submission (same Idempotency-Key) returns the lead already saved: 200, not a second row.
   return lead.duplicate ? json({ ok: true, id: lead.id, duplicate: true }, 200) : json({ ok: true, id: lead.id }, 201);

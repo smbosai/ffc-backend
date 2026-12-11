@@ -1,5 +1,5 @@
 {
-  "id": "538433d7-502c-43ae-9874-1fbbacdd495b",
+  "id": "fc69faf9-f58d-4965-99f8-74a406e77154",
   "prevId": "4d4a3e35-d605-4aea-b16a-5bde8b818bd6",
   "version": "7",
   "dialect": "postgresql",
@@ -568,6 +568,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'[]'::jsonb"
+        },
+        "click_ids": {
+          "name": "click_ids",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "source_url": {
           "name": "source_url",

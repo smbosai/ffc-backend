@@ -4,10 +4,12 @@ import assert from "node:assert/strict";
 process.env.FFC_SAMPLE_DATA = "1";
 process.env.FFC_LEADS_INTAKE_SECRET = "local-test-secret";
 
-import { canonical, seal, uaFamily, verifyProofs } from "../src/lib/consent-proof";
+import { canonical, piiMatches, seal, uaFamily, verifyProofs } from "../src/lib/consent-proof";
 import { marketingChannel, sourceReport } from "../src/lib/reports/sources";
 import { GET as certificate } from "../src/app/api/v1/leads/[id]/consent/route";
 import { GET as sources } from "../src/app/api/v1/reports/sources/route";
+import { GET as retention } from "../src/app/api/v1/cron/retention/route";
+import { intake } from "../src/lib/intake";
 import { consentText } from "../src/lib/consent";
 import { store } from "../src/lib/store";
 import { parseAnswers, parseIntake } from "../src/lib/validate";
@@ -47,7 +49,8 @@ test("later answers are chained; phone and staff entries carry no address or bro
   const now = (await store.get(l.id))!;
   assert.equal(now.consentProofs!.length, 2);
   assert.deepEqual([now.consentProofs![1].record.formId, now.consentProofs![1].record.previous], ["chat", now.consentProofs![0].hash]);
-  assert.deepEqual(now.consentProofs![1].record.answers, { injured: "yes", description: "FAKE story" });
+  assert.deepEqual(now.consentProofs![1].record.answers, { injured: "yes" });
+  assert.deepEqual(now.consentProofs![1].pii, { description: "FAKE story" });
   await store.completeIntake(`proof-key-${n}`, parseAnswers({}), "chat"); // nothing said, nothing recorded
   assert.equal((await store.get(l.id))!.consentProofs!.length, 2);
   assert.equal(verifyProofs(now, await store.audit(l.id)), "ok");
@@ -67,13 +70,17 @@ test("the certificate is staff only and audited", async () => {
   assert.ok((await store.audit(l.id)).some((e) => e.action === "lead.viewed" && e.detail.what === "consent_certificate"));
 });
 
-test("first touch is stored without click ids, and gives the channel", async () => {
-  const l = await make({ source: { url: "/x", state: "SC", practice: "car-accidents", gclid: "SECRET-CLICK" }, attribution: { landing: "/car-accidents?email=a@b.co", referrer: "www.google.com", device: "mobile", fbclid: true } });
+test("click ids are not on the lead; presence gives the channel", async () => {
+  const l = await make({ source: { url: "/x", state: "SC", practice: "car-accidents", gclid: "SECRET-CLICK-form" }, attribution: { landing: "/car-accidents?email=a@b.co", referrer: "www.google.com", device: "mobile", fbclid: "SECRET-CLICK-fb", gbraid: "<script>" } });
   assert.deepEqual(l.source.utm, { gclid: "yes", fbclid: "yes", landing_page: "/car-accidents", referrer_domain: "www.google.com", device: "mobile" });
+  assert.deepEqual(await store.clickIds(l.id), { gclid: "SECRET-CLICK-form", fbclid: "SECRET-CLICK-fb" });
+  const staffView = JSON.stringify([await store.get(l.id), await store.list({}), await store.audit(l.id), (await (await certificate(staff(), { params: Promise.resolve({ id: l.id }) })).json())]);
+  assert.doesNotMatch(staffView, /SECRET-CLICK/);
+  assert.deepEqual(await store.clickIds((await make({ source: { state: "SC", gclid: "SECRET-CLICK-call" }, consentVersion: "phone-draft-1" }, "phone_agent")).id), {});
   const ch = async (utm: Record<string, unknown>) => marketingChannel(await make({ attribution: { landing: "/", ...utm } }));
-  assert.equal(await ch({ gclid: true }), "Paid search");
+  assert.equal(await ch({ wbraid: "SECRET-CLICK-w" }), "Paid search");
   assert.equal(await ch({ referrer: "google.com" }), "Organic search");
-  assert.equal(await ch({ fbclid: true }), "Social");
+  assert.equal(await ch({ fbclid: "SECRET-CLICK-fb2" }), "Social");
   assert.equal(await ch({ utm_medium: "paid_social", utm_source: "facebook" }), "Paid social");
   assert.equal(await ch({ referrer: "att.com" }), "Referral site");
   assert.equal(await ch({}), "Direct");
@@ -91,4 +98,43 @@ test("the report counts one case per person, skips spam, and hides money from no
   const body = await (await sources(staff())).json();
   assert.equal(body.money, true);
   assert.doesNotMatch(JSON.stringify(body), /FAKE Proof|555018/);
+});
+
+test("click ids are removed after 90 days, only by a caller with the cron secret", async () => {
+  const l = await make({ attribution: { landing: "/", gclid: "SECRET-CLICK-old" } });
+  assert.equal(await store.purgeClickIds(), 0, "nothing is old yet");
+  assert.ok(await store.purgeClickIds(Date.now() + 91 * 86_400_000) >= 1);
+  assert.deepEqual(await store.clickIds(l.id), {});
+  assert.equal((await retention(new Request("http://x/"))).status, 401);
+  process.env.CRON_SECRET = "fake-cron-secret";
+  const res = await retention(new Request("http://x/", { headers: { authorization: "Bearer fake-cron-secret" } }));
+  delete process.env.CRON_SECRET;
+  assert.deepEqual(await res.json(), { ok: true, purgedClickIds: 0 });
+});
+
+test("personal details can be erased and the record still verifies and matches them", async () => {
+  const l = await make({ email: "Erase.Me@example.com", desc: "FAKE private story" });
+  const before = l.consentProofs![0];
+  assert.doesNotMatch(JSON.stringify(before.record), /FAKE Proof|555018|example\.com|private story/i);
+  const altered = { ...l, consentProofs: [{ ...before, pii: { ...before.pii, phone: "5550000000" } }] };
+  assert.equal(verifyProofs(altered, await store.audit(l.id)), "mismatch");
+  const phone = before.pii!.phone;
+  assert.equal(await store.eraseConsentPii(l.id, "t"), true);
+  const after = (await store.get(l.id))!;
+  assert.equal(after.consentProofs![0].pii, undefined);
+  assert.equal(verifyProofs(after, await store.audit(l.id)), "ok");
+  assert.ok(piiMatches(after.consentProofs![0], "email", " erase.me@EXAMPLE.com "));
+  assert.ok(piiMatches(after.consentProofs![0], "phone", phone));
+  assert.ok(!piiMatches(after.consentProofs![0], "phone", "5550000000"));
+});
+
+test("production without FFC_IP_HASH_SALT saves no lead", async (t) => {
+  const env = process.env as Record<string, string | undefined>;
+  const was = env.NODE_ENV;
+  env.NODE_ENV = "production"; env.BETTER_AUTH_SECRET = "fake-auth-secret";
+  t.after(() => { env.NODE_ENV = was; delete env.BETTER_AUTH_SECRET; });
+  const count = (await store.list({})).length;
+  const r = await intake({ name: "FAKE No Key", phone: "5550189999", consent: true, consentVersion: "2026-12-v1", lang: "en", source: {} }, "website", { ip: "203.0.113.9", userAgent: "" });
+  assert.deepEqual(r, { ok: false, error: "not_configured" });
+  assert.equal((await store.list({})).length, count);
 });

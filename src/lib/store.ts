@@ -8,6 +8,7 @@ import { pinTerms, termsOk } from "./billing/terms";
 // Repository interface + in-memory implementation with FAKE sample data.
 // Nothing outside this file knows where leads live.
 import { isLive, liveBlock, auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralOutcome, type ReferralMethod, type ShareableField } from "./types";
+import { clickIdCutoff, type ClickIds } from "./click-ids";
 import { answersProof, consentProof } from "./consent-proof";
 import { type AttorneyInput, type IntakeInput, type QualifierPatch } from "./validate";
 import { usingDatabase } from "./mode";
@@ -56,6 +57,11 @@ export interface LeadStore {
   referral(id: string): Promise<Referral | null>;
   /** Website step 2: fill answers that are still empty on the lead saved under this intake key. Never overwrites. */
   completeIntake(key: string, answers: Answers, formId?: string): Promise<Lead | "not_found" | "closed">;
+  /** For a server job only (offline conversions). Empty once expired. */
+  clickIds(leadId: string): Promise<ClickIds>;
+  purgeClickIds(now?: number): Promise<number>;
+  /** For a deletion request: removes the personal values and click ids from the consent record. The seals stay. */
+  eraseConsentPii(leadId: string, actor: string): Promise<boolean>;
   /** Staff say a flagged lead is real. Null if there is no such flagged lead. */
   clearSpam(id: string, actor: string, reason: string): Promise<Lead | null>;
   /** AI proposals. The AI never edits the lead: staff accept (optionally with edits) or reject. */
@@ -130,6 +136,24 @@ export const SAMPLE_ATTORNEYS: Attorney[] = [
 class MemoryStore implements LeadStore {
   private leads = new Map<string, Lead>(seed.map((l) => [l.id, l]));
   private keys = new Map<string, string>(); // Idempotency-Key -> lead id
+  private _clicks = new Map<string, { ids: ClickIds; at: number }>();
+  async clickIds(leadId: string) {
+    const c = this._clicks.get(leadId);
+    return c && c.at >= clickIdCutoff().getTime() ? c.ids : {};
+  }
+  async eraseConsentPii(leadId: string, actor: string) {
+    const l = this.leads.get(leadId);
+    if (!l) return false;
+    l.consentProofs = (l.consentProofs ?? []).map(({ record, hash }) => ({ record, hash }));
+    this._clicks.delete(leadId);
+    await this.record({ leadId, actor, action: "consent.pii_erased", detail: {} });
+    return true;
+  }
+  async purgeClickIds(now: number = Date.now()) {
+    const old = [...this._clicks].filter(([, c]) => c.at < clickIdCutoff(now).getTime());
+    for (const [id] of old) this._clicks.delete(id);
+    return old.length;
+  }
   private _notes: Note[] = [];
   private _audit: AuditEvent[] = [];
 
@@ -181,6 +205,7 @@ class MemoryStore implements LeadStore {
       source: { url: input.source.url, state: input.source.state, city: input.source.city, practice: input.source.practice, lang: input.source.lang, utm: input.source.utm, channel },
     };
     this.leads.set(lead.id, lead);
+    if (channel === "website" && input.clickIds && Object.keys(input.clickIds).length) this._clicks.set(id, { ids: input.clickIds, at: Date.parse(t) });
     if (meta.key) this.keys.set(meta.key, lead.id);
     await this.record({ leadId: lead.id, actor: meta.actor ?? "intake", action: "lead.created", detail: { channel } });
     await this.record({ leadId: lead.id, actor: "system", action: "consent.recorded", detail: { hash: proof.hash } });

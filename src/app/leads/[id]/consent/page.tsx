@@ -27,16 +27,16 @@ export default function Page() {
       <p className="text-sm">FaultFreeClaims (not a law firm)</p>
       {failed && <p className="text-sm">Could not load the record. Sign in again.</p>}
       {data && <p className="text-sm font-semibold">{CHECK[data.check]}</p>}
-      {data?.proofs.map(({ record: r, hash }) => (
+      {data?.proofs.map(({ record: r, hash, pii = {} }) => (
         <section key={hash} className="rounded-xl border p-3 text-sm">
           <h2 className="font-semibold">{r.kind === "consent" ? "Consent" : "Answers added later"}</h2>
           <dl className="grid grid-cols-[9rem_1fr] gap-x-2 gap-y-1 break-all">
-            {([["When", r.at], ["Channel", r.channel], ["Form", r.formId], ["Page", r.pageUrl], ["Language", r.language], ["Name", r.answers.name], ["Phone", r.answers.phone], ["Email", r.answers.email], ["IP (hashed)", r.ipHash], ["Browser", r.userAgentFamily], ["Wording version", r.consentVersion], ["Record SHA-256", hash], ["Follows record", r.previous]] as [string, string | undefined][])
+            {([["When", r.at], ["Channel", r.channel], ["Form", r.formId], ["Page", r.pageUrl], ["Language", r.language], ...["name", "phone", "email"].map((k) => [k[0].toUpperCase() + k.slice(1), pii[k] ?? (r.piiHashes[k] && "removed on request")]), ["IP (hashed)", r.ipHash], ["Browser", r.userAgentFamily], ["Wording version", r.consentVersion], ["Record SHA-256", hash], ["Follows record", r.previous]] as [string, string | undefined][])
               .filter(([, v]) => v).map(([k, v]) => <div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd>{v}</dd></div>)}
           </dl>
           {r.kind === "consent" && <p className="mt-2">“{r.consentText}”</p>}
           {r.consentVersion.includes("draft") && <p className="mt-1 font-semibold">DRAFT wording, not approved by counsel.</p>}
-          {full && <dl className="mt-2 grid grid-cols-[9rem_1fr] gap-x-2 break-all">{Object.entries(r.answers).map(([k, v]) => <div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd>{v}</dd></div>)}</dl>}
+          {full && <dl className="mt-2 grid grid-cols-[9rem_1fr] gap-x-2 break-all">{Object.entries({ ...r.answers, ...pii }).map(([k, v]) => <div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd>{v}</dd></div>)}</dl>}
         </section>
       ))}
     </main>

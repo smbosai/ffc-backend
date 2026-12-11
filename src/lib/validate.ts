@@ -1,3 +1,4 @@
+import { parseClickIds, type ClickIds } from "./click-ids";
 import { consentText } from "./consent";
 import { PRACTICE_SLUGS, STATES, practiceSlug } from "./practices";
 import { SPAM_REASONS, type SpamSuspect, ACCIDENT_WHEN, FAULTS, LANGS, REFERRAL_METHODS, REFERRAL_OUTCOMES, SHAREABLE_FIELDS, STATUSES, SYSTEM_OUTCOMES, type Lang, type LeadStatus, type ReferralMethod, type ReferralOutcome, type ShareableField, type AccidentWhen, type Fault, type OtherPartyType } from "./types";
@@ -17,6 +18,7 @@ export interface IntakeInput {
   spamSuspect?: SpamSuspect; // set by the website server; intake() ignores it from anyone else
   consentVersion: string; consentText: string;
   formId?: string; consentPage?: string; senderText?: string; // for the consent record
+  clickIds?: ClickIds; // stored apart from the lead (see ./click-ids)
   source: { url: string; state: string; city: string; practice: string; lang: Lang; utm: Record<string, string> };
 }
 
@@ -61,6 +63,7 @@ export function parseIntake(data: unknown): Result<IntakeInput> {
       formId: /^[a-z0-9-]{1,40}$/.test(str(d.formId, 40)) ? str(d.formId, 40) : "",
       consentPage: path(d.consentPage),
       senderText: str(d.consentText, 2000),
+      clickIds: parseClickIds(d.source, d.attribution),
       source: {
         url: str(s.url, 500), state: /^[A-Za-z]{2}$/.test(str(s.state, 20)) ? str(s.state, 2).toUpperCase() : "", city: str(s.city, 80),
         practice: practiceSlug(str(s.practice, 80), str(d.accidentType, 120) || str(d.type, 120)), lang: lang as "en" | "es", utm,
@@ -71,13 +74,13 @@ export function parseIntake(data: unknown): Result<IntakeInput> {
 
 const path = (v: unknown) => { const p = str(v, 200).split(/[?#]/)[0]; return /^\/[^\s]*$/.test(p) ? p : ""; };
 
-/** Campaign data. First touch wins over the form page's. A click id is kept only as "yes": never its value. */
+/** Campaign data, shown to staff. First touch wins over the form page's. */
 function parseSource(s: Record<string, unknown>, attribution: unknown): Record<string, string> {
   const a = (attribution && typeof attribution === "object" ? attribution : {}) as Record<string, unknown>;
   const out: Record<string, string> = {};
   for (const from of [s, a]) {
     for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"]) { const v = str(from[k], 100); if (v) out[k] = v; }
-    for (const k of ["gclid", "fbclid"]) if (from[k]) out[k] = "yes";
+    for (const k of Object.keys(parseClickIds(from))) out[k] = "yes"; // presence only here; values go to clickIds
   }
   const landing = path(a.landing), referrer = str(a.referrer, 100).toLowerCase(), device = str(a.device, 10);
   if (landing) out.landing_page = landing;

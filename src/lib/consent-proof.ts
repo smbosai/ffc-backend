@@ -4,10 +4,29 @@ import { createHash, createHmac } from "node:crypto";
 import type { AuditEvent, ConsentProof, Lead, SealedProof } from "./types";
 import type { IntakeInput } from "./validate";
 
-/** Keyed, so the address cannot be found by trying every IP. No key in production = no hash, never the address. */
-export function ipHash(ip: string): string {
-  const salt = process.env.FFC_IP_HASH_SALT || process.env.BETTER_AUTH_SECRET || (process.env.NODE_ENV === "production" ? "" : "sample-only-salt");
-  return ip && salt ? createHmac("sha256", salt).update(ip).digest("hex") : "";
+/** Production must have its own key. Never rotate it: old records would stop matching. */
+export const hashKeyMissing = () => process.env.NODE_ENV === "production" && !process.env.FFC_IP_HASH_SALT;
+const keyed = (v: string) => {
+  if (hashKeyMissing()) throw new Error("FFC_IP_HASH_SALT is not set");
+  return createHmac("sha256", process.env.FFC_IP_HASH_SALT || "sample-only-salt").update(v).digest("hex");
+};
+
+/** Keyed, so an address cannot be found by trying every IP. */
+export const ipHash = (ip: string) => (ip ? keyed(ip) : "");
+
+// Personal details are sealed as keyed hashes. The values sit beside the record, outside the seal, so a deletion
+// request can remove them and the record still verifies, and still matches the details if they are shown later.
+const PII = ["name", "phone", "email", "where", "description", "otherPartyCompany"];
+const plain = (field: string, v: string) => (field === "phone" ? v.replace(/\D/g, "").slice(-10) : field === "name" || field === "email" ? v.trim().toLowerCase().replace(/\s+/g, " ") : v.trim());
+const piiHash = (leadId: string, field: string, v: string) => keyed(`${leadId}|${field}|${plain(field, v)}`);
+/** Was this the value they gave? Works after the value itself has been erased. */
+export const piiMatches = (p: SealedProof, field: string, v: string) => p.record.piiHashes[field] === piiHash(p.record.leadId, field, v);
+
+function sealSplit(base: Omit<ConsentProof, "answers" | "piiHashes">, said: Record<string, string>): SealedProof {
+  const pii = Object.fromEntries(Object.entries(said).filter(([k]) => PII.includes(k)));
+  const answers = Object.fromEntries(Object.entries(said).filter(([k]) => !PII.includes(k)));
+  const piiHashes = Object.fromEntries(Object.entries(pii).map(([k, v]) => [k, piiHash(base.leadId, k, v)]));
+  return { ...seal({ ...base, answers, piiHashes }), pii };
 }
 
 export function uaFamily(ua: string): string {
@@ -29,20 +48,19 @@ const given = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(
 
 export function consentProof(leadId: string, input: IntakeInput, channel: Lead["source"]["channel"], meta: { ip: string; userAgent: string }, at: string): SealedProof {
   const web = channel === "website"; // for a call or staff entry the address and browser are the staff member's, not the person's
-  return seal({
+  return sealSplit({
     v: 1, kind: "consent", leadId, channel, language: input.source.lang, at,
     formId: web ? (input.formId || "website") : channel === "phone_agent" ? "phone-call" : "staff-entry",
     consentVersion: input.consentVersion, consentText: input.consentText,
     websiteTextMatches: web && input.senderText ? input.senderText === input.consentText : null,
     pageUrl: web ? (input.consentPage || input.source.url) : "",
     ipHash: web ? ipHash(meta.ip) : "", userAgentFamily: web ? uaFamily(meta.userAgent) : "",
-    answers: given({
+    previous: "",
+  }, given({
       name: input.name, phone: input.phone, email: input.email, bestTime: input.bestTime, accidentType: input.accidentType, state: input.source.state,
       date: input.date, accidentWhen: input.accidentWhen, where: input.where, description: input.description, injured: input.injured, treatment: input.treatment,
       fault: input.fault, represented: input.represented, policeReport: input.policeReport, otherPartyType: input.otherPartyType, otherPartyCompany: input.otherPartyCompany,
-    }),
-    previous: "",
-  });
+  }));
 }
 
 /** Later answers (step 2 or chat) get their own sealed record, chained to the one before. Null when nothing was said. */
@@ -52,7 +70,7 @@ export function answersProof(lead: Lead, answers: Record<string, unknown>, formI
   const last = lead.consentProofs?.at(-1);
   if (!last || !Object.keys(said).length) return null;
   const { channel, language, consentVersion, consentText } = last.record;
-  return seal({ v: 1, kind: "answers", leadId: lead.id, channel, language, at, formId, consentVersion, consentText, websiteTextMatches: null, pageUrl: "", ipHash: "", userAgentFamily: "", answers: said, previous: last.hash });
+  return sealSplit({ v: 1, kind: "answers", leadId: lead.id, channel, language, at, formId, consentVersion, consentText, websiteTextMatches: null, pageUrl: "", ipHash: "", userAgentFamily: "", previous: last.hash }, said);
 }
 
 /** "ok" only when every record still matches its seal, the chain is whole and the audit log holds exactly these seals. */
@@ -60,6 +78,7 @@ export function verifyProofs(lead: Lead, audit: AuditEvent[]): "ok" | "mismatch"
   const proofs = lead.consentProofs ?? [];
   const logged = audit.filter((e) => e.action === "consent.recorded").map((e) => e.detail.hash);
   if (!proofs.length) return logged.length ? "mismatch" : "none";
-  const whole = proofs.every((p, i) => seal(p.record).hash === p.hash && p.record.leadId === lead.id && p.record.previous === (i ? proofs[i - 1].hash : "") && logged.includes(p.hash));
+  const whole = proofs.every((p, i) => seal(p.record).hash === p.hash && p.record.leadId === lead.id && p.record.previous === (i ? proofs[i - 1].hash : "") && logged.includes(p.hash)
+    && Object.entries(p.pii ?? {}).every(([k, v]) => piiMatches(p, k, v))); // erased is fine, altered is not
   return whole && logged.length === proofs.length ? "ok" : "mismatch";
 }

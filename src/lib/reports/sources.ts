@@ -6,7 +6,7 @@ export function marketingChannel(l: Lead): string {
   if (l.source.channel !== "website") return l.source.channel === "phone_agent" ? "Phone call" : "Staff entry";
   const u = l.source.utm, medium = (u.utm_medium ?? "").toLowerCase(), source = (u.utm_source ?? "").toLowerCase(), ref = u.referrer_domain ?? "";
   const paid = /^(cpc|ppc|paid.*|display|ads?)$/.test(medium);
-  if (u.gclid || (paid && /google|bing|microsoft/.test(source))) return "Paid search";
+  if (u.gclid || u.gbraid || u.wbraid || (paid && /google|bing|microsoft/.test(source))) return "Paid search";
   if (paid) return /facebook|instagram|meta|tiktok|^(fb|ig)$/.test(source) || u.fbclid ? "Paid social" : "Other paid";
   if (medium === "email") return "Email";
   if (u.fbclid || /(^|\.)(facebook|instagram|tiktok|twitter|reddit|youtube|linkedin)\.com$|^(t\.co|x\.com)$/.test(ref)) return "Social";

@@ -4,11 +4,12 @@ import { ACTIVITY_ACTIONS } from "./activity";
 import { firmAudit } from "./firm-audit";
 import { isReceiving } from "./receiving";
 import { termsOk } from "./billing/terms";
-import { and, asc, desc, eq, ne, sql, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, ne, sql, inArray, gte, isNotNull, lt } from "drizzle-orm";
 import { db } from "@/db";
 import { aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
 import { referBlock } from "./moves";
 import { liveBlock, auditChanges, DEFAULT_SHARED, type AiSuggestion, type Attorney, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
+import { clickIdCutoff } from "./click-ids";
 import { answersProof, consentProof } from "./consent-proof";
 import type { AttorneyInput, IntakeInput, QualifierPatch } from "./validate";
 import { practiceSlug } from "./practices";
@@ -89,6 +90,22 @@ export class DbStore implements LeadStore {
     await this.record({ leadId: id, actor, action: "lead.spam_cleared", detail: { was: before.spamSuspect, reason } });
     return toLead(r);
   }
+  async clickIds(leadId: string) {
+    if (!uuidRe.test(leadId)) return {};
+    const [r] = await db().select({ ids: leads.clickIds }).from(leads).where(and(eq(leads.id, leadId), gte(leads.createdAt, clickIdCutoff())));
+    return r?.ids ?? {};
+  }
+  async eraseConsentPii(leadId: string, actor: string) {
+    const l = await this.get(leadId);
+    if (!l) return false;
+    await db().update(leads).set({ consentProofs: (l.consentProofs ?? []).map(({ record, hash }) => ({ record, hash })), clickIds: null }).where(eq(leads.id, leadId));
+    await this.record({ leadId, actor, action: "consent.pii_erased", detail: {} });
+    return true;
+  }
+  async purgeClickIds(now: number = Date.now()) {
+    const gone = await db().update(leads).set({ clickIds: null }).where(and(isNotNull(leads.clickIds), lt(leads.createdAt, clickIdCutoff(now)))).returning({ id: leads.id });
+    return gone.length;
+  }
   async create(input: IntakeInput, channel: Lead["source"]["channel"], meta: IntakeMeta) {
     const t = new Date();
     const key = meta.key || null;
@@ -100,6 +117,7 @@ export class DbStore implements LeadStore {
     const proof = consentProof(id, input, channel, meta, t.toISOString());
     const [r] = await db().insert(leads).values({
       id, consentProofs: [proof],
+      clickIds: channel === "website" && input.clickIds && Object.keys(input.clickIds).length ? input.clickIds : null,
       intakeKey: key,
       name: input.name, phone: input.phone, email: input.email, bestTime: input.bestTime, language: input.source.lang,
       accidentType: input.accidentType, state: input.source.state, city: input.source.city,
