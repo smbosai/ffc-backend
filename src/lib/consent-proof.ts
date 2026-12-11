@@ -16,7 +16,8 @@ export const ipHash = (ip: string) => (ip ? digest(ip) : "");
 
 const processKey = randomBytes(32);
 /** An address or email as a rate-limit key: never the value itself. Without the server key it only holds within this process. */
-export const rateKey = (ip: string) => (ip ? ipHash(ip) || createHmac("sha256", processKey).update(ip).digest("hex") : "unknown").slice(0, 32);
+// "rl|" keeps a rate-limit key from ever equalling the IP hash in a consent record.
+export const rateKey = (v: string) => (v ? digest(`rl|${v}`) || createHmac("sha256", processKey).update(v).digest("hex") : "unknown").slice(0, 32);
 
 /** The do-not-contact record that outlives an erasure. "" without the key. */
 export const dncHash = (phone: string) => { const n = phone.replace(/\D/g, "").slice(-10); return n ? digest(`dnc|${n}`) : ""; };

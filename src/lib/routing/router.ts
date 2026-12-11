@@ -288,11 +288,11 @@ export async function release(referralId: string, leadId: string, why: "expired"
 }
 
 /** Staff moved the lead out of Sent/Signed: every firm holding it loses access for good. No automatic reassignment. */
-export async function withdraw(leadId: string, actor: string, detail: Record<string, string>): Promise<number> {
+export async function withdraw(leadId: string, actor: string, detail: Record<string, string>, only: (ref: Referral) => boolean = () => true): Promise<number> {
   let n = 0;
   for (const ref of await store.referrals(leadId)) {
     const st = referralState(ref.id);
-    if (st.revokedAt) continue;
+    if (st.revokedAt || !only(ref)) continue;
     st.revokedAt = new Date(Date.now()).toISOString(); // claimed before any await
     await store.setReferralOutcome(ref.id, "withdrawn", actor);
     await creditOnWithdraw(ref, detail.reason ?? "", actor);

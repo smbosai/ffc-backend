@@ -69,7 +69,8 @@ test("the same after a deletion request; a staff-typed request is held too; spam
 
 test("rate-limit keys never hold an address, with or without the server key", (t) => {
   const ip = "203.0.113.77";
-  assert.equal(rateKey(ip), ipHash(ip).slice(0, 32));
+  assert.match(rateKey(ip), /^[0-9a-f]{32}$/);
+  assert.notEqual(rateKey(ip), ipHash(ip).slice(0, 32), "not the hash kept in a consent record");
   process.env.FFC_LEADS_DATABASE_URL = "postgres://fake"; // no key, no sample key
   t.after(() => { delete process.env.FFC_LEADS_DATABASE_URL; });
   assert.match(rateKey(ip), /^[0-9a-f]{32}$/);

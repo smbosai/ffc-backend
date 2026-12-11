@@ -6,7 +6,8 @@ process.env.FFC_SAMPLE_DATA = "1";
 
 import { alertAssigned, waitingOnFirms } from "../src/lib/alerts/ladder";
 import { deliver, outbox } from "../src/lib/alerts/notifier";
-import { ackDeadline } from "../src/lib/practice/referral-state";
+import { ackDeadline, referralState } from "../src/lib/practice/referral-state";
+import { sweep } from "../src/lib/routing/router";
 import { POST as erase } from "../src/app/api/v1/leads/[id]/deletion/route";
 import { charges, chargeLeadFee } from "../src/lib/billing/ledger";
 import { verifyProofs } from "../src/lib/consent-proof";
@@ -37,6 +38,7 @@ test("details go from the case and everything that copied them; money, dates and
   await store.setStatus(a.id, "qualified", "t");
   const r = await store.refer(a.id, f.id, "t", { fields: null, method: "portal", note: "PRIVATE-NOTE" });
   assert.ok(typeof r !== "string", String(r));
+  referralState(r.id).acknowledgedAt = new Date().toISOString(); // the firm opened it
   await chargeLeadFee(r, "t");
   const billed = charges(f.id).map((c) => c.amountCents);
   addMessage(r, "firm", "x", "PRIVATE-MESSAGE");
@@ -53,6 +55,7 @@ test("details go from the case and everything that copied them; money, dates and
     assert.equal(l.createdAt, id === a.id ? a.createdAt : dup.createdAt);
   }
   assert.deepEqual(charges(f.id).map((c) => c.amountCents), billed);
+  assert.equal(referralState(r.id).revokedAt, null, "an opened referral stays: staff handle it");
   assert.ok((await store.notes(a.id)).some((n) => /URGENT: deletion request\. FAKE Erase Firm holds/.test(n.body)));
   assert.equal(await deleteOnRequest(a.id, "admin-1", ASK), "already");
 });
@@ -145,4 +148,14 @@ test("alerts for an erased lead are removed, reminders stop and it does not move
   assert.ok(outbox().some((m) => m.referralId === theirs.id));
   assert.ok(!(await waitingOnFirms()).some((s) => s.referralId === mine.id));
   assert.equal(ackDeadline(mine), null);
+  // Not opened: taken back, nothing charged, never sent again.
+  assert.ok(referralState(mine.id).revokedAt);
+  assert.equal((await store.referrals(l.id))[0].outcome, "withdrawn");
+  assert.deepEqual(charges(mine.attorneyId), []);
+  assert.ok((await store.audit(l.id)).some((e) => e.action === "practice.revoked" && e.detail.reason === "deletion_request"));
+  assert.equal((await store.get(l.id))!.status, "closed_lost");
+  await sweep(Date.now() + 3600_000, true);
+  assert.equal((await store.referrals(l.id)).length, 1);
+  assert.equal(await store.refer(l.id, (await firm()).id, "t", { fields: null, method: "portal", note: "" }), "erased");
+  assert.ok(!(await store.notes(l.id)).some((n) => n.body.startsWith("URGENT")));
 });
