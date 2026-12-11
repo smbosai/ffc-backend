@@ -95,7 +95,10 @@ export function makeAuth(opts: AuthOptions = {}) {
         await db().update(schema.user).set({ mustChangePassword: false, updatedAt: new Date() }).where(eq(schema.user.id, u.id));
         await revokeTrustedDevices(u.id);
         await revokeResetLinks(u.id);
-        await db().insert(schema.auditEvents).values({ leadId: null, actor: u.id, action: "staff.password_changed", detail: { userId: u.id, with: "reset_link" } });
+        const [who] = await db().select({ role: schema.user.role, firmId: schema.user.firmId }).from(schema.user).where(eq(schema.user.id, u.id));
+        await db().insert(schema.auditEvents).values(who?.role === "firm"
+          ? { leadId: null, actor: `practice:${u.id}`, action: "practice.password_changed", detail: { attorneyId: who.firmId ?? "", memberId: u.id, with: "reset_link" } }
+          : { leadId: null, actor: u.id, action: "staff.password_changed", detail: { userId: u.id, with: "reset_link" } });
       } },
     // PII app: 1-day sessions (default is 7), re-extended at most hourly.
     session: { expiresIn: 60 * 60 * 24, updateAge: 60 * 60 },

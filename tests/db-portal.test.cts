@@ -104,7 +104,7 @@ test("declining is for owners, and puts the lead back in Qualified; the other fi
   assert.equal(await status(lead), "qualified");
   assert.equal((await R.one.GET(as(owner), ctx(ref))).status, 404);
   assert.equal((await (await R.list.GET(as(owner))).json()).referrals.length, 0);
-  for (const route of [R.alerts, R.members]) assert.ok([401, 404].includes((await route.GET(as(owner))).status));
+  for (const route of [R.alerts]) assert.ok([401, 404].includes((await route.GET(as(owner))).status));
 });
 
 test("a session cookie without the bearer token is not enough", async () => {

@@ -10,7 +10,7 @@ const day = () => new Date().toISOString().slice(0, 10);
 const as = (token: string, body?: unknown) => new Request("http://localhost:3000/x", { method: body ? "POST" : "GET", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) }) as never;
 type Route = Record<"GET" | "POST", (r: Request, c?: never) => Promise<Response>>;
-let X: { receiving: Route };
+let X: { receiving: Route; members: Route; member: { PATCH: Route["GET"] }; reset: Route; adminReset: Route; devices: Route };
 let R: { list: Route; one: Route; billing: Route; alerts: { GET: Route["GET"] }; members: { GET: Route["GET"] } };
 let L: { db: typeof import("../src/db"); schema: typeof import("../src/db/schema"); store: typeof import("../src/lib/store") };
 
@@ -19,7 +19,10 @@ before(async () => {
   const dbModule = require("../src/db") as typeof import("../src/db");
   dbModule.useTestDb((await testDb()).db);
   L = { db: dbModule, schema: require("../src/db/schema"), store: require("../src/lib/store") };
-  X = { receiving: require("../src/app/api/v1/practice/receiving/route") };
+  X = {
+    receiving: require("../src/app/api/v1/practice/receiving/route"), members: require("../src/app/api/v1/practice/members/route"), member: require("../src/app/api/v1/practice/members/[id]/route"),
+    reset: require("../src/app/api/v1/practice/members/[id]/reset-password/route"), adminReset: require("../src/app/api/v1/attorneys/[id]/members/[memberId]/reset-password/route"), devices: require("../src/app/api/v1/practice/devices/route"),
+  };
   R = {
     list: require("../src/app/api/v1/practice/referrals/route"), one: require("../src/app/api/v1/practice/referrals/[id]/route"),
     billing: require("../src/app/api/v1/practice/billing/route"), alerts: require("../src/app/api/v1/practice/alerts/route"), members: require("../src/app/api/v1/practice/members/route"),
@@ -124,8 +127,8 @@ test("not signed stays in the firm's list; stop and deletion notices go once; er
   assert.equal((await say(owner, ref, { action: "outcome", outcome: "not_signed", reason: "no_case" })).status, 200);
   assert.equal((await open(owner, ref)).final, true);
 
-  const { eraseThreadRows, ERASED_MESSAGE } = repo();
-  await eraseThreadRows(L.db.db() as never, lead);
+  const { ERASED_MESSAGE } = repo();
+  await L.store.store.eraseLead(lead, "admin1", { requestedBy: "person", channel: "email", verification: "known_phone", note: "", neverContact: false } as never);
   assert.deepEqual((await rows("firmMessages")).filter((m) => m.referralId === ref).map((m) => m.body), [stop.STOP_NOTICE, stop.DELETION_NOTICE, ERASED_MESSAGE]);
   assert.deepEqual((await rows("firmNotes")).filter((n) => n.referralId === ref).map((n) => n.body), [ERASED_MESSAGE]);
 });
@@ -156,4 +159,110 @@ test("pausing takes back only what nobody answered, blocks new sends, and the fi
   await router.pauseFirm(firm, { by: "ffc", reason: "quality", note: "", resumeOn: "" }, "admin1");
   assert.equal((await flip(owner, { on: true })).status, 403);
   assert.equal((await flip(owner, { on: false, reason: "capacity" })).status, 403);
+});
+
+const idOf = async (email: string) => {
+  const { eq } = require("drizzle-orm") as typeof import("drizzle-orm");
+  return (await L.db.db().select().from(L.schema.user).where(eq(L.schema.user.email, email)))[0];
+};
+const patch = async (token: string, id: string, active: boolean) => (await X.member.PATCH(as(token, { active }), ctx(id))).status;
+/** Runs with email "working": the one outgoing request is caught here and kept. */
+async function withMail<T>(ok: boolean, run: (sent: { to: string; text: string }[]) => Promise<T>) {
+  const sent: { to: string; text: string }[] = [], real = globalThis.fetch;
+  Object.assign(process.env, { RESEND_API_KEY: "test-not-a-key", FFC_ACCOUNT_EMAIL_FROM: "accounts@example.com" });
+  globalThis.fetch = (async (_: unknown, init: RequestInit) => { const b = JSON.parse(String(init.body)); sent.push({ to: String(b.to), text: b.text }); return new Response("{}", { status: ok ? 200 : 500 }); }) as typeof fetch;
+  try { return await run(sent); } finally { globalThis.fetch = real; delete process.env.RESEND_API_KEY; delete process.env.FFC_ACCOUNT_EMAIL_FROM; }
+}
+
+test("an owner manages only their own team, invites only by email, and a firm keeps one owner", async () => {
+  const firm = await newFirm("FAKE Team Firm"), other = await newFirm("FAKE Rival Firm");
+  const owner = await person(firm, "team-owner@example.com", "owner"), intake = await person(firm, "team-intake@example.com", "staff");
+  const rival = await person(other, "rival-owner@example.com", "owner");
+  const [boss, junior, foreign] = await Promise.all(["team-owner@example.com", "team-intake@example.com", "rival-owner@example.com"].map(idOf));
+
+  assert.equal((await X.members.GET(as(intake))).status, 403);
+  const list = (await (await X.members.GET(as(owner))).json()).members.map((m: { email: string }) => m.email).sort();
+  assert.deepEqual(list, ["team-intake@example.com", "team-owner@example.com"]);
+
+  const invite = (t: string, email: string, role = "staff") => X.members.POST(as(t, { email, name: "FAKE New", role }));
+  const before = (await L.db.db().select().from(L.schema.verification)).length;
+  const refused = await invite(owner, "new@example.com");
+  assert.deepEqual([refused.status, await refused.json()], [503, { ok: false, error: "mail_unavailable" }]); // no link is ever handed to the owner
+  assert.equal((await L.db.db().select().from(L.schema.verification)).length, before);
+  await withMail(true, async (sent) => {
+    assert.equal((await invite(owner, "new@example.com", "admin")).status, 422, "never an FFC role");
+    assert.equal((await invite(owner, "new@example.com")).status, 201);
+    const token = sent[0].text.match(/invite#([\w-]+)/)![1];
+    const { acceptFirmInvite } = require("../src/lib/practice/db-invites") as typeof import("../src/lib/practice/db-invites");
+    assert.equal(await acceptFirmInvite(token, PASSWORD), "ok");
+  });
+  const joined = await idOf("new@example.com");
+  assert.deepEqual([joined.role, joined.firmId, joined.firmRole, joined.emailVerified], ["firm", firm, "staff", true]);
+
+  assert.equal(await patch(owner, foreign.id, false), 404);
+  assert.equal(await patch(rival, junior.id, false), 404);
+  assert.equal(await patch(intake, boss.id, false), 403);
+  assert.equal(await patch(owner, boss.id, false), 409, "the last owner stays");
+  assert.equal(await patch(owner, junior.id, false), 200);
+  assert.equal((await R.list.GET(as(intake))).status, 401);
+  assert.equal((await idOf("rival-owner@example.com")).active, true);
+});
+
+test("password reset: owners for their team, FFC for owners; nothing changes unless the email went out", async () => {
+  const firm = await newFirm("FAKE Reset Firm"), other = await newFirm("FAKE Far Firm");
+  const owner = await person(firm, "r-owner@example.com", "owner"), intake = await person(firm, "r-intake@example.com", "staff");
+  const rival = await person(other, "r-rival@example.com", "owner");
+  const [boss, junior] = await Promise.all(["r-owner@example.com", "r-intake@example.com"].map(idOf));
+  const { eq } = require("drizzle-orm") as typeof import("drizzle-orm");
+  const reset = (t: string, id: string) => X.reset.POST(as(t, {}), ctx(id));
+  const signsIn = async (email: string, password = PASSWORD) => {
+    const { getAuth } = require("../src/lib/auth") as typeof import("../src/lib/auth");
+    return getAuth().api.signInEmail({ body: { email, password } }).then(() => true, () => false);
+  };
+
+  assert.equal((await reset(owner, junior.id)).status, 409, "an unconfirmed address is FFC's to handle");
+  await L.db.db().update(L.schema.user).set({ emailVerified: true }).where(eq(L.schema.user.id, junior.id));
+  assert.equal((await reset(owner, junior.id)).status, 503); // email off
+  await withMail(false, async () => assert.equal((await reset(owner, junior.id)).status, 503));
+  assert.equal((await R.list.GET(as(intake))).status, 200, "still signed in");
+  assert.equal(await signsIn("r-intake@example.com"), true);
+
+  await withMail(true, async (sent) => {
+    assert.equal((await reset(intake, junior.id)).status, 403);
+    assert.equal((await reset(rival, junior.id)).status, 404);
+    assert.equal((await reset(owner, boss.id)).status, 409);
+    assert.equal(sent.length, 0);
+    const res = await reset(owner, junior.id);
+    assert.deepEqual(await res.json(), { ok: true });
+    assert.equal(sent[0].to, "r-intake@example.com");
+    assert.equal((await R.list.GET(as(intake))).status, 401);
+    assert.equal(await signsIn("r-intake@example.com"), false);
+    const token = sent[0].text.match(/\/account\/reset\?firm#([\w-]+)/)![1];
+    const { getAuth } = require("../src/lib/auth") as typeof import("../src/lib/auth");
+    await getAuth().api.resetPassword({ body: { token, newPassword: "another-password-456" } });
+    assert.equal(await signsIn("r-intake@example.com", "another-password-456"), true);
+  });
+  const trail = (await L.db.db().select().from(L.schema.auditEvents)).filter((e) => (e.detail as { memberId?: string }).memberId === junior.id).map((e) => [e.action, e.actor]);
+  assert.ok(trail.some(([a, who]) => a === "practice.password_reset" && who === `practice:${boss.id}`));
+  assert.ok(trail.some(([a]) => a === "practice.password_changed"));
+  assert.equal((await X.adminReset.POST(as(owner, {}), { params: Promise.resolve({ id: firm, memberId: boss.id }) } as never)).status, 401, "a firm token is not an admin");
+});
+
+test("each person sees and signs out only their own devices", async () => {
+  const firm = await newFirm("FAKE Device Firm");
+  const first = await person(firm, "d-owner@example.com", "owner"), colleague = await person(firm, "d-intake@example.com", "staff");
+  const { getAuth } = require("../src/lib/auth") as typeof import("../src/lib/auth");
+  const { eq } = require("drizzle-orm") as typeof import("drizzle-orm");
+  const boss = await idOf("d-owner@example.com");
+  await L.db.db().update(L.schema.user).set({ twoFactorEnabled: false }).where(eq(L.schema.user.id, boss.id));
+  const second = (await getAuth().api.signInEmail({ body: { email: "d-owner@example.com", password: PASSWORD }, returnHeaders: true })).headers.get("set-auth-token")!;
+  await L.db.db().update(L.schema.user).set({ twoFactorEnabled: true }).where(eq(L.schema.user.id, boss.id));
+
+  const devices = async (t: string) => (await (await X.devices.GET(as(t))).json()).devices as { current: boolean }[];
+  assert.deepEqual((await devices(first)).map((d) => d.current).sort(), [false, true]);
+  assert.equal((await devices(colleague)).length, 1);
+  assert.equal((await X.devices.POST(as(first, {}))).status, 200);
+  assert.deepEqual((await devices(first)).map((d) => d.current), [true]);
+  assert.equal((await X.devices.GET(as(second))).status, 401);
+  assert.equal((await devices(colleague)).length, 1, "a colleague stays signed in");
 });

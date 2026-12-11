@@ -1,5 +1,5 @@
 "use client";
-import { DECLINE_AFTER_ACK } from "@/lib/messaging/outcomes";
+import { DECLINE_AFTER_ACK } from "@/lib/messaging/update-rules";
 import { InviteResult, type Mail } from "@/components/MailNote";
 import { useCallback, useEffect, useState, useRef } from "react";
 import { Phone } from "lucide-react";
@@ -104,15 +104,16 @@ export default function Portal({ samplePassword, devKey, database = false }: { s
         {me.role === "owner" && !database && <Onboarding onChanged={load} />}
         {linkMsg && <p role="status" className="mb-3 text-sm">{linkMsg}</p>}
         <Tabs defaultValue="leads">
-          <TabsList className="max-w-full justify-start overflow-x-auto"><TabsTrigger value="leads" aria-label={waiting ? `Leads, ${waiting} waiting` : "Leads"}>Leads{waiting ? ` (${waiting})` : ""}{unread ? <Badge className="bg-red-600 text-white" aria-label={`${unread} new messages`}>{unread}</Badge> : null}</TabsTrigger>{me.role === "owner" && <TabsTrigger value="billing">Billing</TabsTrigger>}{!database && <>{me.role === "owner" && <><TabsTrigger value="hours">Hours</TabsTrigger><TabsTrigger value="team">Team</TabsTrigger></>}<TabsTrigger value="alerts">Alerts</TabsTrigger><TabsTrigger value="devices">Devices</TabsTrigger></>}</TabsList>
-          {!database && <TabsContent value="devices"><Devices /></TabsContent>}
+          <TabsList className="max-w-full justify-start overflow-x-auto"><TabsTrigger value="leads" aria-label={waiting ? `Leads, ${waiting} waiting` : "Leads"}>Leads{waiting ? ` (${waiting})` : ""}{unread ? <Badge className="bg-red-600 text-white" aria-label={`${unread} new messages`}>{unread}</Badge> : null}</TabsTrigger>{me.role === "owner" && <TabsTrigger value="billing">Billing</TabsTrigger>}{me.role === "owner" && !database && <TabsTrigger value="hours">Hours</TabsTrigger>}{me.role === "owner" && <TabsTrigger value="team">Team</TabsTrigger>}{!database && <TabsTrigger value="alerts">Alerts</TabsTrigger>}<TabsTrigger value="devices">Devices</TabsTrigger></TabsList>
+          <TabsContent value="devices"><Devices database={database} /></TabsContent>
           <TabsContent value="leads">
             {me.referrals.length === 0 && <p className="p-2 text-sm text-muted-foreground">No leads have been referred to your firm yet.</p>}
             <ul className="flex flex-col gap-3">{me.referrals.map((r) => <li key={r.id} id={`ref-${r.id}`} className={focus === r.id ? "rounded-xl ring-2 ring-primary" : ""}><LeadRow row={r} database={database} owner={me.role === "owner"} now={now} reload={load} /></li>)}</ul>
           </TabsContent>
           {!database && <TabsContent value="alerts"><AlertSettings /></TabsContent>}
           {me.role === "owner" && <TabsContent value="billing"><Billing onAccepted={load} termsOnly={database} /></TabsContent>}
-          {me.role === "owner" && !database && <><TabsContent value="hours"><Hours /></TabsContent><TabsContent value="team"><Team /></TabsContent></>}
+          {me.role === "owner" && !database && <TabsContent value="hours"><Hours /></TabsContent>}
+          {me.role === "owner" && <TabsContent value="team"><Team database={database} /></TabsContent>}
         </Tabs>
       </main>
     </div>
@@ -150,14 +151,13 @@ function LeadRow({ row, database, owner, now, reload }: { row: Row; database: bo
           </div>
         </>
       ) : !detail?.contact ? (
-        <Button variant="outline" className="min-h-11 self-start" onClick={() => void open().then(reload)}>{database ? "Open: contact details" : "Open: contact and messages"}{row.unread ? ` (${row.unread} new)` : ""}</Button>
+        <Button variant="outline" className="min-h-11 self-start" onClick={() => void open().then(reload)}>Open: contact and messages{row.unread ? ` (${row.unread} new)` : ""}</Button>
       ) : (
         <div className="flex flex-col gap-2 border-t pt-2">
           <p className="text-base font-medium">{detail.contact.name}</p>
           <p className="font-mono">{detail.contact.phone}{detail.contact.email ? ` · ${detail.contact.email}` : ""}</p>
           {detail.contact.otherPartyType && <p className="text-muted-foreground">Other party: {OTHER_PARTY_LABEL[detail.contact.otherPartyType as OtherPartyType]}{detail.contact.otherPartyCompany ? ` (${detail.contact.otherPartyCompany})` : ""}</p>}
           <Button asChild variant="outline" className="min-h-11 self-start"><a href={`tel:${(detail.contact.phone ?? "").replace(/[^\d+]/g, "")}`}><Phone />Call</a></Button>
-          {!database && <>
           <UpdateForm final={row.final} outcome={detail.outcome} onSave={(body) => act({ action: "outcome", ...body })} />
           <h3 className="font-semibold">Messages with FaultFreeClaims</h3>
           <Thread messages={detail.messages} mine="firm" onSend={async (body) => {
@@ -172,7 +172,6 @@ function LeadRow({ row, database, owner, now, reload }: { row: Row; database: bo
             <Input aria-label="Firm note" placeholder="Note for your firm" value={note} onChange={(e) => setNote(e.target.value)} className={control} />
             <Button type="submit" variant="outline" className="min-h-11">Add</Button>
           </form>
-          </>}
         </div>
       )}
       {msg && <p role="status" className="text-sm text-red-700">{msg}</p>}
@@ -205,7 +204,14 @@ function UpdateForm({ final, outcome, onSave }: { final: boolean; outcome: strin
   );
 }
 
-function Team() {
+const TEAM_ERRORS: Record<string, string> = {
+  email_taken: "That email already has an account.",
+  mail_unavailable: "We could not send the email, so nothing was changed. Ask FaultFreeClaims.",
+  unverified: "Their email address is not confirmed. Ask FaultFreeClaims to reset it.",
+  rate_limited: "Too many tries. Wait an hour.",
+};
+
+function Team({ database }: { database: boolean }) {
   const [list, setList] = useState<Member[]>([]);
   const [f, setF] = useState({ email: "", name: "", role: "staff" });
   const [link, setLink] = useState<{ mail: Mail; token?: string } | null>(null);
@@ -217,7 +223,7 @@ function Team() {
     e.preventDefault(); setLink(null); setMsg("");
     const r = await practiceApi<{ mail?: Mail; token?: string; error?: string }>("/members", { method: "POST", body: JSON.stringify(f) });
     if (r.status === 201) { setLink({ mail: r.data.mail!, token: r.data.token }); setF({ email: "", name: "", role: "staff" }); }
-    else setMsg(r.data.error === "email_taken" ? "That email already has an account." : "Check the name and email.");
+    else setMsg(TEAM_ERRORS[r.data.error ?? ""] ?? "Check the name and email.");
   }
   async function toggle(m: Member) {
     const r = await practiceApi<{ error?: string }>(`/members/${m.id}`, { method: "PATCH", body: JSON.stringify({ active: !m.active }) });
@@ -230,6 +236,11 @@ function Team() {
       <ul className="flex flex-col gap-2">{list.map((m) => (
         <li key={m.id} className="flex items-center gap-2 rounded-xl p-3 text-sm ring-1 ring-foreground/10">
           <div className="mr-auto min-w-0"><p className="truncate font-medium">{m.name} {!m.active && <Badge variant="secondary">Deactivated</Badge>}</p><p className="truncate text-muted-foreground">{m.email} · {m.role === "owner" ? "Owner" : "Intake"}</p></div>
+          {database && m.role === "staff" && m.active && <Button variant="outline" className="min-h-11" onClick={async () => {
+            if (!confirm(`Email ${m.name} a link to choose a new password? They are signed out now.`)) return;
+            const r = await practiceApi<{ error?: string }>(`/members/${m.id}/reset-password`, { method: "POST" });
+            setMsg(r.status === 200 ? `Reset link emailed to ${m.email}. It works once, for 1 hour.` : TEAM_ERRORS[r.data.error ?? ""] ?? "That did not work.");
+          }}>Reset password</Button>}
           <Button variant="outline" className="min-h-11" onClick={() => void toggle(m)}>{m.active ? "Deactivate" : "Reactivate"}</Button>
         </li>))}</ul>
       <Card size="sm"><CardContent>
@@ -243,7 +254,7 @@ function Team() {
           <Button type="submit" className="min-h-11 self-start px-4">Create invite</Button>
           {link && <InviteResult {...link} />}
         </form>
-        {msg && <p role="status" className="mt-2 text-sm text-red-700">{msg}</p>}
+        {msg && <p role="status" className="mt-2 text-sm">{msg}</p>}
       </CardContent></Card>
     </div>
   );

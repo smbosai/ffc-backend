@@ -27,6 +27,8 @@ export const mailStaffInvite = (to: string, token: string) => send(to, "Set your
   ["A FaultFreeClaims staff account was created for this address.", `Choose your password here (works once, for ${RESET_LINK_HOURS} hour):`, link("/account/reset", token), "If the link has expired, ask your admin to press “Reset password”.", NOT_YOU]);
 export const mailPasswordReset = (to: string, token: string) => send(to, "Reset your FaultFreeClaims password",
   ["An admin reset your FaultFreeClaims password. You are signed out everywhere.", `Choose a new one here (works once, for ${RESET_LINK_HOURS} hour):`, link("/account/reset", token), NOT_YOU]);
+export const mailFirmPasswordReset = (to: string, token: string) => send(to, "Reset your FaultFreeClaims password",
+  ["Your FaultFreeClaims firm password was reset. You are signed out everywhere.", `Choose a new one here (works once, for ${RESET_LINK_HOURS} hour):`, `${base()}/account/reset?firm#${token}`, "If the link has expired, ask your firm's owner or FaultFreeClaims to reset it again.", "If you did not expect this, tell your firm's owner and FaultFreeClaims."]);
 export const mailFirmInvite = (to: string, token: string) => send(to, "Your invitation to FaultFreeClaims",
   ["You are invited to your firm's FaultFreeClaims account.", `Set your password here (works once, for ${INVITE_LINK_HOURS} hours):`, link("/practice/invite", token), "If you were not expecting an invitation, ignore this email."]);
 export const mailTwoFactorReset = (to: string) => send(to, "Your two-step sign-in was reset",

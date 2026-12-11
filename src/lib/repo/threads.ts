@@ -3,8 +3,7 @@
 // lock as that firm's, not taken back, and on a lead that is still sent or signed.
 import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { auditEvents, firmMessages, firmNotes, leads, messageReads, referrals, user } from "../../db/schema";
-import { isFinal } from "../messaging/followups";
-import { checkUpdate, OUTCOME_OF, updateText, type UpdateKind } from "../messaging/outcomes";
+import { checkUpdate, isFinal, OUTCOME_OF, updateText, type UpdateKind } from "../messaging/update-rules";
 import { containsContact } from "../messaging/threads";
 import { isLive, type AuditAction, type ReferralOutcome } from "../types";
 import type { Db } from "./firm";

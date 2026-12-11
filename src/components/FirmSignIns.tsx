@@ -27,6 +27,11 @@ export function FirmSignIns({ firmId }: { firmId: string }) {
       <ul className="flex flex-col divide-y">{members.map((m) => (
         <li key={m.id} className="flex items-center gap-2 py-2 text-sm">
           <div className="mr-auto min-w-0"><p className="truncate font-medium">{m.name}{m.active ? "" : " (deactivated)"}</p><p className="truncate text-xs text-muted-foreground">{m.email} · {m.twoFactor ? "Two-step sign-in set up" : "Not set up yet"}</p></div>
+          {canInvite && m.active && <Button variant="outline" className="min-h-11" onClick={async () => {
+            if (!confirm(`Email ${m.name} a link to choose a new password? Only after checking it is really them asking. They are signed out now.`)) return;
+            const r = await api<{ error?: string }>(`/api/v1/attorneys/${firmId}/members/${m.id}/reset-password`, { method: "POST" });
+            setNote(r.status === 200 ? `Reset link emailed to ${m.email}. It works once, for 1 hour.` : "The email did not go out, so nothing was changed.");
+          }}>Reset password</Button>}
           {m.twoFactor && <Button variant="outline" className="min-h-11" onClick={async () => {
             if (!confirm(`Remove two-step sign-in for ${m.name}? Only after checking it is really them asking. They are signed out and must set it up again.`)) return;
             const r = await api<{ mail?: Mail }>(`/api/v1/attorneys/${firmId}/members/${m.id}/reset-two-factor`, { method: "POST" });

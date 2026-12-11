@@ -15,7 +15,11 @@ const identifier = (token: string) => `firm-invite:${createHash("sha256").update
 type Invite = { firmId: string; email: string; name: string; role: MemberRole; emailed: boolean };
 const HOURS = 48;
 
-export async function inviteFirmUser(firmId: string, i: { email: string; name: string; role: MemberRole }, staffId: string): Promise<{ emailed: true; mail: "sent" } | { emailed: false; mail: "off" | "failed"; token: string } | "not_found" | "email_taken"> {
+/**
+ * `emailOnly` (an owner inviting their own team): the link is never handed to the person asking. Otherwise an owner
+ * could open an account in someone else's address. If it cannot be emailed there is no invite.
+ */
+export async function inviteFirmUser(firmId: string, i: { email: string; name: string; role: MemberRole }, staffId: string, { emailOnly = false } = {}): Promise<{ emailed: true; mail: "sent" } | { emailed: false; mail: "off" | "failed"; token: string } | "not_found" | "email_taken"> {
   const [firm] = await db().select({ active: attorneys.active }).from(attorneys).where(eq(attorneys.id, firmId));
   if (!firm?.active) return "not_found";
   const email = i.email.trim().toLowerCase();
@@ -26,7 +30,10 @@ export async function inviteFirmUser(firmId: string, i: { email: string; name: s
   await db().insert(verification).values({ id, identifier: identifier(token), value: JSON.stringify(invite), expiresAt: new Date(Date.now() + HOURS * 3600_000) });
   await db().insert(auditEvents).values({ leadId: null, actor: staffId, action: "practice.invited", detail: { attorneyId: firmId, role: i.role } });
   const mail = await mailFirmInvite(email, token);
-  if (mail !== "sent") return { emailed: false, mail, token };
+  if (mail !== "sent") {
+    if (emailOnly) await db().delete(verification).where(eq(verification.id, id));
+    return { emailed: false, mail, token: emailOnly ? "" : token };
+  }
   await db().update(verification).set({ value: JSON.stringify({ ...invite, emailed: true }) }).where(eq(verification.id, id));
   return { emailed: true, mail }; // the link is not shown to anyone else
 }
