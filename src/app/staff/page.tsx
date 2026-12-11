@@ -39,6 +39,11 @@ export default function StaffPage() {
     if (status === 200 && data.tempPassword) setCreated({ email: s.email, password: data.tempPassword }); else setErr("Could not reset the password.");
     await load();
   }
+  async function resetTwoStep(s: Staff) {
+    if (!confirm(`Remove two-step sign-in for ${s.name}? Only do this after checking it is really them asking. They are signed out and must set it up again.`)) return;
+    const { status, data } = await api<{ error?: string }>(`/api/v1/staff/${s.id}/reset-two-factor`, { method: "POST" });
+    setErr(status === 200 ? "" : data.error === "cannot_reset_self" ? "Another admin must reset yours." : "Could not reset two-step sign-in.");
+  }
   async function patch(id: string, body: { role?: string; active?: boolean }) {
     setErr("");
     const { status, data } = await api<{ error?: string }>(`/api/v1/staff/${id}`, { method: "PATCH", body: JSON.stringify(body) });
@@ -84,6 +89,7 @@ export default function StaffPage() {
                   <select aria-label={`Role for ${s.name}`} value={s.role} onChange={(e) => patch(s.id, { role: e.target.value })} className={field}><option value="agent">Agent</option><option value="admin">Admin</option></select>
                   <button onClick={() => patch(s.id, { active: !s.active })} className="min-h-11 shrink-0 rounded-lg border border-slate-300 px-3 text-sm">{s.active ? "Deactivate" : "Reactivate"}</button>
                   <button onClick={() => reset(s)} className="min-h-11 shrink-0 rounded-lg border border-slate-300 px-3 text-sm">Reset password</button>
+                  <button onClick={() => void resetTwoStep(s)} className="min-h-11 shrink-0 rounded-lg border border-slate-300 px-3 text-sm">Reset two-step</button>
                 </div>
               </li>))}</ul>
           </>

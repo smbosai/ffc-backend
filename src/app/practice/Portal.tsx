@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { Phone } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,8 @@ import { AlertSettings } from "./AlertSettings";
 import { Billing } from "./Billing";
 import { Onboarding } from "./Onboarding";
 import { PRACTICE_KEY, practiceApi } from "./client";
+import { Devices } from "./Devices";
+import { Enrol, Verify } from "./TwoStep";
 
 type Row = { id: string; ref: string; final: boolean; unread: number; billing: string | null; assignedAt: string; acknowledgeBy: string | null; acknowledgedAt: string | null; outcome: string; summary: Record<string, string> };
 type Detail = Row & { contact: Record<string, string> | null; notes: { body: string; at: string; by: string }[]; messages: ThreadMessage[] };
@@ -29,7 +31,7 @@ const control = "min-h-11 text-base";
 const LINK_KEY = "ffc-alert-link";
 const yes = (v: string) => (v === "yes" ? "yes" : v === "no" ? "no" : v === "notyet" ? "not yet" : "unknown");
 
-export default function Portal({ samplePassword }: { samplePassword: string }) {
+export default function Portal({ samplePassword, devKey }: { samplePassword: string; devKey: string }) {
   const [me, setMe] = useState<Me | null>(null);
   const [signedOut, setSignedOut] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -53,18 +55,20 @@ export default function Portal({ samplePassword }: { samplePassword: string }) {
   }, [signedIn]);
   useEffect(() => { if (focus) document.getElementById(`ref-${focus}`)?.scrollIntoView({ block: "center" }); }, [focus]);
 
+  const fullSession = useRef(false);
   const load = useCallback(async () => {
     const { status, data } = await practiceApi<Me>("/referrals");
+    fullSession.current = status === 200;
     if (status !== 200) { localStorage.removeItem(PRACTICE_KEY); setMe(null); setSignedOut(true); return; }
     setMe(data); setSignedOut(false); setNow(Date.now());
   }, []);
   useEffect(() => {
     void load(); // eslint-disable-line react-hooks/set-state-in-effect -- fetch on mount; state is set after the await
-    const t = setInterval(() => { if (localStorage.getItem(PRACTICE_KEY)) void load(); }, 20_000);
+    const t = setInterval(() => { if (fullSession.current && localStorage.getItem(PRACTICE_KEY)) void load(); }, 20_000);
     return () => clearInterval(t);
   }, [load]);
 
-  if (signedOut) return <SignIn samplePassword={samplePassword} onDone={load} />;
+  if (signedOut) return <SignIn samplePassword={samplePassword} devKey={devKey} onDone={load} />;
   if (!me) return <main className="p-6 text-sm text-muted-foreground">Loading…</main>;
   const waiting = me.referrals.filter((r) => !r.acknowledgedAt).length;
   const unread = me.referrals.reduce((n, r) => n + r.unread, 0);
@@ -91,7 +95,8 @@ export default function Portal({ samplePassword }: { samplePassword: string }) {
         {me.role === "owner" && <Onboarding onChanged={load} />}
         {linkMsg && <p role="status" className="mb-3 text-sm">{linkMsg}</p>}
         <Tabs defaultValue="leads">
-          <TabsList className="max-w-full justify-start overflow-x-auto"><TabsTrigger value="leads" aria-label={waiting ? `Leads, ${waiting} waiting` : "Leads"}>Leads{waiting ? ` (${waiting})` : ""}{unread ? <Badge className="bg-red-600 text-white" aria-label={`${unread} new messages`}>{unread}</Badge> : null}</TabsTrigger>{me.role === "owner" && <><TabsTrigger value="billing">Billing</TabsTrigger><TabsTrigger value="hours">Hours</TabsTrigger><TabsTrigger value="team">Team</TabsTrigger></>}<TabsTrigger value="alerts">Alerts</TabsTrigger></TabsList>
+          <TabsList className="max-w-full justify-start overflow-x-auto"><TabsTrigger value="leads" aria-label={waiting ? `Leads, ${waiting} waiting` : "Leads"}>Leads{waiting ? ` (${waiting})` : ""}{unread ? <Badge className="bg-red-600 text-white" aria-label={`${unread} new messages`}>{unread}</Badge> : null}</TabsTrigger>{me.role === "owner" && <><TabsTrigger value="billing">Billing</TabsTrigger><TabsTrigger value="hours">Hours</TabsTrigger><TabsTrigger value="team">Team</TabsTrigger></>}<TabsTrigger value="alerts">Alerts</TabsTrigger><TabsTrigger value="devices">Devices</TabsTrigger></TabsList>
+          <TabsContent value="devices"><Devices /></TabsContent>
           <TabsContent value="leads">
             {me.referrals.length === 0 && <p className="p-2 text-sm text-muted-foreground">No leads have been referred to your firm yet.</p>}
             <ul className="flex flex-col gap-3">{me.referrals.map((r) => <li key={r.id} id={`ref-${r.id}`} className={focus === r.id ? "rounded-xl ring-2 ring-primary" : ""}><LeadRow row={r} owner={me.role === "owner"} now={now} reload={load} /></li>)}</ul>
@@ -232,27 +237,31 @@ function Team() {
   );
 }
 
-function SignIn({ samplePassword, onDone }: { samplePassword: string; onDone: () => Promise<void> }) {
+function SignIn({ samplePassword, devKey, onDone }: { samplePassword: string; devKey: string; onDone: () => Promise<void> }) {
   const [email, setEmail] = useState("owner1@example.com");
   const [password, setPassword] = useState("");
   const [err, setErr] = useState("");
+  const [step, setStep] = useState<{ challenge: string } | "enrol" | null>(null);
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setErr("");
-    const r = await practiceApi<{ token?: string }>("/login", { method: "POST", body: JSON.stringify({ email, password }) });
-    if (r.status !== 200 || !r.data.token) { setErr(r.status === 429 ? "Too many attempts. Wait a few minutes." : "Wrong email or password."); return; }
-    localStorage.setItem(PRACTICE_KEY, r.data.token);
-    await onDone();
+    const r = await practiceApi<{ token?: string; challenge?: string; enrol?: boolean }>("/login", { method: "POST", body: JSON.stringify({ email, password }) });
+    if (r.status !== 200 || (!r.data.token && !r.data.challenge)) { setErr(r.status === 429 ? "Too many attempts. Wait a few minutes." : "Wrong email or password."); return; }
+    setPassword("");
+    if (r.data.challenge) { setStep({ challenge: r.data.challenge }); return; }
+    localStorage.setItem(PRACTICE_KEY, r.data.token!);
+    if (r.data.enrol) setStep("enrol"); else await onDone();
   }
   return (
     <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-3 px-6">
       <h1 className="text-2xl font-bold">Firm portal</h1>
+      {step === "enrol" ? <Enrol onDone={onDone} /> : step ? <Verify challenge={step.challenge} onDone={onDone} /> :
       <form onSubmit={submit} className="flex flex-col gap-3">
         <Input aria-label="Email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} className={control} />
         <Input aria-label="Password" type="password" autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} className={control} />
         {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
         <Button type="submit" className="min-h-11" disabled={!password}>Sign in</Button>
-      </form>
-      <p className="rounded-lg border border-dashed p-2 text-xs text-muted-foreground">Fake sample accounts: owner1@example.com to owner5@example.com and intake1@ to intake5@, password <span className="font-mono">{samplePassword}</span>. Firms: 1 Florida, 2 Georgia, 3 North Carolina, 4 Louisiana (paused), 5 Tennessee (terms not accepted yet).</p>
+      </form>}
+      <p className="rounded-lg border border-dashed p-2 text-xs text-muted-foreground">Fake sample accounts: owner1@example.com to owner5@example.com and intake1@ to intake5@, password <span className="font-mono">{samplePassword}</span>. Firms: 1 Florida, 2 Georgia, 3 North Carolina, 4 Louisiana (paused), 5 Tennessee (terms not accepted yet).{devKey ? <> Dev server only: these accounts are already set up with the key <span className="font-mono break-all">{devKey}</span>.</> : " Each asks you to set up two-step sign-in the first time."}</p>
     </main>
   );
 }

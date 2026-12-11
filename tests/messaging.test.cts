@@ -1,4 +1,5 @@
 // Threads, firm updates, reminders and disputes: only the firm that holds a lead, only while it holds it.
+import { firmSignIn } from "./practice-helper";
 import { acceptTerms } from "./terms-helper";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +10,6 @@ import { FOLLOW_UP_HOURS, nudge, overdue, sweepFollowUps } from "../src/lib/mess
 import { thread } from "../src/lib/messaging/threads";
 import { createFirstOwner } from "../src/lib/practice/store";
 import { pauseFirm, resumeFirm } from "../src/lib/routing/router";
-import { POST as login } from "../src/app/api/v1/practice/login/route";
 import { POST as join } from "../src/app/api/v1/practice/invites/accept/route";
 import { GET as myLead, POST as act } from "../src/app/api/v1/practice/referrals/[id]/route";
 import { GET as myList } from "../src/app/api/v1/practice/referrals/route";
@@ -29,7 +29,7 @@ async function firm(name: string) {
   const a = acceptTerms(await store.createAttorney({ firm: name, contactName: "", phone: "", email: "", states: ["AL"], cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t"));
   const email = `${name.replace(/\W/g, "").toLowerCase()}@example.com`;
   await join(req("", "POST", { token: await createFirstOwner(a.id, email, "FAKE Owner", "staff-1"), password: PASSWORD }));
-  const token = (await (await login(new Request("http://x/", { method: "POST", body: JSON.stringify({ email, password: PASSWORD }) }))).json()).token as string;
+  const token = (await firmSignIn(email, PASSWORD))!.token;
   return { id: a.id, token };
 }
 // Each fake person gets their own number and email: the same ones would link them into one case.

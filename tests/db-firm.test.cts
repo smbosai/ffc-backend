@@ -29,13 +29,14 @@ test("licenses: ok, re-verify date, revoke, raise, restore", async () => {
   assert.equal(await f.revokeLicence("FL", "lapsed", "", "admin-1"), true);
   assert.equal(await f.licenceOk("FL"), false);
   assert.equal(await f.revokeLicence("FL", "other", "x", "admin-1"), false);
-  assert.equal(await f.revokeLicence("FL", "disbarred", "", "admin-1"), true); // raised
+  assert.equal(await f.revokeLicence("FL", "suspended", "", "admin-1"), true); // raised
+  assert.equal(await f.revokeLicence("FL", "disbarred", "", "admin-1"), true); // and again
   assert.equal(await f.revokeLicence("FL", "lapsed", "", "admin-1"), false); // never lowered
   assert.equal(await f.revokeLicence("FL", "suspended", "", "admin-1"), false);
   assert.equal((await f.licences())[0].revoked?.reason, "disbarred");
   await f.saveLicence(LICENCE);
   assert.equal(await f.licenceOk("FL"), true);
-  assert.deepEqual((await actions(A)).sort(), ["license.revoked", "license.revoked", "license.verified", "license.verified"]);
+  assert.deepEqual((await actions(A)).sort(), ["license.revoked", "license.revoked", "license.revoked", "license.verified", "license.verified"]);
 });
 
 test("one firm never reads or changes another's rows", async () => {

@@ -11,7 +11,7 @@ import { createFirstOwner, emailTaken, members, type PracticeActor } from "./sto
 export interface CoverageRequest { states: string[]; accidentTypes: string[]; allAccidentTypes: boolean; languages: string[]; requestedAt: string }
 export interface Onboarding {
   attorneyId: string; invitedAt: string; profileAt: string; request: CoverageRequest | null;
-  approvedAt: string; changesNote: string; twoFactorAt: string;
+  approvedAt: string; changesNote: string;
   profileChange: (Profile & { requestedAt: string }) | null; // asked for after approval; the old values stay live
 }
 export interface Profile { firm: string; contactName: string; phone: string; email: string }
@@ -22,14 +22,14 @@ export const onboardingOf = (attorneyId: string) => all().get(attorneyId) ?? nul
 export const termsAccepted = (attorneyId: string) => { const t = inForce(attorneyId); return Boolean(t && acceptanceOf(attorneyId, t.version)); };
 export const status = (o: Onboarding) => ({
   ...o, termsSent: termsFor(o.attorneyId).length > 0, termsAccepted: termsAccepted(o.attorneyId),
-  done: Boolean(o.profileAt && o.approvedAt && o.twoFactorAt && termsAccepted(o.attorneyId)),
+  done: Boolean(o.profileAt && o.approvedAt && termsAccepted(o.attorneyId)),
 });
 
 /** FFC admin: a firm record that covers nothing yet, and a one-time invite for its first owner. */
 export async function startOnboarding(firm: string, email: string, name: string, staffId: string): Promise<{ attorneyId: string; token: string } | "email_taken"> {
   if (emailTaken(email)) return "email_taken";
   const a = await store.createAttorney({ firm, contactName: name, phone: "", email, states: [], cities: [], accidentTypes: [], languages: [], active: true, notes: "Signing up." }, staffId);
-  all().set(a.id, { attorneyId: a.id, invitedAt: new Date().toISOString(), profileAt: "", request: null, approvedAt: "", changesNote: "", twoFactorAt: "", profileChange: null });
+  all().set(a.id, { attorneyId: a.id, invitedAt: new Date().toISOString(), profileAt: "", request: null, approvedAt: "", changesNote: "", profileChange: null });
   return { attorneyId: a.id, token: await createFirstOwner(a.id, email, name, staffId) };
 }
 
@@ -60,8 +60,6 @@ export async function ownerStep(actor: PracticeActor, b: Record<string, unknown>
     if (!r.ok || !r.value.states || !r.value.languages || !r.value.accidentTypes) return "invalid";
     o.request = { states: r.value.states, accidentTypes: r.value.accidentTypes, allAccidentTypes: b.allAccidentTypes === true, languages: r.value.languages, requestedAt: new Date().toISOString() };
     o.changesNote = "";
-  } else if (b.step === "2fa") {
-    o.twoFactorAt = new Date().toISOString(); // a stub until two-step sign-in exists; it must be required before real leads
   } else return "invalid";
   await note(actor, String(b.step));
   return "ok";
