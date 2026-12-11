@@ -5,7 +5,7 @@ import { firmAudit } from "./firm-audit";
 import { and, asc, desc, eq, ne, or, sql, inArray, notInArray, gte, isNotNull, isNull, lt } from "drizzle-orm";
 import { db, withTxDb } from "@/db";
 import { chatSessions, aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
-import { auditChanges, type AiSuggestion, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type Referral, type ReferralMethod, type ReferralOutcome, type ReferralTrail, type Revoke, type ShareableField } from "./types";
+import { auditChanges, type AiSuggestion, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type ReferralMethod, type ReferralOutcome, type ReferralTrail, type Revoke, type ShareableField } from "./types";
 import { activeStops, liftStop, numberStopped, stopNumber } from "./repo/do-not-contact";
 import { isNewAfterStop, STOP_ACTIONS, type StopEvent } from "./dnc";
 import type { AuditAction } from "./types";
@@ -383,17 +383,26 @@ export class DbStore implements LeadStore {
       .where(eq(referrals.leadId, leadId)).orderBy(asc(referrals.sentAt));
     return rows.map((x) => toReferral(x.r, x.firm));
   }
+  async referralHistory() {
+    const rows = await db().select({ r: referrals, firm: attorneys.firm, leadStatus: leads.status }).from(referrals)
+      .innerJoin(attorneys, eq(attorneys.id, referrals.attorneyId)).innerJoin(leads, eq(leads.id, referrals.leadId));
+    return rows.map((x) => ({ r: toReferral(x.r, x.firm), leadStatus: x.leadStatus }));
+  }
   async heldReferrals(attorneyId?: string) {
     if (attorneyId && !uuidRe.test(attorneyId)) return [];
-    const held = (await db().select({ leadId: referrals.leadId, id: referrals.id }).from(referrals)
-      .where(and(isNull(referrals.revokedAt), notInArray(referrals.outcome, ["declined", "expired", "withdrawn"]), attorneyId ? eq(referrals.attorneyId, attorneyId) : undefined)));
-    const out: { lead: Lead; referral: Referral; all: Referral[] }[] = [];
-    for (const h of held) {
-      const lead = await this.get(h.leadId), all = await this.referrals(h.leadId);
-      const referral = all.find((x) => x.id === h.id);
-      if (lead && referral) out.push({ lead, referral, all });
-    }
-    return out;
+    const live = and(isNull(referrals.revokedAt), notInArray(referrals.outcome, ["declined", "expired", "withdrawn"]), attorneyId ? eq(referrals.attorneyId, attorneyId) : undefined);
+    const holding = db().select({ id: referrals.leadId }).from(referrals).where(live);
+    // Filtered in the database, in a fixed number of queries however many there are.
+    const [rows, all, ids, events, stops] = await Promise.all([
+      db().select().from(leads).where(inArray(leads.id, holding)),
+      db().select({ r: referrals, firm: attorneys.firm }).from(referrals).innerJoin(attorneys, eq(attorneys.id, referrals.attorneyId)).where(inArray(referrals.leadId, holding)).orderBy(asc(referrals.sentAt)),
+      db().select({ id: referrals.id }).from(referrals).where(live),
+      this.stops(), activeStops(db()),
+    ]);
+    const byId = new Map(rows.map((r) => [r.id, this.marked(toLead(r), events, stops)]));
+    const refs = all.map((x) => toReferral(x.r, x.firm)), held = new Set(ids.map((x) => x.id));
+    const byLead = Map.groupBy(refs, (r) => r.leadId);
+    return refs.filter((r) => held.has(r.id)).map((referral) => ({ lead: byId.get(referral.leadId)!, referral, all: byLead.get(referral.leadId)! }));
   }
   async referralTrail(leadId: string) {
     if (!uuidRe.test(leadId)) return new Map<string, ReferralTrail>();

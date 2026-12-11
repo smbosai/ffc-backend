@@ -47,11 +47,14 @@ export const routingRecords = () => [...state().records.values()];
 export { BLOCKER_LABEL, type Blocker };
 export interface Held { r: Referral; leadStatus: Lead["status"] }
 
-/** Every referral, by firm. Sample mode only, so reading them all is cheap enough. */
+/** Every referral, by firm. */
 export async function referralsByFirm(): Promise<Map<string, Held[]>> {
   const out = new Map<string, Held[]>();
-  for (const l of await store.list({}))
-    for (const r of await store.referrals(l.id)) out.set(r.attorneyId, [...(out.get(r.attorneyId) ?? []), { r, leadStatus: l.status }]);
+  for (const h of await store.referralHistory()) {
+    const mine = out.get(h.r.attorneyId);
+    if (mine) mine.push(h);
+    else out.set(h.r.attorneyId, [h]);
+  }
   return out;
 }
 
@@ -342,11 +345,9 @@ export async function pauseFirm(attorneyId: string, pause: Omit<Pause, "at">, ac
   pauses().set(attorneyId, { ...pause, at: new Date(Date.now()).toISOString() }); // first, so nothing new is assigned meanwhile
   await store.record({ leadId: null, actor, action: "firm.paused", detail: { attorneyId, by: pause.by, reason: pause.reason, resumeOn: pause.resumeOn } });
   let released = 0;
-  for (const l of await store.list({ status: "sent_to_attorney" }))
-    for (const ref of await store.referrals(l.id))
-      if (ref.attorneyId === attorneyId && ref.outcome === "pending" && !referralState(ref.id).acknowledgedAt) {
-        if (await release(ref.id, l.id, "expired", "firm_paused", pause.by)) released++;
-      }
+  for (const { lead, referral: ref } of await store.heldReferrals(attorneyId))
+    if (lead.status === "sent_to_attorney" && ref.outcome === "pending" && !referralState(ref.id).acknowledgedAt)
+      if (await release(ref.id, lead.id, "expired", "firm_paused", pause.by)) released++;
   return released;
 }
 
@@ -374,12 +375,11 @@ export async function sweep(now: number = Date.now(), reassign: boolean = autoAs
   for (const id of [...state().pending]) { await processLead(id); state().pending.delete(id); }
   for (const r of reassign ? routingRecords() : []) if (r.queue === WAITING) await retryWaiting(r, now);
   let released = 0;
-  for (const l of reassign ? await store.list({ status: "sent_to_attorney" }) : [])
-    for (const ref of await store.referrals(l.id)) {
-      const st = referralState(ref.id);
-      const by = ackDeadline(ref);
-      if (by !== null && !st.acknowledgedAt && !st.revokedAt && now > by && (await release(ref.id, l.id, "expired"))) released++;
-    }
+  for (const { lead, referral: ref } of reassign ? await store.heldReferrals() : []) {
+    const st = referralState(ref.id);
+    const by = ackDeadline(ref);
+    if (lead.status === "sent_to_attorney" && by !== null && !st.acknowledgedAt && !st.revokedAt && now > by && (await release(ref.id, lead.id, "expired"))) released++;
+  }
   return released;
 }
 

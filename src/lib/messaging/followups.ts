@@ -21,11 +21,10 @@ export const firmUpdated = (referralId: string) => { state().updated.set(referra
 async function open() {
   const out: { r: Referral; ackAt: number }[] = [];
   if (usingDatabase()) return out;
-  for (const l of await store.list({ status: "sent_to_attorney" }))
-    for (const r of await store.referrals(l.id)) {
-      const st = referralState(r.id);
-      if (st.acknowledgedAt && !st.revokedAt && !isFinal(r) && isReceiving(r.attorneyId)) out.push({ r, ackAt: Date.parse(st.acknowledgedAt) });
-    }
+  for (const { lead, referral: r } of await store.heldReferrals()) {
+    const st = referralState(r.id);
+    if (lead.status === "sent_to_attorney" && st.acknowledgedAt && !isFinal(r) && isReceiving(r.attorneyId)) out.push({ r, ackAt: Date.parse(st.acknowledgedAt) });
+  }
   return out;
 }
 const dueSteps = (ackAt: number, now: number) => FOLLOW_UP_HOURS.filter((h) => now - ackAt >= h * 3600_000).length;

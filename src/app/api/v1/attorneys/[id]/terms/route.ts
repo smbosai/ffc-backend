@@ -5,7 +5,7 @@ import { acceptanceOf, addTerms, billingOn, inForce, noticeReason, parseTerms, s
 import { usingDatabase } from "@/lib/mode";
 import type { Db } from "@/lib/repo/firm";
 import { termsRepo } from "@/lib/repo/terms";
-import { forbidden, json, requireStaff, unauthorized } from "@/lib/session";
+import { forbidden, json, requireStaff, unauthorized, unavailable } from "@/lib/session";
 import { store } from "@/lib/store";
 
 // FFC admin only: a firm's terms history and charges, and publishing a new version. Versions are never edited.
@@ -15,6 +15,7 @@ async function refuse(actor: { role: string }, id: string) {
 }
 
 export async function GET(req: Request, ctx: RouteContext<"/api/v1/attorneys/[id]/terms">) {
+  const down = unavailable(); if (down) return down;
   const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   const { id } = await ctx.params;
@@ -34,6 +35,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/v1/attorneys/[id
 }
 
 export async function POST(req: Request, ctx: RouteContext<"/api/v1/attorneys/[id]/terms">) {
+  const down = unavailable(); if (down) return down;
   const actor = await requireStaff(req);
   if (!actor) return unauthorized(req);
   const { id } = await ctx.params;
