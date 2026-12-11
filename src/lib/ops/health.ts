@@ -2,7 +2,8 @@
 // counts only, never a name, number or anything a person told us. One alert per condition per hour.
 import { sendMail } from "../mail";
 import { deliver } from "../alerts/notifier";
-import { routingRecords } from "../routing/router";
+import { book } from "../routing/book";
+import { WAITING } from "../routing/router";
 import { localTime } from "../routing/schedule";
 import { store } from "../store";
 import { beatState, dailyCronsOnly, opsGet, opsSet } from "./state";
@@ -57,7 +58,7 @@ export async function problems(now = Date.now()): Promise<Problem[]> {
     const waiting: string[] = [];
     // Untouched: still "New", sent to no firm, nothing written by staff, and not being held on purpose until firms open.
     // Older than a week is a backlog, not an alarm.
-    const held = new Set(routingRecords().filter((r) => r.retryAt && Date.parse(r.retryAt) > now).map((r) => r.leadId));
+    const held = new Set((await book().inQueue(WAITING)).filter((r) => r.retryAt && Date.parse(r.retryAt) > now).map((r) => r.leadId));
     const worked = async (id: string) => (await store.referrals(id)).length > 0 || (await store.audit(id)).some((e) => e.action === "note.added" && !/^(system:|ai$|ai:|intake$)/.test(e.actor));
     for (const l of leads.filter((x) => x.status === "new" && !held.has(x.id) && !x.spamSuspect && !x.duplicateOf && x.source.channel !== "manual" && ago(x.createdAt) < 7 * 86_400_000))
       if (businessMinutes(Date.parse(l.createdAt), now, s) >= s.unassignedMinutes && !(await worked(l.id))) waiting.push(l.id);

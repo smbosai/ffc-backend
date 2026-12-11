@@ -28,7 +28,7 @@ export async function intake(body: unknown, channel: Lead["source"]["channel"], 
   if (test) {
     if (!lead.duplicate) await store.setStatus(lead.id, "closed_lost", "system:smoke");
   } else if (!lead.duplicate && autoAssignOn()) {
-    expect(lead.id); startSweeper();
+    await expect(lead.id); startSweeper();
     after(() => processLead(lead.id));
   } else if (!lead.duplicate) {
     // Remembered per lead, so reports do not count it as a miss of the automatic path. Never fails the intake.

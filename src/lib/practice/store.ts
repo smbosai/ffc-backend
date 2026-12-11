@@ -235,7 +235,7 @@ export function practiceStore(actor: PracticeActor) {
       if (by && Date.now() > Date.parse(by)) return "window_closed";
       st.acknowledgedAt = new Date(Date.now()).toISOString();
       await store.setReferralOutcome(r.id, "accepted", `practice:${actor.memberId}`);
-      acknowledged(r.leadId, st.acknowledgedAt);
+      await acknowledged(r.leadId, st.acknowledgedAt);
       await audit(actor, "practice.acknowledged", r.leadId, { referralId });
       await chargeLeadFee(r, `practice:${actor.memberId}`);
       return "ok";
