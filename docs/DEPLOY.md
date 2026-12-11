@@ -28,6 +28,8 @@ expect them at launch.
       `git log --all --name-only | grep -i env` shows no env file.
 - [ ] **Vercel Pro** project linked to that repository (Pro: commercial use, and per-minute crons later). Production
       branch `main`. Set the function region near the Neon region.
+- [ ] Vercel project **Node.js version: 24.x**. `engines` in `package.json` must allow it (`>=22 <25`): Vercel follows
+      `engines` over the project setting.
 - [ ] Turn on Vercel Deployment Protection for preview deployments.
 - [ ] **Neon:** a production database that starts **empty**: its own project, or an empty database. Never a child branch
       of the development database (it would copy test data). Note the restore window the plan gives (see section 9).
@@ -101,10 +103,10 @@ It prints counts only, adds nothing already listed, and is safe to run again (on
 the key it writes nothing. Delete the file.
 
 ## 4. Database roles (the audit log is insert-only)
-The consent seals are only tamper-evident if the app cannot change the audit table. **`ffc_app` must not own any table:**
+The consent seals are only tamper-evident if the app cannot change the audit table. **`ffc_app` must not own any table or trigger function:**
 an owner can drop the insert-only triggers and grant itself the rights back. A separate owner role holds the **database,
 the `public` schema and every table** (whoever owns the schema or the database can drop a table without owning it) and
-runs the migrations; the app runs as `ffc_app`, which gets only the grants below. Create the role **in SQL** (psql or the SQL editor), not in the Neon console: console-made roles join
+runs the migrations, so it also owns every trigger function; the app runs as `ffc_app`, which gets only the grants below. Create the role **in SQL** (psql or the SQL editor), not in the Neon console: console-made roles join
 `neon_superuser`, which can write everything. *Not yet run against Neon: check the result below.*
 ```sql
 CREATE ROLE ffc_app LOGIN PASSWORD '<generated, from the password manager>';
@@ -127,7 +129,8 @@ Ownership proof (all must be `0`; it also catches `ffc_app` being a *member* of 
 ```sql
 SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')
    AND pg_has_role('ffc_app', tableowner, 'member');
-SELECT count(*) FROM pg_proc WHERE proname = 'ffc_insert_only' AND pg_has_role('ffc_app', proowner, 'member');
+SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prorettype = 'trigger'::regtype
+   AND pg_has_role('ffc_app', proowner, 'member');   -- every trigger function: insert-only, email-verified, any later one
 SELECT count(*) FROM pg_namespace WHERE nspname = 'public' AND pg_has_role('ffc_app', nspowner, 'member');
 SELECT count(*) FROM pg_database WHERE datname = current_database() AND pg_has_role('ffc_app', datdba, 'member');
 ```
