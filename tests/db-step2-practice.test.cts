@@ -67,4 +67,28 @@ test("a lead with no practice takes the one step 2 names; a lead with a practice
   assert.deepEqual(await column(raced.id), { p: "", t: "" });
   assert.equal((await store.get(raced.id))!.injured, "");
   assert.deepEqual(await updated(raced.id), []);
+
+  // A deletion request lands after the first check has read the lead (the stub runs at that moment, then says "no referral"):
+  // the erased lead is not written over.
+  const gone = await make(5, "", "");
+  store.referrals = async () => {
+    await db.update(schema.leads).set({ erasure: { at: new Date().toISOString(), by: "t", channel: "email", verification: "t" } as never }).where(eq(schema.leads.id, gone.id));
+    return [];
+  };
+  try {
+    assert.equal(await store.completeIntake(gone.key, parseAnswers({ accidentType: "Truck Accidents", injured: "yes" })), "closed");
+  } finally { store.referrals = real; }
+  assert.deepEqual(await column(gone.id), { p: "", t: "" });
+  assert.deepEqual(await updated(gone.id), []);
+
+  // The same for the two-hour window running out between the first check and the write.
+  const late = await make(6, "", "");
+  store.referrals = async () => {
+    await db.update(schema.leads).set({ createdAt: new Date(Date.now() - 3 * 3600_000) }).where(eq(schema.leads.id, late.id));
+    return [];
+  };
+  try {
+    assert.equal(await store.completeIntake(late.key, parseAnswers({ accidentType: "Truck Accidents" })), "closed");
+  } finally { store.referrals = real; }
+  assert.deepEqual(await column(late.id), { p: "", t: "" });
 });
