@@ -1,3 +1,4 @@
+import { DUPLICATE_DAYS, sameName, sharedContact } from "./duplicates";
 import { licenceOk, seedSampleLicences } from "./licences";
 import { canComplete, emptyOnly } from "./intake-complete";
 import type { Answers } from "./validate";
@@ -83,19 +84,8 @@ const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
 // US numbers: "+1 864..." and "(864)..." are the same line.
 const dncNumber = (phone: string) => phone.replace(/\D/g, "").slice(-10);
-export const DUPLICATE_DAYS = 30;
+export { DUPLICATE_DAYS };
 export const isLiveReferral = (r: Referral) => !referralState(r.id).revokedAt && isLive(r.outcome);
-/** What the two leads share, or "". */
-const sharedContact = (a: Pick<Lead, "phone" | "email">, b: Pick<Lead, "phone" | "email">) => {
-  if (dncNumber(a.phone).length === 10 && dncNumber(a.phone) === dncNumber(b.phone)) return "phone";
-  return a.email && a.email.trim().toLowerCase() === b.email.trim().toLowerCase() ? "email" : "";
-};
-const nameWords = (n: string) => n.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-/** Same name, one name inside the other ("Ana" / "Ana Ruiz"), or one missing. Anything else is another person. */
-const sameName = (a: string, b: string) => {
-  const [x, y] = [nameWords(a), nameWords(b)].sort((p, q) => p.length - q.length);
-  return x.every((w) => y.includes(w));
-};
 // Taken from a second request only where the first one has nothing. Picked answers only: no free text and no contact
 // details, which could reach a firm unread.
 const FILLABLE = ["injured", "treatment", "represented", "fault", "accidentDate", "accidentWhen", "state", "accidentType", "bestTime", "policeReport", "otherPartyType"] as const;

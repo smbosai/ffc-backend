@@ -48,6 +48,7 @@ export function sendReferral(db: Db, leadId: string, attorneyId: string, actor: 
     const [pending] = await tx.select({ id: aiSuggestions.id }).from(aiSuggestions).where(and(eq(aiSuggestions.leadId, leadId), eq(aiSuggestions.status, "pending"))).limit(1);
     if (pending) return "needs_review" as const;
     // One case, one referral: while any other lead of the same person is with a firm, this one goes to nobody.
+    if (!locked.row.caseCheckedAt) return "duplicate" as const; // never looked up: it may be someone already with a firm
     const others = (await caseIds(tx, locked.root)).filter((id) => id !== leadId);
     if (others.length && (await tx.select().from(referrals).where(and(inArray(referrals.leadId, others), isNull(referrals.revokedAt)))).some((r) => isLive(r.outcome as ReferralOutcome))) return "duplicate" as const;
     const block = referBlock(lead); if (block) return block;

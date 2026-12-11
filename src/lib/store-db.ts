@@ -2,7 +2,7 @@ import { canComplete, emptyOnly } from "./intake-complete";
 import type { Answers } from "./validate";
 import { ACTIVITY_ACTIONS } from "./activity";
 import { firmAudit } from "./firm-audit";
-import { and, asc, desc, eq, ne, sql, inArray, gte, isNotNull, lt } from "drizzle-orm";
+import { and, asc, desc, eq, ne, or, sql, inArray, gte, isNotNull, lt } from "drizzle-orm";
 import { db, withTxDb } from "@/db";
 import { chatSessions, aiSuggestions, attorneys, auditEvents, intakeHits, leads, notes, referrals } from "@/db/schema";
 import { auditChanges, type AiSuggestion, type AuditEvent, type Lead, type LeadFilters, type LeadStatus, type Note, type ReferralMethod, type ReferralOutcome, type ShareableField } from "./types";
@@ -18,6 +18,8 @@ import { matchAttorneys } from "./referrals";
 import type { IntakeMeta, LeadStore } from "./store";
 import { iso, toAttorney, toLead, toReferral } from "./repo/rows";
 import { sendReferral } from "./repo/referrals";
+import { contactMatches, leadsCase, linkNewLead, mergeCases, unmergeFromCase } from "./repo/duplicates";
+import { sameName } from "./duplicates";
 import type { Db } from "./repo/firm";
 
 const noQuery = (url: string) => url.split(/[?#]/)[0];
@@ -119,7 +121,12 @@ export class DbStore implements LeadStore {
     }
     await this.record({ leadId: r.id, actor: meta.actor ?? "intake", action: "lead.created", detail: { channel } });
     await this.record({ leadId: r.id, actor: "system", action: "consent.recorded", detail: { hash: proof.hash } });
-    return toLead(r);
+    try {
+      await this.link(r.id);
+    } catch (e) {
+      console.error("duplicate check failed; the lead is saved and cannot be sent until it runs", r.id, (e as Error).name);
+    }
+    return (await this.get(r.id)) ?? toLead(r);
   }
   async setStatus(id: string, status: LeadStatus, actor: string, expected?: LeadStatus) {
     const before = await this.get(id);
@@ -172,6 +179,7 @@ export class DbStore implements LeadStore {
     const l = await this.get(leadId);
     if (!l?.newAfterStop) return false;
     await this.record({ leadId, actor, action: "dnc.cleared", detail: { verification, phone: dncHash(l.phone) } });
+    await withTxDb((d) => leadsCase(d as unknown as Db, leadId));
     return true;
   }
   // One transaction, the "erased" marker last: a failure changes nothing, and a retry works.
@@ -209,13 +217,41 @@ export class DbStore implements LeadStore {
     }));
     return true;
   }
-  // Duplicate cases are sample mode only: they need a duplicate_of column (migration after review).
-  async caseOf(leadId: string) { const l = await this.get(leadId); return l ? [l] : []; }
-  async duplicateCandidates(): Promise<Lead[]> { return []; }
-  async mergeLeads() { return "nothing" as const; }
-  async relatedLeads(): Promise<Lead[]> { return []; }
+  async caseOf(leadId: string) {
+    const l = await this.get(leadId);
+    return l ? this.some(or(eq(leads.id, l.duplicateOf ?? l.id), eq(leads.duplicateOf, l.duplicateOf ?? l.id))) : [];
+  }
+  async duplicateCandidates(leadId: string) {
+    const l = await this.get(leadId);
+    if (!l) return [];
+    const mine = new Set((await this.caseOf(leadId)).map((x) => x.id));
+    const ids = (await contactMatches(db() as unknown as Db, l)).filter((x) => !mine.has(x.id) && sameName(x.name, l.name)).map((x) => x.id);
+    return ids.length ? this.some(inArray(leads.id, ids)) : [];
+  }
+  async relatedLeads(leadId: string) {
+    const l = await this.get(leadId);
+    if (!l) return [];
+    const mine = (await this.caseOf(leadId)).map((x) => x.id);
+    // Leads that point at this case, and the case this one points at.
+    const theirs = l.relatedTo ? (await this.caseOf(l.relatedTo)).map((x) => x.id) : [];
+    return (await this.some(or(inArray(leads.relatedTo, mine), theirs.length ? inArray(leads.id, theirs) : undefined))).filter((x) => !mine.includes(x.id));
+  }
+  async mergeLeads(leadId: string, otherId: string, actor: string, reason: string, nameDiffers = false) {
+    if (!uuidRe.test(leadId) || !uuidRe.test(otherId)) return "nothing" as const;
+    return withTxDb((d) => mergeCases(d as unknown as Db, leadId, otherId, actor, reason, nameDiffers));
+  }
+  async unmergeLead(leadId: string, actor: string, reason: string) {
+    return uuidRe.test(leadId) && withTxDb((d) => unmergeFromCase(d as unknown as Db, leadId, actor, reason));
+  }
+  private async some(where: ReturnType<typeof or>) {
+    const [rows, events, stops] = await Promise.all([db().select().from(leads).where(where).orderBy(asc(leads.createdAt)), this.stops(), activeStops(db())]);
+    return rows.map((r) => this.marked(toLead(r), events, stops));
+  }
+  private async link(leadId: string) {
+    await withTxDb((d) => linkNewLead(d as unknown as Db, leadId));
+  }
+  // Not built with a database yet: filling empty answers needs somewhere to record where each one came from.
   async fillFromDuplicate(): Promise<string[]> { return []; }
-  async unmergeLead(): Promise<boolean> { return false; }
   async record(e: Omit<AuditEvent, "id" | "at">) {
     const row = { leadId: e.leadId, actor: e.actor, action: e.action, detail: e.detail };
     if (!(STOP_ACTIONS as readonly string[]).includes(e.action)) { await db().insert(auditEvents).values(row); return; }
@@ -315,6 +351,7 @@ export class DbStore implements LeadStore {
     if (DB_REFERRAL_GUARDS_MISSING.length) return "referrals_off" as const;
     if (!uuidRe.test(leadId)) return "no_lead" as const;
     if (!uuidRe.test(attorneyId)) return "no_attorney" as const;
+    await this.link(leadId); // does nothing if the duplicate check already ran
     return withTxDb((d) => sendReferral(d as unknown as Db, leadId, attorneyId, actor, o));
   }
   async referral(id: string) {

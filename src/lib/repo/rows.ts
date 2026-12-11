@@ -17,6 +17,7 @@ export function toLead(r: Row): Lead {
     consent: { given: r.consentGiven, version: r.consentVersion, text: r.consentText, ip: r.consentIp, userAgent: r.consentUserAgent, at: iso(r.consentAt), sourceUrl: r.consentSourceUrl },
     consentProofs: r.consentProofs,
     erasure: r.erasure ?? undefined,
+    duplicateOf: r.duplicateOf ?? undefined, relatedTo: r.relatedTo ?? undefined,
     source: {
       url: r.sourceUrl, state: r.state, city: r.city, practice: r.sourcePractice, lang: r.language as Lead["language"],
       utm: r.utm as Lead["source"]["utm"], channel: r.sourceChannel as Lead["source"]["channel"],

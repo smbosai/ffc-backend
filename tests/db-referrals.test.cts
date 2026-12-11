@@ -128,3 +128,40 @@ test("acknowledge and decline: only the firm that holds it; once; never after it
   assert.equal(await firmReferrals(db(), a).acknowledge(late.id, "practice:a", undefined, Date.now() + 120_000), "window_closed");
   assert.equal(await firmReferrals(db(), a).acknowledge(late.id, "admin", "phone", Date.now() + 120_000), "ok");
 });
+
+test("one case per person: linked at intake, one referral for the whole case, merge and unmerge", async () => {
+  const phone = "5550179001", firm = await ready("FAKE Case A"), other = await ready("FAKE Case B");
+  const first = await qualified({ phone, name: "FAKE Ana Ruiz" }), again = await qualified({ phone, name: "FAKE Ana" }), cousin = await qualified({ phone, name: "FAKE Beto Ruiz" });
+  assert.equal((await store.get(again))!.duplicateOf, first);
+  assert.equal((await store.get(cousin))!.duplicateOf, undefined);
+  assert.equal((await store.get(cousin))!.relatedTo, first);
+  assert.deepEqual((await store.caseOf(again)).map((l) => l.id), [first, again]);
+  assert.deepEqual((await store.relatedLeads(first)).map((l) => l.id), [cousin]);
+  assert.deepEqual((await store.relatedLeads(cousin)).map((l) => l.id), [first, again]);
+  await sent(first, firm);
+  await refused(again, other, "duplicate");
+  // Staff say they are different people after all; then put them back.
+  assert.equal(await store.unmergeLead(again, "admin", "not them"), true);
+  assert.deepEqual((await store.duplicateCandidates(again)).map((l) => l.id), [first]);
+  assert.equal(await store.mergeLeads(again, cousin, "admin", "x"), "not_same_person");
+  assert.equal(await store.mergeLeads(again, first, "admin", "same"), "ok");
+  assert.equal(await store.mergeLeads(again, first, "admin", "same"), "nothing");
+  await refused(again, other, "duplicate");
+  // Two cases that are each with a firm cannot be merged.
+  assert.equal(await store.unmergeLead(again, "admin", "split"), true);
+  await sent(again, other);
+  assert.equal(await store.mergeLeads(again, first, "admin", "same"), "both_referred");
+  // A lead whose duplicate check never ran is not sent.
+  const unchecked = await qualified();
+  await env.db.update(schema.leads).set({ caseCheckedAt: null }).where(eq(schema.leads.id, unchecked));
+  await refused(unchecked, firm, "duplicate");
+});
+
+test("junk sent with someone's number never heads their case", async () => {
+  const phone = "5550179002";
+  const junk = await qualified({ phone, name: "FAKE Junk Person" });
+  await env.db.update(schema.leads).set({ spamSuspect: "honeypot" }).where(eq(schema.leads.id, junk));
+  const real = await qualified({ phone, name: "FAKE Junk Person" });
+  assert.equal((await store.get(real))!.duplicateOf, undefined);
+  assert.equal((await store.get(junk))!.duplicateOf, real);
+});

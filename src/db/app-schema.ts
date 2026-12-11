@@ -56,6 +56,7 @@ export const leads = pgTable(
     // One case per person: every lead of a case points at its first one (null = it is the first, or alone).
     duplicateOf: uuid("duplicate_of").references((): AnyPgColumn => leads.id),
     relatedTo: uuid("related_to").references((): AnyPgColumn => leads.id), // same phone or email, another name
+    caseCheckedAt: timestamp("case_checked_at", { withTimezone: true }), // null = not yet looked up: cannot be sent
   },
   (t) => [
     index("leads_status_idx").on(t.status), index("leads_state_idx").on(t.state), index("leads_created_idx").on(t.createdAt),
