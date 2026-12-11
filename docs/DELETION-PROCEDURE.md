@@ -14,6 +14,23 @@ we rely on them; nothing here is legal advice.
 - [ ] Run the deletion. Do it for every lead the screen lists as "check these too".
 - [ ] Read its result and the urgent notes: they name the firms that opened the lead (step 4).
 
+### A "never contact me" request that arrives AFTER the lead was erased
+The erasure blanks the lead's phone, so nothing on the erased lead can be stopped any more, and a second deletion of an
+erased lead does nothing (it is a no-op by design). If the person asked for "never contact" in the first request, the
+number is already on the do-not-contact list as a keyed hash; check the lead's audit for `dnc.hashed`. If they ask **later**:
+- [ ] The number must be added to do-not-contact **by phone number, typed by a staff member** (the lead no longer holds it).
+- [ ] **There is no screen or action for that in the app today** (checked on leads main 86f588d). The app can stop a number
+      only from a lead that still holds it (a deletion with "never contact" on that lead, or the person's own text reply of
+      STOP). So: if the person has a newer lead that is not erased, run the deletion on that lead with "never contact".
+      Otherwise this needs a developer, or a new admin action: **flagged to ffc-main** (an admin-only "add a number to
+      do-not-contact" that takes the typed number, stores only its keyed hash and writes an audit row).
+- [ ] Meanwhile record the request in the request log (no personal details) and tell the person it is pending.
+
+### Known limit: two requests at the same moment
+If two deletion requests for the same lead are handled at the same moment, the erasure itself happens once (the second is a
+no-op), but both runs can post the fixed notice to the firms that opened the lead, so a firm may get **the notice twice**.
+It is a duplicate message only; no details are sent. Low priority; ignore the second one.
+
 What stays by design: consent records as keyed hashes, the audit log, do-not-contact as a keyed hash of the number,
 state, city, accident type and date. **[COUNSEL]** confirm each may be kept, and for how long.
 
@@ -57,7 +74,7 @@ For each firm that **opened** it (the app posts it a fixed notice and flags staf
       whether one confirmation may be sent to a number that asked us to stop.
 
 ## Open questions for counsel
-- [ ] Whether a deletion request also means "do not contact" (the app treats it so).
+- [ ] Whether a deletion request also means "do not contact" (the app treats it so), and how a later "never contact" request on an already-erased lead is recorded (see step 1).
 - [ ] A later, new request from the same person: the app saves it but **holds** it until a staff member records an
       inbound call, an inbound text or a confirmed conversation (a form or chat never counts). Confirm that is right.
 - [ ] How long to keep the request log.
