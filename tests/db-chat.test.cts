@@ -41,15 +41,6 @@ async function newFirm(name: string) {
   return a.id;
 }
 let phones = 5550183000;
-async function qualified() {
-  const { parseIntake } = require("../src/lib/validate") as typeof import("../src/lib/validate");
-  const { eq } = require("drizzle-orm") as typeof import("drizzle-orm");
-  const p = parseIntake({ name: `FAKE Claimant ${++phones}`, phone: String(phones), consent: true, consentVersion: "2026-12-v1", lang: "en", accidentType: "Car Accidents", source: { state: "FL", lang: "en" } });
-  assert.ok(p.ok);
-  const l = await L.store.store.create(p.value, "website", { ip: "", userAgent: "" });
-  await L.db.db().update(L.schema.leads).set({ status: "qualified" }).where(eq(L.schema.leads.id, l.id));
-  return l.id;
-}
 const send = async (lead: string, firm: string) => {
   const r = await L.store.store.refer(lead, firm, "t", { fields: null, method: "portal", note: "" });
   assert.ok(typeof r === "object", String(r));
