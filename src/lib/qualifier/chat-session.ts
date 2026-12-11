@@ -152,6 +152,7 @@ export async function chatTurn(key: string, lang: Lang, input: { text?: string; 
   if (!input.text && !input.choice) return view(s.state, s.state.transcript.filter((m) => m.role === "ai").slice(-1).map((m) => ({ template: m.template!, text: m.text })));
   s.busy = true;
   try {
+    if (!s.state.transcript.some((m) => m.role !== "ai")) await store.record({ leadId: s.leadId, actor: CHAT_ACTOR, action: "chat.engaged", detail: {} });
     const step = await chatStep(s.state, input, mockModel);
     await apply(s.leadId, key, step); // write first: if it fails, the question is still pending
     s.state = step.state;

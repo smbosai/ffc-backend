@@ -168,7 +168,11 @@ class MemoryStore implements LeadStore {
     const number = dncNumber(phone);
     return !!number && this._audit.some((e) => e.action === "sms.opt_out" && dncNumber(this.leads.get(e.leadId ?? "")?.phone ?? "") === number);
   }
-  private async mark(l: Lead) { l.doNotContact = await this.isDoNotContact(l.phone); return l; }
+  private async mark(l: Lead) {
+    l.doNotContact = await this.isDoNotContact(l.phone);
+    l.chatEngaged = this._audit.some((e) => e.action === "chat.engaged" && e.leadId === l.id);
+    return l;
+  }
   // Only the dev server gets the demo firms; tests start with none.
   private _attorneys = new Map<string, Attorney>(process.env.NODE_ENV === "development" ? SAMPLE_ATTORNEYS.map((a) => [a.id, { ...a }]) : []);
   private _referrals: Referral[] = [];

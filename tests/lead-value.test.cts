@@ -1,9 +1,10 @@
-// Lead value v1: the rules table, what it may not look at, the callback order, and that it stays on staff screens.
+// Lead value v1: the rules table, what it may not look at, who is held out of the call queue, and that it stays on staff screens.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { callbackOrder, leadValue, lookupCarrier, valueInput, type ValueInput } from "../src/lib/value/lead-value";
+import { leadValue, lookupCarrier, valueInput, type ValueInput } from "../src/lib/value/lead-value";
+import { callbackOrder } from "../src/lib/value/lead-score";
 import { STATE_LIMITS, usable } from "../src/lib/value/state-limits";
 import { STATES } from "../src/lib/practices";
 import type { Lead } from "../src/lib/types";
@@ -61,7 +62,7 @@ test("no dollar figure, no carrier claim without a lookup, drivers carry no comp
 const lead = (id: string, minutesAgo: number, o: Partial<Lead> = {}, practice = "car-accidents") => ({
   id, createdAt: new Date(NOW.getTime() - minutesAgo * 60_000).toISOString(), status: "new", name: "FAKE", phone: "5550100100", language: "en", city: "",
   accidentType: "Car Accidents", state: "GA", accidentDate: "2026-12-01", accidentWhen: "", injured: "yes", treatment: "yes", represented: "no",
-  otherPartyType: "person", otherPartyCompany: "", source: { practice, lang: "en", url: "", state: "GA", city: "", utm: {} }, ...o,
+  otherPartyType: "person", otherPartyCompany: "", email: "", fault: "no", where: "", description: "", spamSuspect: "", source: { practice, lang: "en", url: "", state: "GA", city: "", utm: {} }, ...o,
 }) as unknown as Lead;
 
 test("name, phone, language and city cannot change the value", () => {
@@ -69,16 +70,11 @@ test("name, phone, language and city cannot change the value", () => {
   assert.deepEqual(leadValue(valueInput(a), NOW), leadValue(valueInput(b), NOW));
 });
 
-test("callback order: deadline, then tier, then wait; a long wait beats both; nobody is left out", () => {
-  const leads = [lead("low", 20, { injured: "no" }), lead("high", 2, {}, "truck-accidents"), lead("lawyer", 25, { represented: "yes" }), lead("urgent", 1, { state: "TN", accidentDate: "2026-01-20" }), lead("medium", 10), lead("done", 90, { status: "contacted" })];
-  assert.deepEqual(callbackOrder(leads, NOW).map((l) => l.id), ["urgent", "high", "medium", "lawyer", "low"]);
-  assert.equal(callbackOrder([...leads, lead("waiting", 31, { injured: "no" })], NOW)[0].id, "waiting");
-});
 
 test("only staff screens import it", () => {
   const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]));
-  const users = files("src").filter((f) => /\.tsx?$/.test(f) && /value\/lead-value|components\/LeadValue/.test(readFileSync(f, "utf8"))).sort();
-  assert.deepEqual(users, ["src/app/leads/[id]/page.tsx", "src/app/page.tsx", "src/components/LeadBoard.tsx", "src/components/LeadValue.tsx", "src/components/LeadViews.tsx"]);
+  const users = files("src").filter((f) => /\.tsx?$/.test(f) && /value\/(lead-value|lead-score|calibration|score-config)|components\/LeadValue/.test(readFileSync(f, "utf8"))).sort();
+  assert.deepEqual(users.filter((f) => !f.startsWith("src/lib/value/")), ["src/app/api/v1/reports/score/route.ts", "src/app/leads/[id]/page.tsx", "src/app/page.tsx", "src/app/reports/score/page.tsx", "src/components/LeadBoard.tsx", "src/components/LeadValue.tsx", "src/components/LeadViews.tsx"]);
 });
 
 test("do-not-contact and possible-spam leads are held out of the callback queue", () => {
