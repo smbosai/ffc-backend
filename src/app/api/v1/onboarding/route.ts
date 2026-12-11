@@ -1,0 +1,24 @@
+import { pendingRequests, startOnboarding } from "@/lib/practice/onboarding";
+import { practicesOn } from "@/lib/practice/store";
+import { forbidden, json, requireStaff, unauthorized } from "@/lib/session";
+
+// FFC admin only: invite a new firm, and see who is still signing up.
+const refuse = (actor: { role: string }) => (actor.role !== "admin" ? forbidden() : practicesOn() ? null : json({ ok: false, error: "not_available" }, 404));
+
+export async function GET(req: Request) {
+  const actor = await requireStaff(req);
+  if (!actor) return unauthorized(req);
+  return refuse(actor) ?? json({ ok: true, firms: await pendingRequests() });
+}
+
+export async function POST(req: Request) {
+  const actor = await requireStaff(req);
+  if (!actor) return unauthorized(req);
+  const no = refuse(actor);
+  if (no) return no;
+  const b = await req.json().catch(() => null);
+  const [firm, email, name] = [b?.firm, b?.email, b?.name].map((v) => (typeof v === "string" ? v.trim().slice(0, 160) : ""));
+  if (!firm || !name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ ok: false, error: "invalid_body" }, 422);
+  const out = await startOnboarding(firm, email.toLowerCase(), name, actor.id);
+  return out === "email_taken" ? json({ ok: false, error: out }, 409) : json({ ok: true, ...out }, 201);
+}
