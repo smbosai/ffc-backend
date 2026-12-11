@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 delete process.env.FFC_LEADS_DATABASE_URL;
 import { store, DUPLICATE_DAYS } from "../src/lib/store";
 import { charges, chargeLeadFee } from "../src/lib/billing/ledger";
+import { addTerms, termsText, textHash, termsVersion, type TermsInput } from "../src/lib/billing/terms";
+import { ALWAYS_CREDITED } from "../src/lib/billing/reasons";
 import { setProfile, withdraw, processLead } from "../src/lib/routing/router";
 import { parseIntake } from "../src/lib/validate";
 import { callbackOrder } from "../src/lib/value/lead-score";
@@ -189,8 +191,36 @@ test("a related pair: an admin may say it is one person; a fee billed twice to a
   assert.equal((await same("nickname_or_typo")).status, 200);
   assert.deepEqual(charges(f.id).map((c) => [c.type, c.referralId === one.id]).sort(), [["credit", false], ["lead_fee", false], ["lead_fee", true]]);
   assert.deepEqual([(await store.get(b.id))!.duplicateOf, (await store.get(b.id))!.relatedTo], [a.id, undefined]);
+  assert.equal(charges(f.id).find((c) => c.type === "credit")!.policy, undefined, "this version names the reason");
   assert.ok((await store.audit(a.id)).some((e) => e.action === "lead.merged" && e.detail?.nameDiffers === "yes" && e.detail?.reason === "nickname_or_typo"));
   assert.equal(await send(b, g.id), "duplicate");
   const c = await intake("(864) 555-0291");
   assert.deepEqual(await error(await POST(req({ action: "merge", otherId: c.id, reason: "nickname_or_typo", nameDiffers: true }), ctx(a.id))), [409, "not_same_person"]);
+});
+
+// Text and hash captured from main before duplicate_person existed. A published version must keep rendering exactly this.
+const OLD: TermsInput & { version: number } = { version: 1, effectiveOn: "2026-01-01", leadFeeCents: 10000, signedFeeCents: 0, monthlyFeeCents: 0, monthlyStart: "", monthlyEnd: "", billingDay: 1, dueDays: 15, prorate: true, creditReasons: ["duplicate"], overrides: [], notes: "" };
+
+test("an old terms version keeps its exact text and hash; a newer policy credit still applies and says so", async () => {
+  assert.match(termsText(OLD), /if the reason is: duplicate, client has lawyer, do not contact\. Otherwise/);
+  assert.equal(textHash(OLD), "98d416303b7e9812d680bbca56fdc0a09dc5af9fe6192e7e91ff006151b03057");
+
+  const f = await firm({ creditReasons: [] });
+  const published = termsVersion(f.id, 1)!;
+  assert.deepEqual(published.alwaysCredited, [...ALWAYS_CREDITED]);
+  assert.match(termsText(published), /duplicate person/);
+  published.alwaysCredited = ["client_has_lawyer", "do_not_contact"]; // as if published before the new reason
+  const a = await named("(864) 555-0295", "Nora Vale"), b = await named("(864) 555-0295", "Nora Vale");
+  await send(a, f.id);
+  const one = (await store.referrals(a.id))[0];
+  await chargeLeadFee(one, "t");
+  await unmerge(b.id);
+  const two = (await send(b, f.id)) as Referral;
+  await chargeLeadFee(two, "t");
+  await withdraw(b.id, "t", { reason: "mistake" });
+  assert.equal((await merge(a.id, b.id)).status, 200);
+  const credit = charges(f.id).find((c) => c.type === "credit")!;
+  assert.deepEqual([credit.referralId, credit.amountCents, credit.policy], [two.id, -10000, "duplicate person"]);
+  assert.doesNotMatch(termsText(published), /duplicate person/);
+  assert.deepEqual(addTerms(f.id, { ...published }, "t").alwaysCredited, [...ALWAYS_CREDITED], "a new version takes today's list");
 });

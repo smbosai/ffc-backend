@@ -176,7 +176,7 @@ export function practiceBilling(actor: PracticeActor) {
         const a = acceptanceOf(firm, t.version);
         return { version: t.version, effectiveOn: t.effectiveOn, current: t.version === current?.version, text: termsText(t), hash: textHash(t), acceptedAt: a?.at ?? null };
       });
-      const ledger = charges(firm).map(({ id, ref, type, amountCents, termsVersion, status, at, dispute }) => ({ id, ref, type, amountCents, termsVersion, status, at, dispute: dispute ? { note: dispute.note, resolution: dispute.resolution, resolutionNote: dispute.resolutionNote } : null }));
+      const ledger = charges(firm).map(({ id, ref, type, amountCents, termsVersion, status, at, policy, dispute }) => ({ id, ref, type, amountCents, termsVersion, status, at, policy, dispute: dispute ? { note: dispute.note, resolution: dispute.resolution, resolutionNote: dispute.resolutionNote } : null }));
       return { versions, ledger };
     },
     dispute: (chargeId: string, note: string) => openDispute(firm, chargeId, note, `practice:${actor.memberId}`),
