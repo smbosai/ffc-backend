@@ -49,6 +49,7 @@ test("only consented, clicked, genuine cases; the documented columns; once only 
   assert.doesNotMatch(first.csv, /FAKE|55503001|@example|Conv Firm/);
   assert.equal((await exportFile("gclid")).count, 0);
   assert.equal((await exportFile("gclid", true)).count, 3);
+  assert.ok((await store.activity({ leadId: signed.id }, 50)).some((e) => e.action === "conversion.exported"));
 
   const other = await exportFile("braid");
   assert.equal(other.csv.split("\r\n")[0], "GBRAID,WBRAID,Conversion Name,Conversion Time,Conversion Value,Conversion Currency");
