@@ -2,7 +2,7 @@
 // i.e. the router assigned it) the lead moves on. The move itself is the router's sweep. SAMPLE MODE ONLY.
 import { members, practicesOn } from "../practice/store";
 import { ladderSettings, referralState } from "../practice/referral-state";
-import { PRACTICES } from "../practices";
+import { alertHead } from "./head";
 import { store } from "../store";
 import type { Referral } from "../types";
 import { makeLink, LINK_MINUTES } from "./links";
@@ -42,9 +42,7 @@ export async function alertAssigned(r: Referral, now = Date.now()): Promise<void
     const lead = await store.get(r.leadId);
     if (!lead) return;
     // Only the type from our own list and the state: nothing the person typed.
-    const type = PRACTICES.find((p) => p.slug === lead.source.practice)?.name ?? "accident";
-    const state = /^[A-Z]{2}$/.test(lead.state) ? lead.state : "your area";
-    const step: Step = { referralId: r.id, leadId: r.leadId, attorneyId: r.attorneyId, firm: r.firm, text: `New ${type} lead in ${state}`, sentAt: r.sentAt, autoReassign: st.autoReassign, remindMin: set.remindMin, staffMin: set.staffMin, remindedAt: "", staffAlertedAt: "" };
+    const step: Step = { referralId: r.id, leadId: r.leadId, attorneyId: r.attorneyId, firm: r.firm, text: alertHead(lead.source.practice, lead.state), sentAt: r.sentAt, autoReassign: st.autoReassign, remindMin: set.remindMin, staffMin: set.staffMin, remindedAt: "", staffAlertedAt: "" };
     ladder().set(r.id, step);
     await audit(step, "alert.sent", { messages: String(await tellFirm(step, "new", now)) });
   } catch (e) {

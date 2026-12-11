@@ -3,7 +3,7 @@ import { DUPLICATE_DAYS, sameName, sharedContact } from "./duplicates";
 import { LIST_PAGE } from "./types";
 import { forgetCaller } from "./calls";
 import { licenceOk, seedSampleLicences } from "./licences";
-import { canComplete, emptyOnly } from "./intake-complete";
+import { canComplete, emptyOnly, practiceFor } from "./intake-complete";
 import type { Answers } from "./validate";
 import { ACTIVITY_ACTIONS } from "./activity";
 import { firmAudit } from "./firm-audit";
@@ -207,13 +207,15 @@ class MemoryStore implements LeadStore {
     if (!l) return "not_found" as const;
     if (!canComplete(l, (await this.referrals(l.id)).length)) return "closed" as const;
     const patch = emptyOnly(l, answers);
+    const practice = practiceFor(l, answers);
     Object.assign(l, patch, { updatedAt: now() });
+    if (practice) l.source.practice = practice;
     const proof = answersProof(l, answers, formId, now());
     if (proof) {
       l.consentProofs = [...(l.consentProofs ?? []), proof];
       await this.record({ leadId: l.id, actor: "system", action: "consent.recorded", detail: { hash: proof.hash } });
     }
-    await this.record({ leadId: l.id, actor: "intake", action: "lead.updated", detail: { fields: Object.keys(patch).join(",") } });
+    await this.record({ leadId: l.id, actor: "intake", action: "lead.updated", detail: { fields: [...Object.keys(patch), ...(practice ? ["practice"] : [])].join(",") } });
     return l;
   }
   async clearSpam(id: string, actor: string, reason: string) {

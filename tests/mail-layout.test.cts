@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { FOOTER, renderHtml, renderText } from "../src/lib/mail-layout";
+import { alertHead } from "../src/lib/alerts/head";
 import { firmAlertLine, firmAlertMail, newDeviceMail, opsAlertMail, staffLateMail } from "../src/lib/mail-templates";
 
 const NASTY = `<img src=x onerror=alert(1)> "q" 'a' & <a href="https://evil.example">x</a>`;
@@ -39,6 +40,16 @@ test("a firm alert keeps its one-line wording in the plain text", () => {
   assert.ok(mail.html.includes(">New Car Accidents lead in FL.</td>")); // no second "FaultFreeClaims:" in the box
   const ops = opsAlertMail("FaultFreeClaims: the sweeper has stopped.");
   assert.ok(ops.html.includes(">the sweeper has stopped.</td>") && ops.text.startsWith("FaultFreeClaims: the sweeper has stopped."));
+});
+
+test("a firm alert for a lead with no accident type yet reads cleanly, and never names a made-up type", () => {
+  assert.equal(alertHead("car-accidents", "FL"), "New Car Accidents lead in FL");
+  for (const practice of ["", "not-a-practice", "<b>x</b>"]) assert.equal(alertHead(practice, "FL"), "New lead in FL (accident type not given yet)");
+  assert.equal(alertHead("", ""), "New lead in your area (accident type not given yet)"); // no state either
+  const mail = firmAlertMail({ head: `FaultFreeClaims: ${alertHead("", "FL")}`, url: "https://app.example.com/practice#o=abc", note: "(works once, for 30 minutes)" });
+  assert.ok(mail.html.includes(">New lead in FL (accident type not given yet).</td>"));
+  assert.ok(mail.text.startsWith("FaultFreeClaims: New lead in FL (accident type not given yet). Open: https://app.example.com/practice#o=abc"));
+  assert.doesNotMatch(mail.text + mail.html, /undefined|null|\bnew accident\b/i);
 });
 
 test("the previews: every template, fake data only, with no settings at all", () => {

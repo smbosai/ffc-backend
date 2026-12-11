@@ -7,7 +7,7 @@ import { LINK_MINUTES, makeLink } from "../alerts/links";
 import type { Message, Notifier } from "../alerts/notifier";
 import { onDuty } from "../alerts/prefs";
 import { firmAlertLine } from "../mail-templates";
-import { PRACTICES } from "../practices";
+import { alertHead } from "../alerts/head";
 import { alertPrefs } from "./alerts";
 import type { Db } from "./firm";
 
@@ -58,12 +58,10 @@ export async function waitingDb(db: Db) {
     .from(referralAlerts).innerJoin(referrals, eq(referrals.id, referralAlerts.referralId)).innerJoin(attorneys, eq(attorneys.id, referrals.attorneyId))
     .innerJoin(leads, eq(leads.id, referrals.leadId)).where(unanswered).orderBy(referrals.sentAt);
   const minutes = (d: Date, from: Date) => Math.round((d.getTime() - from.getTime()) / 60_000);
-  return rows.map(({ r, a, firm, practice, state }) => ({ referralId: r.id, leadId: r.leadId, attorneyId: r.attorneyId, firm, text: alertText(practice, state), sentAt: r.sentAt.toISOString(),
+  return rows.map(({ r, a, firm, practice, state }) => ({ referralId: r.id, leadId: r.leadId, attorneyId: r.attorneyId, firm, text: alertHead(practice, state), sentAt: r.sentAt.toISOString(),
     autoReassign: r.autoReassign, remindMin: minutes(a.remindAt, r.sentAt), staffMin: minutes(a.staffAt, r.sentAt), remindedAt: a.remindedAt?.toISOString() ?? "", staffAlertedAt: a.staffAlertedAt?.toISOString() ?? "" }));
 }
 
-/** Only the type from our own list and the state: nothing the person typed. */
-const alertText = (practice: string, state: string) => `New ${PRACTICES.find((p) => p.slug === practice)?.name ?? "accident"} lead in ${/^[A-Z]{2}$/.test(state) ? state : "your area"}`;
 
 export interface Recipient { id: string; email: string; role: "owner" | "staff"; active: boolean }
 export interface Sender { notifier: Notifier; members: (attorneyId: string) => Promise<Recipient[]>; staffEmail: string }
@@ -86,7 +84,7 @@ export async function flushOutbox(db: Db, s: Sender, now = Date.now()): Promise<
       const [x] = await db.select({ r: referrals, firm: attorneys.firm, practice: leads.sourcePractice, state: leads.state }).from(referrals)
         .innerJoin(attorneys, eq(attorneys.id, referrals.attorneyId)).innerJoin(leads, eq(leads.id, referrals.leadId)).where(and(eq(referrals.id, o.referralId), unanswered));
       if (x) {
-        const text = alertText(x.practice, x.state), done = new Set(o.sentTo);
+        const text = alertHead(x.practice, x.state), done = new Set(o.sentTo);
         const send = async (key: string, m: Message) => {
           if (done.has(key)) return;
           await s.notifier.send(m);
