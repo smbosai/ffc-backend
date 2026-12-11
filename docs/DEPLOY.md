@@ -201,6 +201,16 @@ Order matters: a production website with these branches and **no** working intak
 - At hookup, make **one real test call** and see it appear on `/calls`.
 
 ## 8. Smoke test (fake person only: "TEST Smoke", a 555-01xx number, an address you control)
+**Scripted go-live check** (needs `codera/smoke` in the leads app and `codera/smoke-passthrough` on the website; run it
+after the website is published):
+1. Set `FFC_SMOKE_TOKEN` (random, 32+ characters) on the **leads app only**, then redeploy it.
+2. From the leads repo, with the token in a temporary env file outside the repository (not typed on the command line):
+   `FFC_SMOKE_SITE_URL=https://faultfreeclaims.com FFC_SMOKE_APP_URL=https://<leads app> node --env-file=<temp env file> scripts/smoke.mjs`
+3. Expect **PASS on every step** and `RESULT: PASS`. It leaves one closed lead marked TEST. If the lead step fails, look
+   in the fallback mailbox for "Smoke Test".
+4. Once it passes, **remove `FFC_SMOKE_TOKEN` from Vercel, redeploy**, and delete the temporary file.
+
+Then by hand:
 1. `curl -s -o /dev/null -w '%{http_code}\n' https://<leads>/api/v1/leads` → **401** (503 = a variable is missing).
 2. The same for `/api/v1/cron/retention` → **401**.
 3. Sign in as the first admin: two-factor set-up is demanded before anything else, and the next sign-in asks for the
