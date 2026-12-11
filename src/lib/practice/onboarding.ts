@@ -16,7 +16,7 @@ export interface Onboarding {
 }
 export interface Profile { firm: string; contactName: string; phone: string; email: string }
 const g = globalThis as unknown as { __ffcOnboarding?: Map<string, Onboarding> };
-const all = () => (g.__ffcOnboarding ??= new Map());
+const all = (): Map<string, Onboarding> => (g.__ffcOnboarding ??= new Map());
 export const onboardingOf = (attorneyId: string) => all().get(attorneyId) ?? null;
 
 export const termsAccepted = (attorneyId: string) => { const t = inForce(attorneyId); return Boolean(t && acceptanceOf(attorneyId, t.version)); };

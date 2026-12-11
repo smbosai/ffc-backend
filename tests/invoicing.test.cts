@@ -34,8 +34,11 @@ async function firm(name: string, over: Parameters<typeof acceptTerms>[1] = {}) 
   const token = (await (await login(new Request("http://x/", { method: "POST", body: JSON.stringify({ email, password: PASSWORD }) }))).json()).token as string;
   return { id: a.id, token };
 }
+// Each fake person gets their own number and email: the same ones would link them into one case.
+let people = 0;
 async function lead(f: { id: string; token: string }) {
-  const l = await store.create({ name: "FAKE Invoice Person", phone: "5550100150", email: "invoice-person@example.com", bestTime: "", accidentType: "Car Accidents", date: "", where: "", description: "", policeReport: "", injured: "yes", treatment: "", fault: "no", represented: "no", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state: "MS", city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
+  people++;
+  const l = await store.create({ name: "FAKE Invoice Person", phone: `555015${1000 + people}`, email: `invoice-person${people}@example.com`, bestTime: "", accidentType: "Car Accidents", date: "", where: "", description: "", policeReport: "", injured: "yes", treatment: "", fault: "no", represented: "no", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state: "MS", city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
   await store.setStatus(l.id, "qualified", "t");
   const r = await store.refer(l.id, f.id, "t", { fields: null, method: "portal", note: "" });
   assert.equal(typeof r, "object", String(r));
@@ -56,7 +59,7 @@ test("a draft is the unbilled charges plus the monthly fee by the day; nothing i
   assert.equal(await draftFor(f.id, period, "t"), "exists");
   const after = await draft(f.id, next);
   assert.deepEqual(after.lines.map((l) => [l.kind, l.amountCents]), [["monthly", 31000]]); // the two lead fees are taken
-  assert.equal(JSON.stringify(i.lines).match(/Invoice Person|5550100150|invoice-person/), null);
+  assert.equal(JSON.stringify(i.lines).match(/Invoice Person|555015|invoice-person/), null);
 });
 
 test("proration off charges the whole month; no fee before the start or after the end", async () => {

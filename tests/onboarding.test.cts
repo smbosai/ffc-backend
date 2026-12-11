@@ -18,8 +18,9 @@ const ctx = (id: string) => ({ params: Promise.resolve({ id }) }) as never;
 const req = (token: string, body?: unknown) => new Request("http://x/", { method: body ? "POST" : "GET", headers: { authorization: `Bearer ${token}` }, body: body ? JSON.stringify(body) : undefined });
 const PASSWORD = "sample-password-1";
 const LICENCE = { state: "AL", holder: "FAKE Attorney", number: "FAKE-0001", verifiedOn: "2026-01-02", via: "FAKE state bar lookup" };
+let people = 0;
 const lead = async (state = "AL") => {
-  const l = await store.create({ name: "FAKE Signup Person", phone: "5550100195", email: "", bestTime: "", accidentType: "Car Accidents", date: "", where: "", description: "", policeReport: "", injured: "yes", treatment: "", fault: "no", represented: "no", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state, city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
+  const l = await store.create({ name: "FAKE Signup Person", phone: `55503001${String(++people).padStart(2, "0")}`, email: "", bestTime: "", accidentType: "Car Accidents", date: "", where: "", description: "", policeReport: "", injured: "yes", treatment: "", fault: "no", represented: "no", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state, city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
   await store.setStatus(l.id, "qualified", "t");
   return l.id;
 };

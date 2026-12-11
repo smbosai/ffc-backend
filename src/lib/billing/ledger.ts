@@ -6,7 +6,7 @@ import { referralState } from "../practice/referral-state";
 import { store } from "../store";
 import type { Referral } from "../types";
 import { ALWAYS_CREDITED } from "./reasons";
-import { billingOn, feeFor, pinnedTerms, signedFeeOn } from "./terms";
+import { billingOn, feeFor, namesReason, pinnedTerms, signedFeeOn } from "./terms";
 
 export type ChargeType = "lead_fee" | "signed_fee" | "credit" | "adjustment";
 export interface Dispute { note: string; by: string; at: string; resolution: "" | "kept" | "voided" | "adjusted" | "credited"; resolutionNote: string; resolvedBy: string }
@@ -14,6 +14,7 @@ export interface Charge {
   id: string; attorneyId: string; referralId: string; leadId: string; ref: string; type: ChargeType;
   amountCents: number; termsVersion: number; status: "accrued" | "disputed" | "void"; at: string; dispute?: Dispute;
   invoiceId?: string; // the invoice that has billed it (see ./invoices)
+  policy?: string; // a credit the pinned terms do not name: "duplicate person"
 }
 
 const g = globalThis as unknown as { __ffcLedger?: Map<string, Charge> }; // key: referral + type, so nothing is charged twice
@@ -27,10 +28,10 @@ export const chargeOf = (referralId: string, type: ChargeType) => rows().get(`${
 const note = (c: Charge, actor: string, action: "billing.charged" | "billing.credited" | "billing.voided") =>
   store.record({ leadId: c.leadId, actor, action, detail: { attorneyId: c.attorneyId, referralId: c.referralId, type: c.type, cents: String(c.amountCents), terms: String(c.termsVersion) } });
 
-async function add(r: Referral, type: ChargeType, amountCents: number, termsVersion: number, actor: string) {
+async function add(r: Referral, type: ChargeType, amountCents: number, termsVersion: number, actor: string, policy?: string) {
   const key = `${r.id}:${type}`;
   if (rows().has(key) || amountCents === 0) return;
-  const c: Charge = { id: crypto.randomUUID(), attorneyId: r.attorneyId, referralId: r.id, leadId: r.leadId, ref: leadRef(r.id), type, amountCents, termsVersion, status: "accrued", at: new Date().toISOString() };
+  const c: Charge = { id: crypto.randomUUID(), attorneyId: r.attorneyId, referralId: r.id, leadId: r.leadId, ref: leadRef(r.id), type, amountCents, termsVersion, status: "accrued", at: new Date().toISOString(), ...(policy ? { policy } : {}) };
   rows().set(key, c); // claimed before any await
   await note(c, actor, type === "credit" ? "billing.credited" : "billing.charged");
 }
@@ -39,9 +40,22 @@ async function add(r: Referral, type: ChargeType, amountCents: number, termsVers
 export async function chargeLeadFee(r: Referral, actor: string) {
   if (!billingOn()) return;
   const t = pinnedTerms(r.id, r.attorneyId), lead = await store.get(r.leadId);
-  // One lead, one firm, one fee: an earlier referral of this lead to this firm that was billed and not credited stands.
-  const billed = [...rows().values()].some((c) => c.leadId === r.leadId && c.attorneyId === r.attorneyId && c.referralId !== r.id && c.type === "lead_fee" && c.status !== "void" && !chargeOf(c.referralId, "credit"));
+  // One person, one firm, one fee: an earlier referral of this case to this firm that was billed and not credited stands.
+  const same = new Set([r.leadId, ...(await store.caseOf(r.leadId)).map((x) => x.id)]);
+  const billed = [...rows().values()].some((c) => same.has(c.leadId) && c.attorneyId === r.attorneyId && c.referralId !== r.id && c.type === "lead_fee" && c.status !== "void" && !chargeOf(c.referralId, "credit"));
   if (t && lead && !billed) await add(r, "lead_fee", feeFor(t, "leadFeeCents", lead.state, lead.source.practice), t.version, actor);
+}
+
+/** Two leads turned out to be one person: a firm billed for both keeps one fee (the live referral's, else the first). */
+export async function creditDuplicates(leadIds: string[], actor: string) {
+  const refs = (await Promise.all(leadIds.map((id) => store.referrals(id)))).flat();
+  const fees = refs.filter((r) => { const c = chargeOf(r.id, "lead_fee"); return c && c.status !== "void" && !chargeOf(r.id, "credit"); })
+    .sort((a, b) => Number(!!referralState(a.id).revokedAt) - Number(!!referralState(b.id).revokedAt) || a.sentAt.localeCompare(b.sentAt));
+  const kept = new Set<string>();
+  for (const r of fees) {
+    if (kept.has(r.attorneyId)) await creditOnWithdraw(r, "duplicate_person", actor); // always credited (./reasons)
+    else kept.add(r.attorneyId);
+  }
 }
 
 /** The lead was taken back. An acknowledged lead stays billable unless the reason code is on the accepted terms' credit list (./reasons). */
@@ -50,7 +64,7 @@ export async function creditOnWithdraw(r: Referral, reason: string, actor: strin
   if (!c || c.status === "void" || !(ALWAYS_CREDITED.includes(reason) || t?.creditReasons.includes(reason))) return;
   if (c.status === "disputed") { c.status = "accrued"; c.dispute!.resolution = "credited"; } // the credit settles it
   const net = c.amountCents + (rows().get(`${r.id}:adjustment:lead_fee`)?.amountCents ?? 0);
-  await add(r, "credit", -net, c.termsVersion, actor);
+  await add(r, "credit", -net, c.termsVersion, actor, t && !namesReason(t, reason) ? reason.replaceAll("_", " ") : undefined);
 }
 
 /**
