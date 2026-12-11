@@ -39,6 +39,7 @@ export function firmRepo(db: Db, attorneyId: string) {
 
   return {
     licences,
+    settings,
     async licenceOk(state: string, now = Date.now()) {
       const [r] = await db.select().from(firmLicenses).where(and(mine, eq(firmLicenses.state, state)));
       return ["ok", "due"].includes(licenceState(r && toLicence(r), now));
