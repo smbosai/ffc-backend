@@ -81,6 +81,6 @@ export function verifyProofs(lead: Lead, audit: AuditEvent[]): "ok" | "mismatch"
   const logged = audit.filter((e) => e.action === "consent.recorded").map((e) => e.detail.hash);
   if (!proofs.length) return logged.length ? "mismatch" : "none";
   const whole = proofs.every((p, i) => seal(p.record).hash === p.hash && p.record.leadId === lead.id && p.record.previous === (i ? proofs[i - 1].hash : "") && logged.includes(p.hash)
-    && (p.record.piiNote !== "" || Object.entries(p.pii ?? {}).every(([k, v]) => piiMatches(p, k, v)))); // erased is fine, altered is not
+    && (p.record.piiNote === "pii not hashed" || Object.entries(p.pii ?? {}).every(([k, v]) => piiMatches(p, k, v)))); // erased is fine, altered is not
   return whole && logged.length === proofs.length ? "ok" : "mismatch";
 }
