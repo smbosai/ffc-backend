@@ -9,6 +9,7 @@ import { covers } from "../referrals";
 import { isReceiving, pauses, resumeDue, type Pause } from "../receiving";
 import { store } from "../store";
 import type { Attorney, Lead, Referral } from "../types";
+import { isLive } from "../types";
 import { ACK_WINDOW_MS, referralState } from "../practice/referral-state";
 import { qualify, RULES_VERSION, type Outcome } from "./qualify";
 import { BLOCKER_LABEL, type Blocker } from "./router-labels";
@@ -132,7 +133,7 @@ async function retryWaiting(r: Routing, now: number): Promise<void> {
   const due = now >= Date.parse(r.retryAt!);
   if (due) r.queue = ""; // claimed before any await, so a second sweep leaves it alone
   const lead = await store.get(r.leadId);
-  const live = (await store.referrals(r.leadId)).find((x) => !referralState(x.id).revokedAt);
+  const live = (await store.referrals(r.leadId)).find((x) => isLive(x.outcome));
   if (live) { Object.assign(r, { queue: "", retryAt: undefined, assignedAt: live.sentAt, attorneyId: live.attorneyId, firm: (await store.attorney(live.attorneyId))?.firm ?? "" }); return; }
   if (!lead || lead.status !== "qualified" || (await staffActed(r))) { await toQueue(r, "staff_got_there_first"); return; }
   if (!due) return;
@@ -180,7 +181,9 @@ async function assign(r: Routing, now: number = Date.now()): Promise<Routing> {
   const s = state();
   s.times = s.times.filter((t) => Date.now() - t < 3600_000);
   if (s.times.length >= MAX_ASSIGNMENTS_PER_HOUR) return toQueue(r, "assignment_limit");
-  const tried = new Set((await store.referrals(r.leadId)).map((x) => x.attorneyId));
+  const had = await store.referrals(r.leadId);
+  if (had.some((x) => isLive(x.outcome))) return toQueue(r, "already_referred"); // a firm holds it: staff decide
+  const tried = new Set(had.map((x) => x.attorneyId));
   const field = (await ranked((await store.get(r.leadId))!, now)).filter((x) => !tried.has(x.a.id));
   const total = field.reduce((n, x) => n + x.weight, 0);
   for (const { a } of field) {

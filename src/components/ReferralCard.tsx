@@ -67,6 +67,8 @@ export function ReferralCard({ lead, onChanged, startOpen = false, onCancel }: {
   const [note, setNote] = useState("");
   const [msg, setMsg] = useState("");
   const [warn, setWarn] = useState<{ attorneyId: string; warnings: string[] } | null>(null); // for the firm it was raised on
+  const [alsoReason, setAlsoReason] = useState("");
+  const [needsReason, setNeedsReason] = useState(false);
 
   const load = useCallback(async () => {
     const [m, r] = await Promise.all([
@@ -82,14 +84,16 @@ export function ReferralCard({ lead, onChanged, startOpen = false, onCancel }: {
 
   async function send(confirm = false) {
     setMsg("Sending…");
-    const { status, data } = await api<{ error?: string; warnings?: string[] }>(`/api/v1/leads/${lead.id}/referrals`, { method: "POST", body: JSON.stringify({ attorneyId, fields, method, note, confirm }) });
+    const { status, data } = await api<{ error?: string; warnings?: string[] }>(`/api/v1/leads/${lead.id}/referrals`, { method: "POST", body: JSON.stringify({ attorneyId, fields, method, note, confirm, alsoReason: needsReason ? alsoReason : "" }) });
     if (data.error === "firm_unavailable") { setMsg(""); setWarn({ attorneyId, warnings: data.warnings ?? [] }); return; }
     setWarn(null);
-    if (status === 201) { setOpen(false); setNote(""); setMsg(""); await load(); onChanged(); }
-    else setMsg(({ do_not_contact: "This person asked us to stop contacting them (DNC).", consent_required: "No stored consent for this lead.", possible_spam: REFER_BLOCK_TEXT.possible_spam, already_represented: "This person already has a lawyer.", not_qualified: REFER_BLOCK_TEXT.not_qualified, ai_review_required: "Review the AI suggestion on this lead first.", attorney_inactive: "That firm's account is off.", attorney_paused: "That firm is paused and is not receiving leads.", terms_not_accepted: "That firm has not accepted its current terms.", attorney_not_a_match: "That attorney does not cover this lead." } as Record<string, string>)[data.error ?? ""] ?? "Could not record the referral.");
+    if (data.error === "live_with_another_firm") setNeedsReason(true);
+    if (status === 201) { setOpen(false); setNote(""); setMsg(""); setNeedsReason(false); setAlsoReason(""); await load(); onChanged(); }
+    else setMsg(({ already_referred: "This firm already has this lead.", live_with_another_firm: "Another firm already holds this lead. An admin can send it to this firm too, with a reason.", reason_has_contact: "Leave contact details out of the reason.", forbidden: "Only an admin can send a lead to a second firm.", do_not_contact: "This person asked us to stop contacting them (DNC).", consent_required: "No stored consent for this lead.", possible_spam: REFER_BLOCK_TEXT.possible_spam, already_represented: "This person already has a lawyer.", not_qualified: REFER_BLOCK_TEXT.not_qualified, ai_review_required: "Review the AI suggestion on this lead first.", attorney_inactive: "That firm's account is off.", attorney_paused: "That firm is paused and is not receiving leads.", terms_not_accepted: "That firm has not accepted its current terms.", attorney_not_a_match: "That attorney does not cover this lead." } as Record<string, string>)[data.error ?? ""] ?? "Could not record the referral.");
   }
   async function outcome(id: string, value: string) {
-    await api(`/api/v1/referrals/${id}`, { method: "PATCH", body: JSON.stringify({ outcome: value }) });
+    const r = await api(`/api/v1/referrals/${id}`, { method: "PATCH", body: JSON.stringify({ outcome: value }) });
+    if (r.status === 409) window.alert("That referral is closed. Send the lead again instead.");
     await load();
   }
 
@@ -131,8 +135,9 @@ export function ReferralCard({ lead, onChanged, startOpen = false, onCancel }: {
               <Button variant="outline" className="mt-2 min-h-11 bg-white" onClick={() => void send(true)}>Send anyway</Button>
             </div>
           )}
+          {needsReason && <Label className="flex flex-col items-stretch gap-1 font-normal"><span className="text-muted-foreground">Why send to another firm too? (recorded)</span><Input value={alsoReason} onChange={(e) => setAlsoReason(e.target.value)} className="min-h-11 text-base" /></Label>}
           {msg && <p role="status" className="text-sm">{msg}</p>}
-          <div className="flex gap-2"><Button disabled={!attorneyId || fields.length === 0} onClick={() => void send()} className="min-h-11 px-4">Record referral</Button><Button variant="outline" onClick={() => { setOpen(false); onCancel?.(); }} className="min-h-11">Cancel</Button></div>
+          <div className="flex gap-2"><Button disabled={!attorneyId || fields.length === 0 || (needsReason && !alsoReason.trim())} onClick={() => void send()} className="min-h-11 px-4">{needsReason ? "Send to another firm too" : "Record referral"}</Button><Button variant="outline" onClick={() => { setOpen(false); onCancel?.(); }} className="min-h-11">Cancel</Button></div>
         </div>
       )}
 

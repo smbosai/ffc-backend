@@ -4,7 +4,7 @@ import { referralState } from "../practice/referral-state";
 import { covers } from "../referrals";
 import { PRACTICES, STATES, practiceSlug } from "../practices";
 import { store } from "../store";
-import type { Lang, Lead } from "../types";
+import { isLive, type Lang, type Lead } from "../types";
 import { leadValue, valueInput, type Tier } from "../value/lead-value";
 import { BLOCKER_LABEL, blockersOf, referralsByFirm, type Blocker } from "./router";
 
@@ -33,7 +33,7 @@ export async function gapReport(now: number = Date.now()): Promise<GapReport> {
     if (!counts(l, now)) continue;
     // A lead every firm declined or let expire comes back unassigned: that is the strongest gap there is.
     const refs = await store.referrals(l.id);
-    if (refs.some((r) => !referralState(r.id).revokedAt)) continue;
+    if (refs.some((r) => isLive(r.outcome))) continue;
     const tried = new Set(refs.map((r) => r.attorneyId));
     const practice = l.source.practice || practiceSlug("", l.accidentType);
     const known = PRACTICES.find((p) => p.slug === practice);
