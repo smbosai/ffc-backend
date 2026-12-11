@@ -39,6 +39,7 @@ Staff routes need `Authorization: Bearer <token>`; no token means 401.
 - Create a staff user (prompts, hidden password; or `STAFF_EMAIL`/`STAFF_NAME`/`STAFF_PASSWORD`):
   `node --env-file=<temp env file for that database> node_modules/tsx/dist/cli.mjs scripts/create-staff.cts`
 - Fake dev data: `scripts/seed-fake.cts` (skips if leads exist). Tests: `npm test` (dev-token gating, consent, intake validation).
+  Types: `npm run typecheck` (writes the route types first, so it works on a fresh checkout).
 - Dev server: `node scripts/dev.mjs -p 3220` runs on in-memory fake data with the dev login (password `dev-password`): no `.env`, no database.
   For a database, ask for it: `--db=qa` (uses `FFC_LEADS_QA_DATABASE_URL` only) or `FFC_DEV_DATABASE_URL=…` in the shell; the rest of the
   workspace `.env` is then read, never its database settings, and a production host is refused. `scripts/seed-fake.cts` takes the same two.
