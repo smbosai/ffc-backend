@@ -199,3 +199,10 @@ test("a withdrawn referral cannot be opened afterwards, and a deletion withdrawa
   await creditOnWithdraw(r, "deletion_request", "t");
   assert.equal(billedCents(r.id), 0);
 });
+
+test("the sealed consent record never holds a page's query, so erasing leaves nothing behind", async () => {
+  const l = await make("5550199012", { email: "erase12@example.com", source: { state: "SC", lang: "en", url: "/get-started?email=erase12@example.com#name=x" } });
+  assert.equal(l.consentProofs![0].record.pageUrl, "/get-started");
+  await deleteOnRequest(l.id, "admin-1", ASK);
+  assert.doesNotMatch(JSON.stringify((await store.get(l.id))!.consentProofs), /erase12|name=x/);
+});

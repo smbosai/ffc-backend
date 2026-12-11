@@ -63,7 +63,8 @@ export function consentProof(leadId: string, input: IntakeInput, channel: Lead["
     formId: web ? (input.formId || "website") : channel === "phone_agent" ? "phone-call" : "staff-entry",
     consentVersion: input.consentVersion, consentText: input.consentText,
     websiteTextMatches: web && input.senderText ? input.senderText === input.consentText : null,
-    pageUrl: web ? (input.consentPage || input.source.url) : "",
+    // No query or fragment: this is sealed, so a deletion request could never take a detail back out of it.
+    pageUrl: web ? (input.consentPage || input.source.url).split(/[?#]/)[0] : "",
     ipHash: web ? ipHash(meta.ip) : "", ipNote: web && !hashKey() ? "ip not recorded" : "", userAgentFamily: web ? uaFamily(meta.userAgent) : "",
     previous: "",
   }, given({
