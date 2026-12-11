@@ -6,7 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { api } from "@/lib/client";
-import { REVOKE_REASONS, type Licence, type LicenceState, type RevokeReason } from "@/lib/licences";
+import { pullsBack, REVOKE_REASONS, type Licence, type LicenceState, type RevokeReason } from "@/lib/licences";
 
 type Row = Licence & { status: LicenceState };
 
@@ -18,15 +18,17 @@ export function LicenceCard({ firmId, states, canEdit, onSaved }: { firmId: stri
   const [reason, setReason] = useState<RevokeReason>("lapsed");
   const [note, setNote] = useState("");
   const [msg, setMsg] = useState("");
+  const [done, setDone] = useState("");
   const load = useCallback(async () => { const r = await api<{ licences?: Row[] }>(`/api/v1/attorneys/${firmId}/licences`); setList(r.status === 200 ? r.data.licences ?? [] : null); }, [firmId]);
   useEffect(() => { void load(); }, [load]); // eslint-disable-line react-hooks/set-state-in-effect -- fetch on mount
   if (!list) return null; // not on sample data
 
   const show = (state: string, mode: "record" | "revoke") => { setOpen({ state, mode }); setDraft(EMPTY_LICENCE); setNote(""); setReason("lapsed"); setMsg(""); };
   async function post(body: object, error: string) {
-    const r = await api(`/api/v1/attorneys/${firmId}/licences`, { method: "POST", body: JSON.stringify(body) });
+    const r = await api<{ withdrawn?: number; rerouted?: number }>(`/api/v1/attorneys/${firmId}/licences`, { method: "POST", body: JSON.stringify(body) });
     if (r.status >= 300) { setMsg(error); return; }
     setOpen(null); setMsg(""); await load(); onSaved();
+    if (r.data.withdrawn) setDone(`Leads taken back: ${r.data.withdrawn}. Sent to another firm: ${r.data.rerouted}. The rest are waiting for staff.`);
   }
 
   return (
@@ -50,16 +52,17 @@ export function LicenceCard({ firmId, states, canEdit, onSaved }: { firmId: stri
               <NativeSelect aria-label="Reason" value={reason} onChange={(e) => setReason(e.target.value as RevokeReason)} className="[&>select]:min-h-11">
                 {Object.entries(REVOKE_REASONS).map(([k, v]) => <NativeSelectOption key={k} value={k}>{v}</NativeSelectOption>)}</NativeSelect>
               <Input aria-label="Note" placeholder={reason === "other" ? "What happened (required)" : "Note (optional)"} value={note} onChange={(e) => setNote(e.target.value)} className="min-h-11 text-base" />
-              <p className="text-muted-foreground">New leads from {s} stop at once. Leads the firm already has stay with it and appear under Follow-ups.</p>
+              <p className={pullsBack(reason) ? "text-red-700" : "text-muted-foreground"}>New leads from {s} stop at once. {pullsBack(reason) ? "Unsigned leads the firm holds there are taken back now, credited and sent to another firm. This cannot be undone. Signed cases stay and appear under Follow-ups." : "Leads the firm already has stay with it and appear under Follow-ups."}</p>
               <div className="flex gap-2"><Button variant="destructive" className="min-h-11 px-4" onClick={() => void post({ revoke: { state: s, reason, note } }, "Could not revoke. A note is required for Other.")}>Revoke {s} license</Button><Button variant="outline" className="min-h-11" onClick={() => setOpen(null)}>Cancel</Button></div>
             </>}
             {canEdit && !mode && <div className="flex flex-wrap gap-2">
               <Button variant="outline" className="min-h-11" onClick={() => show(s, "record")}>{l ? "Replace" : "Record"} {s} license</Button>
-              {l && l.status !== "revoked" && <Button variant="outline" className="min-h-11" onClick={() => show(s, "revoke")}>Revoke…</Button>}
+              {l && (l.status !== "revoked" || !pullsBack(l.revoked!.reason)) && <Button variant="outline" className="min-h-11" onClick={() => show(s, "revoke")}>Revoke…</Button>}
             </div>}
           </div>
         );
       })}
+      {done && <p role="status" className="text-sm">{done}</p>}
       {msg && <p role="status" className="text-sm text-red-700">{msg}</p>}
     </CardContent></Card>
   );

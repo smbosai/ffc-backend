@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { GET as followups, POST as followupsPost } from "../src/app/api/v1/followups/route";
 import { GET as readLicences, POST as licences } from "../src/app/api/v1/attorneys/[id]/licences/route";
+import { charges, chargeLeadFee } from "../src/lib/billing/ledger";
+import { referralState } from "../src/lib/practice/referral-state";
 import { addAcceptance, addTerms, parseTerms, textHash } from "../src/lib/billing/terms";
 import { licenceOk, parseLicence, saveLicence } from "../src/lib/licences";
 import { licencesDue, licenceTasks } from "../src/lib/licence-tasks";
@@ -31,12 +33,12 @@ async function lead(state: string, status: "qualified" | "new" = "qualified") {
 }
 const refer = async (leadId: string, firmId: string) => store.refer(leadId, firmId, "t", { fields: null, method: "portal", note: "" });
 
-test("revoking stops the state at once, keeps live referrals and raises an urgent task", async () => {
+test("a lapse stops the state at once, keeps live referrals and raises an urgent task", async () => {
   const id = await firm("FAKE Revoked Firm", "AL");
   record(id, "AL");
   const had = await lead("AL");
   assert.equal(typeof (await refer(had, id)), "object");
-  const body = { revoke: { state: "AL", reason: "suspended", note: "" } };
+  const body = { revoke: { state: "AL", reason: "lapsed", note: "" } };
   assert.equal((await licences(req("dev-agent-token", body), ctx(id))).status, 403);
   assert.equal((await licences(req("dev-token", { revoke: { state: "AL", reason: "other", note: " " } }), ctx(id))).status, 422);
   assert.equal((await licences(req("dev-token", { revoke: { state: "AL", reason: "bored" } }), ctx(id))).status, 422);
@@ -51,7 +53,7 @@ test("revoking stops the state at once, keeps live referrals and raises an urgen
   assert.equal((await (await readLicences(req("dev-token"), ctx(id))).json()).licences[0].status, "revoked");
 
   const list = (await (await followups(req("dev-agent-token"))).json()).licenseTasks;
-  assert.deepEqual(list.map((t: { leadId: string; why: string }) => [t.leadId, t.why]), [[had, "Suspended"]]);
+  assert.deepEqual(list.map((t: { leadId: string; why: string }) => [t.leadId, t.why]), [[had, "Lapsed"]]);
   const close = { referralId: list[0].referralId, licenseHandled: true };
   assert.equal((await followupsPost(req("dev-agent-token", close))).status, 403);
   assert.equal((await followupsPost(req("dev-token", close))).status, 200);
@@ -61,6 +63,7 @@ test("revoking stops the state at once, keeps live referrals and raises an urgen
   const log = await store.activity({ attorneyId: id }, 20);
   assert.ok(log.some((e) => e.action === "license.revoked"));
 
+  assert.equal((await licences(req("dev-token", body), ctx(id))).status, 404); // already revoked
   // A new check restores the state.
   assert.equal((await licences(req("dev-token", { ...LICENCE, state: "AL" }), ctx(id))).status, 201);
   assert.equal(licenceOk(id, "AL"), true);
@@ -80,4 +83,41 @@ test("a re-verify date: reminder 14 days before, unverified after it", async () 
   record(id, "MS", { reverifyBy: date(-2) });
   assert.equal(await refer(await lead("MS"), id), "no_license");
   assert.equal((await licenceTasks()).some((t) => t.leadId === had), true);
+});
+
+async function licensedFirm(name: string, state: string) {
+  const id = await firm(name, state);
+  assert.equal((await licences(req("dev-token", { ...LICENCE, state }), ctx(id))).status, 201);
+  return id;
+}
+
+for (const reason of ["suspended", "disbarred"]) test(`${reason}: unsigned leads are taken back, credited and re-routed; signed cases stay for staff`, async () => {
+  const state = reason === "suspended" ? "SC" : "GA";
+  const bad = await licensedFirm(`FAKE ${reason} Firm`, state);
+  const [open, signed] = [await lead(state), await lead(state)];
+  const openRef = await refer(open, bad), signedRef = await refer(signed, bad);
+  assert.ok(typeof openRef !== "string" && typeof signedRef !== "string");
+  await chargeLeadFee(openRef, "t");
+  await store.setReferralOutcome(signedRef.id, "signed", "t");
+  const other = await licensedFirm(`FAKE ${reason} Backup`, state);
+  // A lapse first takes nothing back; raising it to suspended/disbarred does.
+  assert.deepEqual(await (await licences(req("dev-token", { revoke: { state, reason: "lapsed" } }), ctx(bad))).json(), { ok: true, withdrawn: 0, rerouted: 0 });
+  assert.deepEqual(await (await licences(req("dev-token", { revoke: { state, reason } }), ctx(bad))).json(), { ok: true, withdrawn: 1, rerouted: 1 });
+
+  const refs = await store.referrals(open);
+  assert.deepEqual(refs.map((r) => [r.attorneyId, r.outcome]).sort(), [[bad, "withdrawn"], [other, "pending"]].sort());
+  assert.ok(referralState(openRef.id).revokedAt); // the firm has lost access
+  assert.deepEqual(charges(bad).map((c) => [c.type, c.amountCents]).sort(), [["credit", -10000], ["lead_fee", 10000]]);
+  assert.equal((await store.referrals(signed))[0].outcome, "signed");
+  assert.ok(!referralState(signedRef.id).revokedAt);
+  assert.deepEqual((await licenceTasks()).filter((t) => t.attorneyId === bad).map((t) => [t.leadId, t.signed]), [[signed, true]]);
+});
+
+test("disbarred with no other licensed firm: the lead goes back to staff", async () => {
+  const bad = await licensedFirm("FAKE Only Firm", "TN");
+  const id = await lead("TN");
+  await refer(id, bad);
+  assert.deepEqual(await (await licences(req("dev-token", { revoke: { state: "TN", reason: "disbarred" } }), ctx(bad))).json(), { ok: true, withdrawn: 1, rerouted: 0 });
+  assert.equal((await store.get(id))!.status, "qualified");
+  assert.ok((await store.notes(id)).some((x) => x.body.startsWith("URGENT: taken back from FAKE Only Firm")));
 });

@@ -302,6 +302,32 @@ export async function withdraw(leadId: string, actor: string, detail: Record<str
   return n;
 }
 
+/**
+ * The firm may no longer practice in the lead's state: take this one referral back (credited, access ends at once) and,
+ * if no other firm holds the lead, give it to another licensed firm. The reassignment limit is not used up.
+ */
+export async function reassignUnlicensed(ref: Referral, actor: string): Promise<"rerouted" | "to_staff" | "held_elsewhere" | null> {
+  const st = referralState(ref.id);
+  if (st.revokedAt) return null;
+  st.revokedAt = new Date(Date.now()).toISOString(); // claimed before any await
+  await store.setReferralOutcome(ref.id, "withdrawn", actor);
+  await creditOnWithdraw(ref, "license_revoked", actor);
+  await store.record({ leadId: ref.leadId, actor, action: "practice.revoked", detail: { reason: "license_revoked", referralId: ref.id, attorneyId: ref.attorneyId } });
+  if ((await store.referrals(ref.leadId)).some(isLiveReferral)) return "held_elsewhere";
+  const at = new Date(Date.now()).toISOString();
+  let r = state().records.get(ref.leadId);
+  if (!r) { // sent by hand, so the router has no record of it yet
+    r = { leadId: ref.leadId, submittedAt: at, qualifiedAt: at, assignedAt: null, acknowledgedAt: null, outcome: "qualified", reasons: [], attorneyId: "", firm: "", queue: "", reassigned: 0 };
+    state().records.set(ref.leadId, r);
+  }
+  Object.assign(r, { attorneyId: "", firm: "", acknowledgedAt: null, queue: "" });
+  await assign(r);
+  if (!r.queue) return "rerouted";
+  const lead = await store.get(ref.leadId);
+  if (lead && !moveError(lead, "qualified", "system")) await store.setStatus(ref.leadId, "qualified", "system:router", "sent_to_attorney");
+  return "to_staff";
+}
+
 /** Switch a firm's lead assignment OFF. Referrals it has not acknowledged go back to routing at once. */
 export async function pauseFirm(attorneyId: string, pause: Omit<Pause, "at">, actor: string): Promise<number> {
   pauses().set(attorneyId, { ...pause, at: new Date(Date.now()).toISOString() }); // first, so nothing new is assigned meanwhile

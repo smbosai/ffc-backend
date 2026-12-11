@@ -4,6 +4,8 @@ import { STATES } from "./practices";
 
 export const REVOKE_REASONS = { lapsed: "Lapsed", suspended: "Suspended", disbarred: "Disbarred", other: "Other" } as const;
 export type RevokeReason = keyof typeof REVOKE_REASONS;
+/** The firm may not practice: its unsigned leads in that state are taken back at once. [COUNSEL] to confirm. */
+export const pullsBack = (reason: RevokeReason) => reason === "suspended" || reason === "disbarred";
 export const REMIND_DAYS = 14;
 export interface Licence {
   state: string; holder: string; number: string; verifiedOn: string; via: string; by: string;
@@ -26,10 +28,10 @@ export function licenceState(l: Licence | undefined, now = Date.now()): LicenceS
 export const licenceOk = (attorneyId: string, state: string, now = Date.now()) =>
   ["ok", "due"].includes(licenceState(records().get(`${attorneyId}:${state}`), now));
 export const allLicences = () => [...records()].map(([k, l]) => ({ attorneyId: k.slice(0, k.lastIndexOf(":")), ...l }));
-/** Takes effect at once. Recording the licence again (after a new check) restores the state. */
+/** Takes effect at once. A lapsed/other revocation can be raised to suspended/disbarred. Recording the licence again (after a new check) restores the state. */
 export function revokeLicence(attorneyId: string, state: string, reason: RevokeReason, note: string, by: string) {
   const l = records().get(`${attorneyId}:${state}`);
-  if (!l || l.revoked) return false;
+  if (!l || (l.revoked && !(pullsBack(reason) && !pullsBack(l.revoked.reason)))) return false;
   l.revoked = { reason, note: note.trim().slice(0, 300), by, at: new Date().toISOString() };
   return true;
 }
@@ -38,7 +40,7 @@ export const saveLicence = (attorneyId: string, l: Licence) => void records().se
 /** Made-up records for the made-up sample firms. */
 export const seedSampleLicences = (firms: { id: string; states: string[] }[]) => {
   for (const f of firms) for (const state of f.states)
-    if (!licenceOk(f.id, state)) saveLicence(f.id, { state, holder: "SAMPLE attorney", number: `SAMPLE-${state}-${f.id.split("-").at(-1)}`, verifiedOn: "sample", via: "sample", by: "sample" });
+    if (!records().has(`${f.id}:${state}`)) saveLicence(f.id, { state, holder: "SAMPLE attorney", number: `SAMPLE-${state}-${f.id.split("-").at(-1)}`, verifiedOn: "sample", via: "sample", by: "sample" });
 };
 
 export function parseLicence(b: unknown, by: string, now = Date.now()): Licence | null {

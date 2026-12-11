@@ -1,4 +1,6 @@
-import { licencesOf, licenceState, parseLicence, REVOKE_REASONS, revokeLicence, type RevokeReason } from "@/lib/licences";
+import { pullBack } from "@/lib/licence-tasks";
+import { STATES } from "@/lib/practices";
+import { licencesOf, licenceState, parseLicence, pullsBack, REVOKE_REASONS, revokeLicence, type RevokeReason } from "@/lib/licences";
 import { recordLicences } from "@/lib/practice/onboarding";
 import { practicesOn } from "@/lib/practice/store";
 import { forbidden, json, requireStaff, unauthorized, unavailable } from "@/lib/session";
@@ -23,11 +25,12 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/attorneys/[i
   const b = await req.json().catch(() => null);
   if (b?.revoke) {
     const { state, reason, note = "" } = b.revoke;
-    if (typeof state !== "string" || !Object.hasOwn(REVOKE_REASONS, reason) || typeof note !== "string" || (reason === "other" && !note.trim()))
+    if (!(STATES as readonly string[]).includes(state) || !Object.hasOwn(REVOKE_REASONS, reason) || typeof note !== "string" || (reason === "other" && !note.trim()))
       return json({ ok: false, error: "invalid_body" }, 422);
     if (!revokeLicence(id, state, reason as RevokeReason, note, actor.id)) return json({ ok: false, error: "not_found" }, 404);
     await store.record({ leadId: null, actor: actor.id, action: "license.revoked", detail: { attorneyId: id, state, reason } });
-    return json({ ok: true });
+    const moved = pullsBack(reason) ? await pullBack(id, state, (await store.attorney(id))!.firm, actor.id) : { withdrawn: 0, rerouted: 0 };
+    return json({ ok: true, ...moved });
   }
   const licence = parseLicence(b, actor.id);
   if (!licence) return json({ ok: false, error: "invalid_licence" }, 422);
