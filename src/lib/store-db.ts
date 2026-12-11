@@ -187,10 +187,10 @@ export class DbStore implements LeadStore {
     const stop = stoppedAt(events, dncNumber(l.phone), dncHash(l.phone));
     return { ...l, doNotContact: Boolean(l.erasure) || stop !== null, newAfterStop: stop !== null && isNewAfterStop(l, stop, events) ? stop : undefined };
   }
-  async clearStop(leadId: string, actor: string) {
+  async clearStop(leadId: string, actor: string, consent: string) {
     const l = await this.get(leadId);
     if (!l?.newAfterStop) return false;
-    await this.record({ leadId, actor, action: "dnc.cleared", detail: { reason: "new_consent", phone: dncHash(l.phone) } });
+    await this.record({ leadId, actor, action: "dnc.cleared", detail: { reason: "new_consent", consent, phone: dncHash(l.phone) } });
     return true;
   }
   // One transaction (neon-http runs a batch as one), the "erased" marker last: a failure changes nothing, and a retry works.

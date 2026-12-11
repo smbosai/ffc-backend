@@ -20,7 +20,7 @@ export async function intake(body: unknown, channel: Lead["source"]["channel"], 
   // Save first, alert second: persist before anything else (notifications, forwarding) can fail.
   const lead = await store.create(r.value, channel, meta);
   const stopped = lead.duplicate ? undefined : (await store.get(lead.id))?.newAfterStop;
-  if (stopped) await store.addNote(lead.id, "system", `URGENT: this number asked to stop on ${stopped.slice(0, 10)}. This is a new request with consent. Check it, then lift do-not-contact on this lead if the person wants help.`);
+  if (stopped) await store.addNote(lead.id, "system", `URGENT: this number asked to stop on ${stopped.slice(0, 10)}. This is a new request. Check it, then lift do-not-contact on this lead if the person wants help.`);
   // Qualify and assign after the reply is sent: the website waits at most 3 s per try.
   if (!lead.duplicate && autoAssignOn()) {
     expect(lead.id); startSweeper();

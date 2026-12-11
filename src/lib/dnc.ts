@@ -16,6 +16,7 @@ export function stoppedAt(events: StopEvent[], number: string, hash: string): st
   return at;
 }
 
-/** A request the person made themselves, after the stop. Never one that carried its own stop, or possible spam. */
+/** A request that arrived after the stop. Never one that carried its own stop, or possible spam. Who may lift it
+ *  depends on whether it has the person's own consent (see the dnc route). */
 export const isNewAfterStop = (l: Lead, stop: string, events: StopEvent[]) =>
-  (l.source.channel === "website" || l.source.channel === "phone_agent") && !l.spamSuspect && !l.erasure && l.createdAt >= stop && !events.some((e) => e.leadId === l.id && e.action !== "dnc.cleared");
+  !l.spamSuspect && !l.erasure && l.createdAt >= stop && !events.some((e) => e.leadId === l.id && e.action !== "dnc.cleared");

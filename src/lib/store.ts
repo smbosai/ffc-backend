@@ -36,7 +36,7 @@ export interface LeadStore {
   /** Has this phone number told us to stop? The one DNC check: referral and the screens both use it. */
   isDoNotContact(phone: string): Promise<boolean>;
   /** Only for a lead with newAfterStop: lifts the number's stop and lets this request lead its case. */
-  clearStop(leadId: string, actor: string): Promise<boolean>;
+  clearStop(leadId: string, actor: string, consent: string): Promise<boolean>;
   /** Every lead of the same case (the lead itself included), oldest first. */
   caseOf(leadId: string): Promise<Lead[]>;
   /** Same phone or email, not yet in this case: what staff may merge. */
@@ -249,10 +249,10 @@ class MemoryStore implements LeadStore {
   async isDoNotContact(phone: string) {
     return stoppedAt(this.stops(), dncNumber(phone), dncHash(phone)) !== null;
   }
-  async clearStop(leadId: string, actor: string) {
+  async clearStop(leadId: string, actor: string, consent: string) {
     const l = this.leads.get(leadId);
     if (!l || !(await this.mark(l)).newAfterStop) return false;
-    await this.record({ leadId, actor, action: "dnc.cleared", detail: { reason: "new_consent", phone: dncHash(l.phone) } });
+    await this.record({ leadId, actor, action: "dnc.cleared", detail: { reason: "new_consent", consent, phone: dncHash(l.phone) } });
     // The new request leads its case, unless a firm already holds the person.
     const all = this.members(l);
     if (all.length > 1 && !all.some((m) => this._referrals.some((r) => r.leadId === m.id && isLiveReferral(r))))

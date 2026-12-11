@@ -1,6 +1,6 @@
 // Proof of what a person agreed to, and what they sent with it. Each record is sealed with SHA-256 over its canonical
 // JSON, and the seal is also written to the audit log, so a later change to either one shows. No raw IP is kept.
-import { createHash, createHmac } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { devStubAllowed } from "./mode";
 import type { AuditEvent, ConsentProof, Lead, SealedProof } from "./types";
 import type { IntakeInput } from "./validate";
@@ -13,6 +13,16 @@ const digest = (v: string) => { const key = hashKey(); return key ? createHmac("
 
 /** Keyed, so an address cannot be found by trying every IP. */
 export const ipHash = (ip: string) => (ip ? digest(ip) : "");
+
+const processKey = randomBytes(32);
+/** An address as a rate-limit key: never the address itself. Without the server key it only holds within this process. */
+export const ipKey = (ip: string) => (ip ? ipHash(ip) || createHmac("sha256", processKey).update(ip).digest("hex") : "unknown").slice(0, 32);
+
+/** Their own consent on this very request (web or spoken), recorded and intact. */
+export const hasOwnConsent = (lead: Lead, audit: AuditEvent[]) => {
+  const r = lead.consentProofs?.[0]?.record;
+  return !!r && r.kind === "consent" && (r.channel === "website" || r.channel === "phone_agent") && verifyProofs(lead, audit) === "ok";
+};
 
 /** The do-not-contact record that outlives an erasure. "" without the key. */
 export const dncHash = (phone: string) => { const n = phone.replace(/\D/g, "").slice(-10); return n ? digest(`dnc|${n}`) : ""; };
