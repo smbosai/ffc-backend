@@ -11,6 +11,7 @@ import { store } from "../store";
 import type { Attorney, Lead, Referral } from "../types";
 import { ACK_WINDOW_MS, referralState } from "../practice/referral-state";
 import { qualify, RULES_VERSION, type Outcome } from "./qualify";
+import { BLOCKER_LABEL, type Blocker } from "./router-labels";
 import { closedNow, localTime, scheduleOf } from "./schedule";
 import { scoreOf, type Score } from "./score";
 
@@ -35,11 +36,7 @@ export const profileOf = (id: string) => state().profiles.get(id) ?? DEFAULT_PRO
 export const setProfile = (id: string, p: Profile) => { state().profiles.set(id, p); };
 export const routingRecords = () => [...state().records.values()];
 
-export type Blocker = "paused" | "no_terms" | "license" | "at_capacity" | "daily_cap" | "monthly_cap" | "vacation" | "outside_hours";
-export const BLOCKER_LABEL: Record<Blocker, string> = {
-  paused: "Paused", no_terms: "Terms not accepted", license: "License not checked", at_capacity: "Open leads at capacity",
-  daily_cap: "Daily cap reached", monthly_cap: "Monthly cap reached", vacation: "On vacation", outside_hours: "Outside business hours",
-};
+export { BLOCKER_LABEL, type Blocker };
 export interface Held { r: Referral; leadStatus: Lead["status"] }
 
 /** Every referral, by firm. Sample mode only, so reading them all is cheap enough. */

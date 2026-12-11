@@ -11,6 +11,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { OTHER_PARTY_LABEL, WHEN_LABEL, type AccidentWhen, type OtherPartyType } from "@/lib/types";
 import { StateBadges } from "@/components/CoverageCard";
 import { PRACTICES } from "@/lib/practices";
+import { ScheduleCard } from "@/components/ScheduleCard";
+import type { Schedule } from "@/lib/routing/schedule";
 import { ReceivingBadge, ReceivingSwitch } from "@/components/ReceivingSwitch";
 import { SEND_ERRORS, Thread, type ThreadMessage } from "@/components/Thread";
 import { Billing } from "./Billing";
@@ -63,12 +65,12 @@ export default function Portal({ samplePassword }: { samplePassword: string }) {
         {me.termsNeeded && <p role="alert" className="mb-3 rounded-lg bg-amber-100 p-2 text-sm text-amber-900">You will not receive new leads until {me.role === "owner" ? "you accept your current terms, under Billing." : "an owner accepts your firm's current terms."}</p>}
         {me.termsDue && <p role="alert" className="mb-3 rounded-lg bg-amber-100 p-2 text-sm text-amber-900">Accept terms version {me.termsDue.version} before {me.termsDue.effectiveOn}, under Billing, or your firm stops receiving new leads that day.</p>}
         <Tabs defaultValue="leads">
-          <TabsList><TabsTrigger value="leads">Leads{waiting ? ` (${waiting} waiting)` : ""}{unread ? <Badge className="bg-red-600 text-white" aria-label={`${unread} new messages`}>{unread}</Badge> : null}</TabsTrigger>{me.role === "owner" && <><TabsTrigger value="billing">Billing</TabsTrigger><TabsTrigger value="team">Team</TabsTrigger></>}</TabsList>
+          <TabsList><TabsTrigger value="leads">Leads{waiting ? ` (${waiting} waiting)` : ""}{unread ? <Badge className="bg-red-600 text-white" aria-label={`${unread} new messages`}>{unread}</Badge> : null}</TabsTrigger>{me.role === "owner" && <><TabsTrigger value="billing">Billing</TabsTrigger><TabsTrigger value="hours">Hours</TabsTrigger><TabsTrigger value="team">Team</TabsTrigger></>}</TabsList>
           <TabsContent value="leads">
             {me.referrals.length === 0 && <p className="p-2 text-sm text-muted-foreground">No leads have been referred to your firm yet.</p>}
             <ul className="flex flex-col gap-3">{me.referrals.map((r) => <li key={r.id}><LeadRow row={r} owner={me.role === "owner"} now={now} reload={load} /></li>)}</ul>
           </TabsContent>
-          {me.role === "owner" && <><TabsContent value="billing"><Billing onAccepted={load} /></TabsContent><TabsContent value="team"><Team /></TabsContent></>}
+          {me.role === "owner" && <><TabsContent value="billing"><Billing onAccepted={load} /></TabsContent><TabsContent value="hours"><Hours /></TabsContent><TabsContent value="team"><Team /></TabsContent></>}
         </Tabs>
       </main>
     </div>
@@ -226,4 +228,14 @@ function SignIn({ samplePassword, onDone }: { samplePassword: string; onDone: ()
       <p className="rounded-lg border border-dashed p-2 text-xs text-muted-foreground">Fake sample accounts: owner1@example.com to owner5@example.com and intake1@ to intake5@, password <span className="font-mono">{samplePassword}</span>. Firms: 1 Florida, 2 Georgia, 3 North Carolina, 4 Louisiana (paused), 5 Tennessee (terms not accepted yet).</p>
     </main>
   );
+}
+
+/** Owner only: their own firm's hours and vacation. Caps are set by FFC. */
+function Hours() {
+  const [schedule, setSchedule] = useState<Schedule | null>(null);
+  useEffect(() => { void practiceApi<{ schedule?: Schedule }>("/schedule").then((r) => setSchedule(r.data.schedule ?? null)); }, []);
+  return schedule && <ScheduleCard schedule={schedule} caps={false} onSave={async (next) => {
+    const r = await practiceApi<{ error?: string }>("/schedule", { method: "POST", body: JSON.stringify(next) });
+    return r.status === 200 ? null : r.data.error ?? "error";
+  }} />;
 }
