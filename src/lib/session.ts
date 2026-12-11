@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { timingSafeEqual } from "node:crypto";
 import { getAuth } from "./auth";
 import { store } from "./store";
@@ -96,3 +97,10 @@ export const clientMeta = (req: Request, trustForwarded = false) => {
   const ua = trustForwarded && h.get("x-ffc-client-ua") ? h.get("x-ffc-client-ua") : (h.get("user-agent") ?? "");
   return { ip: (ip ?? "").trim().slice(0, 64), userAgent: (ua ?? "").slice(0, 300) };
 };
+
+const digest = (v: string) => createHash("sha256").update(v).digest();
+/** Authorization: Bearer CRON_SECRET. Fails closed when the secret is not set. */
+export function isCron(req: Request): boolean {
+  const secret = process.env.CRON_SECRET;
+  return Boolean(secret) && timingSafeEqual(digest(req.headers.get("authorization") ?? ""), digest(`Bearer ${secret}`));
+}
