@@ -3,6 +3,7 @@
 import type { CreditReason } from "../billing/reasons";
 import { creditOnWithdraw } from "../billing/ledger";
 import { sweepFollowUps } from "../messaging/followups";
+import { licenceOk } from "../licences";
 import { usingDatabase } from "../mode";
 import { moveError } from "../moves";
 import { termsOk } from "../billing/terms";
@@ -101,7 +102,7 @@ async function ranked(lead: Lead, now: number): Promise<{ a: Attorney; weight: n
   const byFirm = await referralsByFirm();
   const s = state();
   const owed = (x: { a: Attorney; weight: number }) => (s.credit.get(x.a.id) ?? 0) + x.weight;
-  return (await store.attorneys()).filter((a) => covers(a, lead) && !blockersOf(a.id, byFirm.get(a.id) ?? [], now).length)
+  return (await store.attorneys()).filter((a) => covers(a, lead) && licenceOk(a.id, lead.state) && !blockersOf(a.id, byFirm.get(a.id) ?? [], now).length)
     .map((a) => ({ a, weight: firmScore(byFirm.get(a.id) ?? [], now).weight }))
     .sort((x, y) => owed(y) - owed(x) || (s.last.get(x.a.id) ?? 0) - (s.last.get(y.a.id) ?? 0) || x.a.id.localeCompare(y.a.id));
 }
@@ -122,7 +123,7 @@ async function nextOpening(lead: Lead, tried: Set<string>, now: number): Promise
   const times: { at: number; tz: string }[] = [];
   for (const a of await store.attorneys()) {
     const s = scheduleOf(a.id);
-    if (tried.has(a.id) || !covers(a, lead) || !closedNow(s, now)) continue;
+    if (tried.has(a.id) || !covers(a, lead) || !licenceOk(a.id, lead.state) || !closedNow(s, now)) continue;
     const t = opensAt(s, now);
     if (t && !blockersOf(a.id, byFirm.get(a.id) ?? [], t).length) times.push({ at: t, tz: s.tz }); // e.g. a daily cap has reset by then
   }

@@ -1,4 +1,5 @@
 "use client";
+import { OnboardingAdmin } from "@/components/OnboardingAdmin";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -63,6 +64,7 @@ export default function Attorneys() {
         </div>
       </header>
       <main className="pb-safe flex flex-col gap-3 p-3 pb-8">
+        {isAdmin && <OnboardingAdmin onChanged={load} />}
         {!open && isAdmin && <button onClick={() => setOpen(true)} className={btn}>Add attorney client</button>}
         {open && isAdmin && (
           <form onSubmit={create} className={`${card} flex flex-col gap-3`}>

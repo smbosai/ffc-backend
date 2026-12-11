@@ -213,6 +213,8 @@ export const members = (practiceId: string) =>
 // FFC staff and firm users are never the same account. With a database this must check the user table.
 const isStaffEmail = (email: string) => email.endsWith("@faultfreeclaims.com");
 
+export const emailTaken = (email: string) => isStaffEmail(email) || [...state().members.values()].some((m) => m.email === email) || [...state().invites.values()].some((i) => i.email === email && i.expires > Date.now());
+
 function issue(invite: Omit<Invite, "expires">): string {
   const token = randomBytes(32).toString("base64url");
   state().invites.set(sha(token), { ...invite, expires: Date.now() + 48 * 3600_000 });

@@ -1,4 +1,5 @@
 "use client";
+import { LicenceCard } from "@/components/LicenceCard";
 import Link from "next/link";
 import { use, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -59,6 +60,7 @@ export default function Firm({ params }: { params: Promise<{ id: string }> }) {
           await load();
           return r.status === 200;
         }} />
+        <LicenceCard key={`licences|${a.states}`} firmId={a.id} states={a.states} canEdit={admin} />
         {admin && <FirmRouting key={`${a.active}|${pause?.at ?? ""}`} firmId={a.id} onSaved={() => setSaves((x) => x + 1)} />}
         {admin && <TermsCard firmId={a.id} />}
         {admin && <ActivityCard key={JSON.stringify([a, pause, saves])} of="firm" id={a.id} />}

@@ -17,6 +17,7 @@ import { ReceivingBadge, ReceivingSwitch } from "@/components/ReceivingSwitch";
 import { SEND_ERRORS, Thread, type ThreadMessage } from "@/components/Thread";
 import { AlertSettings } from "./AlertSettings";
 import { Billing } from "./Billing";
+import { Onboarding } from "./Onboarding";
 import { PRACTICE_KEY, practiceApi } from "./client";
 
 type Row = { id: string; ref: string; final: boolean; unread: number; billing: string | null; assignedAt: string; acknowledgeBy: string | null; acknowledgedAt: string | null; outcome: string; summary: Record<string, string> };
@@ -78,13 +79,16 @@ export default function Portal({ samplePassword }: { samplePassword: string }) {
       </header>
       <main className="mx-auto w-full max-w-3xl p-3 pb-16">
         <div className="mb-3 flex flex-wrap items-center gap-x-3 text-sm">
+          {me.coverage.states.length === 0 ? <Badge className="bg-amber-100 text-amber-900">Setting up</Badge> : <>
           {me.termsNeeded && me.receiving ? <Badge className="bg-amber-100 text-amber-900">Waiting for terms</Badge> : <ReceivingBadge on={me.receiving} />}
           {me.role === "owner" && <ReceivingSwitch on={me.receiving} firm={me.firm} locked={me.pausedBy === "ffc"} onChange={async (b) => { await practiceApi("/receiving", { method: "POST", body: JSON.stringify(b) }); await load(); }} />}
           {!me.receiving && <span className="text-muted-foreground">{me.pausedBy === "ffc" ? "Paused by FaultFreeClaims. Contact us to change it." : "Paused by your firm."}{me.resumeOn ? ` Resumes ${me.resumeOn}.` : ""}</span>}
+          </>}
         </div>
-        <p className="mb-3 text-sm text-muted-foreground">You receive leads from <StateBadges states={me.coverage.states} /> · {me.coverage.accidentTypes.length ? me.coverage.accidentTypes.map((t) => PRACTICES.find((p) => p.slug === t)?.name ?? t).join(", ") : "all accident types"} · {me.coverage.languages.map((l) => (l === "es" ? "Spanish" : "English")).join(" and ")}. To change this, contact FaultFreeClaims.</p>
-        {me.termsNeeded && <p role="alert" className="mb-3 rounded-lg bg-amber-100 p-2 text-sm text-amber-900">You will not receive new leads until {me.role === "owner" ? "you accept your current terms, under Billing." : "an owner accepts your firm's current terms."}</p>}
+        {me.coverage.states.length === 0 ? <p className="mb-3 text-sm text-muted-foreground">No coverage has been approved for your firm yet.</p> : <p className="mb-3 text-sm text-muted-foreground">You receive leads from <StateBadges states={me.coverage.states} /> · {me.coverage.accidentTypes.length ? me.coverage.accidentTypes.map((t) => PRACTICES.find((p) => p.slug === t)?.name ?? t).join(", ") : "all accident types"} · {me.coverage.languages.map((l) => (l === "es" ? "Spanish" : "English")).join(" and ")}. To change this, contact FaultFreeClaims.</p>}
+        {me.termsNeeded && me.coverage.states.length > 0 && <p role="alert" className="mb-3 rounded-lg bg-amber-100 p-2 text-sm text-amber-900">You will not receive new leads until {me.role === "owner" ? "you accept your terms from FaultFreeClaims, under Billing." : "an owner accepts your firm's current terms."}</p>}
         {me.termsDue && <p role="alert" className="mb-3 rounded-lg bg-amber-100 p-2 text-sm text-amber-900">Accept terms version {me.termsDue.version} before {me.termsDue.effectiveOn}, under Billing, or your firm stops receiving new leads that day.</p>}
+        {me.role === "owner" && <Onboarding onChanged={load} />}
         {linkMsg && <p role="status" className="mb-3 text-sm">{linkMsg}</p>}
         <Tabs defaultValue="leads">
           <TabsList className="max-w-full justify-start overflow-x-auto"><TabsTrigger value="leads" aria-label={waiting ? `Leads, ${waiting} waiting` : "Leads"}>Leads{waiting ? ` (${waiting})` : ""}{unread ? <Badge className="bg-red-600 text-white" aria-label={`${unread} new messages`}>{unread}</Badge> : null}</TabsTrigger>{me.role === "owner" && <><TabsTrigger value="billing">Billing</TabsTrigger><TabsTrigger value="hours">Hours</TabsTrigger><TabsTrigger value="team">Team</TabsTrigger></>}<TabsTrigger value="alerts">Alerts</TabsTrigger></TabsList>

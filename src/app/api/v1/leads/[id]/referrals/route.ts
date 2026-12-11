@@ -60,6 +60,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/v1/leads/[id]/r
   if (out === "not_qualified") return json({ ok: false, error: "not_qualified" }, 409);
   if (out === "already_referred") return json({ ok: false, error: "already_referred" }, 409);
   if (out === "other_firm") return json({ ok: false, error: "live_with_another_firm" }, 409);
+  if (out === "no_license") return json({ ok: false, error: "attorney_not_licensed" }, 409);
   if (out === "inactive") return json({ ok: false, error: "attorney_inactive" }, 409);
   if (out === "paused") return json({ ok: false, error: "attorney_paused" }, 409);
   if (out === "no_terms") return json({ ok: false, error: "terms_not_accepted" }, 409);
