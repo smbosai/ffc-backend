@@ -128,7 +128,7 @@ test("an emailed invite verifies the address; a hand-passed link does not; a cha
   const real = globalThis.fetch;
   let mailed = "";
   Object.assign(process.env, { MAILGUN_API_KEY: "test-not-a-key", FFC_ACCOUNT_EMAIL_FROM: "accounts@example.com" });
-  globalThis.fetch = async (_url, init) => { mailed = (init!.body as URLSearchParams).get("text")!; return new Response("{}"); };
+  globalThis.fetch = async (_url, init) => { mailed = (init!.body as URLSearchParams).get("text")!; return Response.json({ id: "m" }); };
   let out;
   try { out = await inviteFirmUser(firm, { email: "post@example.com", name: "FAKE Post", role: "staff" }, "t"); }
   finally { globalThis.fetch = real; delete process.env.MAILGUN_API_KEY; }
@@ -160,7 +160,7 @@ test("a database two-step reset tells that person, or tells the admin that nobod
   const real = globalThis.fetch;
   const mails: { to: string; subject: string }[] = [];
   Object.assign(process.env, { MAILGUN_API_KEY: "test-not-a-key", FFC_ACCOUNT_EMAIL_FROM: "accounts@example.com" });
-  globalThis.fetch = async (_url, init) => { mails.push(Object.fromEntries(init!.body as URLSearchParams) as (typeof mails)[number]); return new Response("{}"); };
+  globalThis.fetch = async (_url, init) => { mails.push(Object.fromEntries(init!.body as URLSearchParams) as (typeof mails)[number]); return Response.json({ id: "m" }); };
   try { assert.deepEqual(await call(), { ok: true, mail: "sent" }); }
   finally { globalThis.fetch = real; delete process.env.MAILGUN_API_KEY; }
   assert.deepEqual(mails.map((x) => [x.to, x.subject]), [["reset.me@example.com", "Your two-step sign-in was reset"]]);

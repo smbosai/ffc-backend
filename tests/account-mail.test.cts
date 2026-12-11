@@ -25,7 +25,7 @@ globalThis.fetch = (async (url: string, init: RequestInit) => {
   assert.equal(String(url), "https://api.mailgun.net/v3/send.faultfreeclaims.com/messages");
   if (refuse) return new Response("no", { status: 500 });
   mails.push(Object.fromEntries(init.body as URLSearchParams) as (typeof mails)[number]);
-  return Response.json({});
+  return Response.json({ id: "m" });
 }) as typeof fetch;
 for (const k of ["log", "error", "warn", "info"] as const) console[k] = (...a: unknown[]) => void logs.push(a.map(String).join(" "));
 

@@ -139,3 +139,17 @@ test("a TEST lead raises nothing and does not count as website traffic", async (
   assert.ok((await conditions(NOON_THU)).includes("no_website_leads"));
   delete process.env.FFC_SMOKE_TOKEN;
 });
+
+test("/ops says email is on only with the mail key, a sender and a recipient", async () => {
+  const on = async () => (await (await ops(staff("dev-token"))).json()).emailOn;
+  const all = { MAILGUN_API_KEY: "test-not-a-key", FFC_OPS_ALERT_FROM: "ops@example.com", FFC_OPS_ALERT_EMAIL: "team@example.com" };
+  try {
+    Object.assign(process.env, all);
+    assert.equal(await on(), true);
+    for (const name of Object.keys(all) as (keyof typeof all)[]) {
+      delete process.env[name];
+      assert.equal(await on(), false, name);
+      process.env[name] = all[name];
+    }
+  } finally { for (const name of Object.keys(all)) delete process.env[name]; }
+});

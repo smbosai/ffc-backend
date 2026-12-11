@@ -21,7 +21,8 @@ export async function sendMail(m: { from: string | undefined; to: string; subjec
       // No open or click tracking: a rewritten link would hand the one-tap token to a redirect.
       body: new URLSearchParams({ from: m.from!, to: m.to, subject: m.subject, text: m.text, ...(m.html ? { html: m.html } : {}), "o:tracking": "no" }),
     });
-    if (res.ok) return "sent";
+    // Accepted only with a message id, as on the website.
+    if (res.ok && typeof ((await res.json().catch(() => null)) as { id?: unknown } | null)?.id === "string") return "sent";
     console.error("!!! mail: the email service refused a message", res.status);
   } catch (e) {
     console.error("!!! mail: the email service could not be reached", e instanceof Error ? e.name : "");

@@ -1,12 +1,12 @@
 // The once-a-minute job with a database. Two runs at the same moment (or a run that dies half way) must neither remind
 // twice nor take a lead back twice: every step claims its row with a conditional UPDATE in the same transaction as what
 // it writes. Messages are only queued here; flushOutbox sends them after the commit.
-import { firmAlertLine } from "../mail-templates";
 import { and, eq, gt, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { alertOutbox, attorneys, auditEvents, leads, referralAlerts, referrals } from "../../db/schema";
 import { LINK_MINUTES, makeLink } from "../alerts/links";
 import type { Message, Notifier } from "../alerts/notifier";
 import { onDuty } from "../alerts/prefs";
+import { firmAlertLine } from "../mail-templates";
 import { PRACTICES } from "../practices";
 import { alertPrefs } from "./alerts";
 import type { Db } from "./firm";
