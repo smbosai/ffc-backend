@@ -5,7 +5,7 @@ import { CANCEL_REASONS } from "./routing/router-labels";
 import { MOVE_REASONS } from "./moves";
 import { PAUSE_REASONS } from "./receiving";
 import { BLOCKER_LABEL } from "./routing/router-labels";
-import { SPAM_CLEAR_REASONS, SPAM_LABEL, STATUS_LABEL, type AuditAction, type AuditEvent } from "./types";
+import { SPAM_CLEAR_REASONS, SPAM_LABEL, STATUS_LABEL, STOP_LIFT_VERIFICATIONS, type AuditAction, type AuditEvent } from "./types";
 
 // Written by the system only, so it is not in the list staff pick from.
 const REASONS = { ...MOVE_REASONS, deletion_request: "The person asked us to delete their details" };
@@ -13,7 +13,7 @@ const REASONS = { ...MOVE_REASONS, deletion_request: "The person asked us to del
 export const ACTIVITY_ACTIONS = [
   "attorney.created", "attorney.updated", "firm.schedule_changed", "firm.paused", "firm.resumed", "billing.terms_published", "billing.terms_accepted",
   "billing.charged", "billing.credited", "billing.voided", "referral.created", "referral.override", "referral.confirmed_by_staff", "practice.revoked",
-  "lead.warm_call_done", "lead.auto_assign_cancelled", "lead.outcome_recorded", "firm.notified_stop", "firm.notified_deletion", "lead.status_changed", "lead.move_reason", "lead.spam_cleared", "alert.settings",
+  "lead.warm_call_done", "lead.auto_assign_cancelled", "lead.outcome_recorded", "firm.notified_stop", "firm.notified_deletion", "lead.held_stop", "dnc.cleared", "lead.status_changed", "lead.move_reason", "lead.spam_cleared", "alert.settings",
 ] as const satisfies readonly AuditAction[];
 export const ACTIVITY_LIMIT = 100;
 
@@ -64,6 +64,8 @@ export function describe(events: AuditEvent[], who: (actor: string) => string, f
         break;
       case "lead.auto_assign_cancelled": title = "Auto-assign cancelled"; change = label({ ...CANCEL_REASONS, ...CREDIT_REASONS }, d.why); break;
       case "firm.notified_stop": title = "Firm notified"; change = "The person asked us to stop contacting them"; break;
+      case "lead.held_stop": title = "Held: this number asked to stop before"; change = /^\d{4}-\d{2}-\d{2}$/.test(d.stoppedOn ?? "") ? `Stopped on ${d.stoppedOn}` : ""; break;
+      case "dnc.cleared": title = "Do-not-contact lifted"; change = label(STOP_LIFT_VERIFICATIONS, d.verification); break;
       case "firm.notified_deletion": title = "Firm notified"; change = "The person asked us to delete their details"; break;
       case "lead.outcome_recorded": title = d.outcome === "asked_to_stop" ? "Asked us to stop" : "Says they have a lawyer"; if (d.left === "with_firm") change = "Left with the firm"; break;
       case "lead.warm_call_done": title = "Warm call done"; change = "Waiting for the firm to open"; break;

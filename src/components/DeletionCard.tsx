@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { DELETION_CHANNELS, DELETION_REQUESTERS, DELETION_VERIFICATIONS, type Lead } from "@/lib/types";
 
@@ -15,6 +15,8 @@ const field = "min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 
 export function DeletionCard({ lead, onChanged }: { lead: Lead; onChanged: () => void }) {
   const [f, setF] = useState({ requestedBy: "", channel: "", verification: "", note: "", neverContact: true });
   const [message, setMessage] = useState("");
+  const [admin, setAdmin] = useState(false); // the server refuses anyone else anyway
+  useEffect(() => { void api<{ role?: string }>("/api/v1/me").then((r) => setAdmin(r.data.role === "admin")); }, []);
   if (lead.erasure) return (
     <section className="rounded-xl bg-amber-100 p-3 text-sm text-amber-900">
       <h2 className="font-semibold">Details erased on request, {new Date(lead.erasure.at).toLocaleDateString()}</h2>
@@ -22,6 +24,7 @@ export function DeletionCard({ lead, onChanged }: { lead: Lead; onChanged: () =>
       {message && <p role="status">{message}</p>}
     </section>
   );
+  if (!admin) return null;
   const choose = (key: "requestedBy" | "channel" | "verification", label: string, list: Record<string, string>) => (
     <select aria-label={label} value={f[key]} onChange={(e) => setF({ ...f, [key]: e.target.value })} className={field}>
       <option value="" disabled>{label}</option>

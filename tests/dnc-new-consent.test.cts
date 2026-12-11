@@ -6,7 +6,9 @@ process.env.FFC_SAMPLE_DATA = "1";
 
 import { POST as lift } from "../src/app/api/v1/leads/[id]/dnc/route";
 import { readdirSync, readFileSync } from "node:fs";
+import { describe } from "../src/lib/activity";
 import { ipHash, rateKey } from "../src/lib/consent-proof";
+import { intake } from "../src/lib/intake";
 import { deleteOnRequest } from "../src/lib/deletion";
 import { processLead, setProfile } from "../src/lib/routing/router";
 import { store } from "../src/lib/store";
@@ -78,4 +80,15 @@ test("rate-limit keys never hold an address, with or without the server key", (t
   assert.notEqual(rateKey(ip), rateKey("203.0.113.78"));
   for (const f of readdirSync("src", { recursive: true }) as string[])
     if (/\.ts$/.test(f)) assert.doesNotMatch(readFileSync(`src/${f}`, "utf8"), /allow\(`[^`]*\$\{(clientMeta\(req\)\.)?ip[ |}]/, f);
+});
+
+test("the lead's Activity shows the hold, and the lift with how it was verified", async () => {
+  await stop(await make("5550177090", { name: "FAKE Trail Person" }));
+  await wait();
+  const out = await intake({ name: "FAKE Trail Person", phone: "5550177090", consent: true, consentVersion: "2026-12-v1", lang: "en", source: { state: "SC", lang: "en" } }, "website", { ip: "", userAgent: "" });
+  assert.ok(out.ok);
+  assert.equal((await post(out.lead.id, GOOD)).status, 200);
+  const shown = describe(await store.activity({ leadId: out.lead.id }, 100), (a) => a, () => "");
+  assert.ok(shown.some((x) => x.title === "Held: this number asked to stop before" && /^Stopped on \d{4}-\d{2}-\d{2}$/.test(x.change)));
+  assert.ok(shown.some((x) => x.title === "Do-not-contact lifted" && x.change === "Inbound call from that number"));
 });
