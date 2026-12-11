@@ -12,6 +12,7 @@ export const CREDIT_REASONS = {
 export type CreditReason = keyof typeof CREDIT_REASONS;
 /**
  * The firm got a lead it could not work, or was billed twice for one person: credited under every terms version. Fixed
- * here, not editable per version. duplicate_person is written only by a staff merge, so it is not a withdrawal choice.
+ * here, not editable per version. duplicate_person is written only by a staff merge and license_revoked only by revoking a bar license, so neither is a
+ * withdrawal choice.
  */
-export const ALWAYS_CREDITED: readonly string[] = ["client_has_lawyer", "do_not_contact", "duplicate_person"];
+export const ALWAYS_CREDITED: readonly string[] = ["client_has_lawyer", "do_not_contact", "duplicate_person", "license_revoked"];
