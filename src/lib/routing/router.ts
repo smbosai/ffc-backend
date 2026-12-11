@@ -66,6 +66,7 @@ export async function processLead(leadId: string): Promise<Routing | null> {
     r.outcome = q.outcome; r.reasons = q.reasons;
     await store.record({ leadId, actor: "system:rules", action: "lead.rules_checked", detail: { version: RULES_VERSION, outcome: q.outcome, reasons: q.reasons.join(",") } });
     if (q.outcome !== "qualified") return await toQueue(r, q.outcome);
+    if (lead.duplicateOf) return await toQueue(r, "duplicate"); // staff look: the first lead of this person leads the case
     if (moveError(lead, "qualified", "system") || (await store.setStatus(leadId, "qualified", "system:rules", "new")) === "conflict") return await toQueue(r, "staff_got_there_first");
     r.qualifiedAt = new Date().toISOString();
 

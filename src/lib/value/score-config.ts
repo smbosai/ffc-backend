@@ -14,6 +14,7 @@ export const WEIGHTS = {
   phone_invalid: -25,
   deadline_passed: -30,
   possible_spam: -40,
+  duplicate: -10,
 } as const;
 export type Signal = keyof typeof WEIGHTS;
 /** "Next to call" sorts by score x this. No tier (has a lawyer) counts as Low. */

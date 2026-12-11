@@ -13,7 +13,7 @@ const TEXT: Record<Signal, string> = {
   other_side_at_fault: "Says the other side was at fault", partly_at_fault: "Says partly their own fault", mostly_at_fault: "Says mostly their own fault",
   accident_this_week: "Accident within a week", accident_this_month: "Accident within a month", accident_this_year: "Accident within a year", accident_older: "Accident over a year ago",
   against_company: "Against a company", step2_complete: "Answered the follow-up questions", chat_engaged: "Used the chat",
-  email_given: "Gave an email", phone_invalid: "Phone number looks wrong", deadline_passed: "Filing deadline appears to have passed", possible_spam: "Flagged as possible spam",
+  email_given: "Gave an email", phone_invalid: "Phone number looks wrong", deadline_passed: "Filing deadline appears to have passed", possible_spam: "Flagged as possible spam", duplicate: "Second request from the same person",
 };
 
 export interface LeadScore { score: number; drivers: { text: string; points: number }[]; version: string }
@@ -36,6 +36,7 @@ export function signals(l: Lead, now: Date = new Date()): Signal[] {
   if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(l.email)) s.push("email_given");
   if (!validPhone(l.phone)) s.push("phone_invalid");
   if (l.spamSuspect) s.push("possible_spam");
+  if (l.duplicateOf) s.push("duplicate");
   return s;
 }
 
@@ -59,6 +60,8 @@ export function callbackOrder(leads: Lead[], now: Date = new Date()): Lead[] {
     const v = leadValue(valueInput(l), now);
     return v.urgent ? [1, 0, -waited] : [2, -leadScore(l, now).score * TIER_FACTOR[v.tier ?? "low"], -waited];
   };
+  const seen = new Set<string>(); // one call per case, at its most pressing lead
   return leads.filter((l) => l.status === "new" && !l.doNotContact && !l.spamSuspect).map((l) => ({ l, k: key(l) }))
-    .sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.k[2] - b.k[2]).map((x) => x.l);
+    .sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.k[2] - b.k[2]).map((x) => x.l)
+    .filter((l) => !seen.has(l.duplicateOf ?? l.id) && !!seen.add(l.duplicateOf ?? l.id));
 }

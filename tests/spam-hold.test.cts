@@ -24,7 +24,7 @@ const today = new Date().toISOString().slice(0, 10);
 const body = { name: "FAKE Flag", phone: "5550100133", consent: true, consentVersion: "2026-12-v1", lang: "en", accidentType: "Car Accidents", date: today, injured: "yes", represented: "no", fault: "no", source: { url: "https://x.test/", state: "FL", practice: "car-accidents" } };
 const flagged = { ...body, spam_suspect: true, spam_reason: "honeypot" };
 let n = 0;
-const submit = async (b: object, key = `flag-key-${++n}`) => (await (await intakeRoute(req(site(key), "POST", b))).json()).id as string;
+const submit = async (b: object, key = `flag-key-${++n}`) => (await (await intakeRoute(req(site(key), "POST", { ...b, phone: `555013${1000 + ++n}` }))).json()).id as string;
 const firm = (async () => {
   const a = await store.createAttorney({ firm: "FAKE Flag Firm", contactName: "x", phone: "5550100134", email: "f@example.com", states: ["FL"], cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t");
   setProfile(a.id, { capacity: 99, licenseVerified: true });

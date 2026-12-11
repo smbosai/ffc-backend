@@ -1,6 +1,7 @@
 import { canComplete, emptyOnly } from "./intake-complete";
 import type { Answers } from "./validate";
 import { firmAudit } from "./firm-audit";
+import { referralState } from "./practice/referral-state";
 import { isReceiving } from "./receiving";
 import { pinTerms, termsOk } from "./billing/terms";
 // Repository interface + in-memory implementation with FAKE sample data.
@@ -27,6 +28,12 @@ export interface LeadStore {
   record(e: Omit<AuditEvent, "id" | "at">): Promise<void>;
   /** Has this phone number told us to stop? The one DNC check: referral and the screens both use it. */
   isDoNotContact(phone: string): Promise<boolean>;
+  /** Every lead of the same case (the lead itself included), oldest first. */
+  caseOf(leadId: string): Promise<Lead[]>;
+  /** Same phone or email, not yet in this case: what staff may merge. */
+  duplicateCandidates(leadId: string): Promise<Lead[]>;
+  mergeLeads(leadId: string, otherId: string, actor: string): Promise<boolean>;
+  unmergeLead(leadId: string, actor: string): Promise<boolean>;
   updateQualifier(id: string, patch: QualifierPatch, actor: string): Promise<Lead | null>;
   attorneys(): Promise<Attorney[]>;
   attorney(id: string): Promise<Attorney | null>;
@@ -54,6 +61,13 @@ const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
 // US numbers: "+1 864..." and "(864)..." are the same line.
 const dncNumber = (phone: string) => phone.replace(/\D/g, "").slice(-10);
+export const DUPLICATE_DAYS = 30;
+const LIVE_REFERRAL = (r: Referral) => !referralState(r.id).revokedAt && !["declined", "expired", "withdrawn"].includes(r.outcome);
+/** What the two leads share, or "" when they do not look like the same person. */
+const samePerson = (a: Pick<Lead, "phone" | "email">, b: Pick<Lead, "phone" | "email">) => {
+  if (dncNumber(a.phone).length === 10 && dncNumber(a.phone) === dncNumber(b.phone)) return "phone";
+  return a.email && a.email.trim().toLowerCase() === b.email.trim().toLowerCase() ? "email" : "";
+};
 const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 
 function sample(i: number, p: Partial<Lead> & { name: string }): Lead {
@@ -142,6 +156,7 @@ class MemoryStore implements LeadStore {
     this.leads.set(lead.id, lead);
     if (meta.key) this.keys.set(meta.key, lead.id);
     await this.record({ leadId: lead.id, actor: meta.actor ?? "intake", action: "lead.created", detail: { channel } });
+    await this.linkDuplicate(lead);
     return lead;
   }
   async setStatus(id: string, status: LeadStatus, actor: string, expected?: LeadStatus) {
@@ -167,6 +182,46 @@ class MemoryStore implements LeadStore {
   async isDoNotContact(phone: string) {
     const number = dncNumber(phone);
     return !!number && this._audit.some((e) => e.action === "sms.opt_out" && dncNumber(this.leads.get(e.leadId ?? "")?.phone ?? "") === number);
+  }
+  private members(l: Lead): Lead[] {
+    const root = l.duplicateOf ?? l.id;
+    return [...this.leads.values()].filter((x) => x.id === root || x.duplicateOf === root).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+  // Intake from any channel: the same phone or email within 30 days joins the earlier case. Staff can undo it.
+  private async linkDuplicate(lead: Lead) {
+    const since = Date.now() - DUPLICATE_DAYS * 86_400_000;
+    const match = [...this.leads.values()].reverse().find((x) => x.id !== lead.id && Date.parse(x.createdAt) >= since && samePerson(x, lead));
+    if (!match) return;
+    lead.duplicateOf = match.duplicateOf ?? match.id;
+    await this.record({ leadId: lead.id, actor: "system", action: "lead.duplicate_linked", detail: { primary: lead.duplicateOf, matched: samePerson(match, lead) } });
+    const held = this._referrals.find((r) => LIVE_REFERRAL(r) && referralState(r.id).acknowledgedAt && this.members(lead).some((x) => x.id === r.leadId));
+    if (held) await this.addNote(held.leadId, "system", "The same person sent another request (see Same person on this lead). It stays with this referral: not sent or billed again.");
+  }
+  async caseOf(leadId: string) { const l = this.leads.get(leadId); return l ? Promise.all(this.members(l).map((x) => this.mark(x))) : []; }
+  async duplicateCandidates(leadId: string) {
+    const l = this.leads.get(leadId);
+    if (!l) return [];
+    const mine = new Set(this.members(l).map((x) => x.id));
+    return [...this.leads.values()].filter((x) => !mine.has(x.id) && samePerson(x, l));
+  }
+  async mergeLeads(leadId: string, otherId: string, actor: string) {
+    const a = this.leads.get(leadId), b = this.leads.get(otherId);
+    if (!a || !b || this.members(a).includes(b)) return false;
+    const all = [...this.members(a), ...this.members(b)].sort((x, y) => x.createdAt.localeCompare(y.createdAt));
+    for (const x of all) x.duplicateOf = x === all[0] ? undefined : all[0].id;
+    await this.record({ leadId, actor, action: "lead.merged", detail: { with: otherId, primary: all[0].id } });
+    return true;
+  }
+  async unmergeLead(leadId: string, actor: string) {
+    const l = this.leads.get(leadId);
+    const rest = l ? this.members(l).filter((x) => x !== l) : [];
+    if (!l || !rest.length) return false;
+    const was = l.duplicateOf ?? l.id;
+    l.duplicateOf = undefined;
+    // If the first lead of the case left, the next oldest takes its place.
+    if (was === leadId) for (const x of rest) x.duplicateOf = x === rest[0] ? undefined : rest[0].id;
+    await this.record({ leadId, actor, action: "lead.unmerged", detail: { from: was === leadId ? rest[0].id : was } });
+    return true;
   }
   private async mark(l: Lead) {
     l.doNotContact = await this.isDoNotContact(l.phone);
@@ -210,6 +265,9 @@ class MemoryStore implements LeadStore {
     if (!isReceiving(a.id)) return "paused" as const;
     if (!termsOk(a.id)) return "no_terms" as const;
     if (!matchAttorneys([a], l).length) return "not_a_match" as const; // must cover the lead's state, language, type, city
+    // One case, one referral: while any other lead of the same person is with a firm, this one goes to nobody.
+    const others = new Set(this.members(l).filter((x) => x !== l).map((x) => x.id));
+    if (this._referrals.some((r) => others.has(r.leadId) && LIVE_REFERRAL(r))) return "duplicate" as const;
     const fields = o.fields ?? DEFAULT_SHARED;
     const r: Referral = { id: uid(), leadId, attorneyId, firm: a.firm, sentAt: now(), sentBy: actor, method: o.method, sharedFields: fields, snapshot: snapshotOf(l, fields), outcome: "pending", outcomeAt: null, note: o.note };
     this._referrals.push(r);

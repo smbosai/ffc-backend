@@ -35,6 +35,9 @@ async function add(r: Referral, type: ChargeType, amountCents: number, termsVers
 export async function chargeLeadFee(r: Referral, actor: string) {
   if (!billingOn()) return;
   const t = pinnedTerms(r.id, r.attorneyId), lead = await store.get(r.leadId);
+  // Never twice for one person: a firm already holding an uncredited fee for this case pays nothing more.
+  const same = new Set((await store.caseOf(r.leadId)).map((x) => x.id));
+  if ([...rows().values()].some((c) => c.attorneyId === r.attorneyId && c.type === "lead_fee" && c.referralId !== r.id && same.has(c.leadId) && !chargeOf(c.referralId, "credit"))) return;
   if (t && lead) await add(r, "lead_fee", feeFor(t, "leadFeeCents", lead.state, lead.source.practice), t.version, actor);
 }
 

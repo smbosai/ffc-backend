@@ -33,8 +33,11 @@ async function firm(name: string) {
   const token = (await (await login(new Request("http://x/", { method: "POST", body: JSON.stringify({ email, password: PASSWORD }) }))).json()).token as string;
   return { id: a.id, token };
 }
+// Each fake person gets their own number and email: the same ones would link them into one case.
+let people = 0;
 async function send(firmId: string) {
-  const l = await store.create({ name: "FAKE Money Person", phone: "5550100170", email: "money@example.com", bestTime: "", accidentType: "Car Accidents", date: today(), where: "", description: "", policeReport: "", injured: "yes", treatment: "", fault: "no", represented: "no", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state: "SC", city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
+  people++;
+  const l = await store.create({ name: "FAKE Money Person", phone: `555017${1000 + people}`, email: `payer${people}@example.com`, bestTime: "", accidentType: "Car Accidents", date: today(), where: "", description: "", policeReport: "", injured: "yes", treatment: "", fault: "no", represented: "no", consentVersion: "2026-12-v1", consentText: "FAKE", source: { url: "", state: "SC", city: "", practice: "car-accidents", lang: "en", utm: {} } }, "website", { ip: "", userAgent: "" });
   await store.setStatus(l.id, "qualified", "t");
   const r = await store.refer(l.id, firmId, "t", { fields: null, method: "portal", note: "" });
   assert.equal(typeof r, "object", String(r));
@@ -87,7 +90,7 @@ test("each firm sees only its own charges, with no personal details or lead ids"
   const seen = await (await billing(req(a.token))).json();
   assert.equal(seen.ledger.length, 1);
   const text = JSON.stringify(seen);
-  for (const secret of ["Money Person", "5550100170", "money@example.com", sa.lead.id, sb.lead.id, sa.ref, b.id]) assert.equal(text.includes(secret), false, secret);
+  for (const secret of ["Money Person", "555017", "payer", sa.lead.id, sb.lead.id, sa.ref, b.id]) assert.equal(text.includes(secret), false, secret);
   const actor = (await requirePractice(req(b.token)))!;
   assert.notEqual(practiceBilling(actor).view().ledger[0].ref, seen.ledger[0].ref);
 });
