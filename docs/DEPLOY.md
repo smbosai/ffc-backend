@@ -152,8 +152,12 @@ Vercel sends `Authorization: Bearer $CRON_SECRET` by itself when the variable is
 - **Outside monitor:** point an uptime service at `/api/v1/health` (503 = database down or a cron stopped). It is the only
   thing that notices if the whole app or all crons stop: nothing inside the app can.
 - **Retention (daily):** removes ad click ids older than 90 days.
-- **Sweeper (`/api/v1/cron/sweep`, every minute): do not schedule yet.** With a database it answers 404. Add
-  `{ "path": "/api/v1/cron/sweep", "schedule": "* * * * *" }` with the slice that turns it on (needs Pro).
+- **Sweeper (`/api/v1/cron/sweep`, every minute, needs Pro): schedule** once the alert tables' migration is applied:
+  `{ "path": "/api/v1/cron/sweep", "schedule": "* * * * *" }`. It reminds at 5 minutes, flags staff at 10, and (only
+  while auto-assign is on, which it is not with a database) takes an unanswered router assignment back at 15. Safe to run
+  twice. **It does not email anyone yet:** there is no real sender, and firm accounts are not in the database. Staff see
+  who has not answered on `/alerts`. A real sender also needs `FFC_ALERT_LINK_SECRET`, an https `FFC_APP_URL` and
+  `FFC_OPS_ALERT_EMAIL`.
 
 ## 7. The website
 **Check first, today:** the website's pushed `origin/main` (as last fetched) has an `/api/lead` that **logs the whole
@@ -204,6 +208,7 @@ Once `coderb/db-slices` is deployed to a Neon test branch, with fake data, QA ch
 3. **A firm write** (`firmRepo`, for example saving a license): saved with its audit row. If no screen calls it yet,
    run it from a script against the test branch.
 4. No "connection" or "pool" errors in the logs after a burst of these.
+- Sweeper: call `/api/v1/cron/sweep` twice at the same moment with one referral past 5 minutes → one reminder row.
 
 ## 9. Rollback
 - **Code:** Vercel → Deployments → promote the last good one. This does not undo variables or migrations, and does not
