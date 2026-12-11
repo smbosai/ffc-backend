@@ -63,8 +63,8 @@ export function describe(events: AuditEvent[], who: (actor: string) => string, f
         change = d.reason ? label(REASONS, d.reason) : label({ expired: "No answer in time", declined: "Firm declined", firm_paused: "Firm was paused" }, d.why);
         break;
       case "lead.auto_assign_cancelled": title = "Auto-assign cancelled"; change = label({ ...CANCEL_REASONS, ...CREDIT_REASONS }, d.why); break;
-      case "firm.notified_stop": title = "Firm notified"; change = "The client asked us to stop contacting them"; break;
-      case "firm.notified_deletion": title = "Firm notified"; change = "The client asked us to delete their details"; break;
+      case "firm.notified_stop": title = "Firm notified"; change = "The person asked us to stop contacting them"; break;
+      case "firm.notified_deletion": title = "Firm notified"; change = "The person asked us to delete their details"; break;
       case "lead.outcome_recorded": title = d.outcome === "asked_to_stop" ? "Asked us to stop" : "Says they have a lawyer"; if (d.left === "with_firm") change = "Left with the firm"; break;
       case "lead.warm_call_done": title = "Warm call done"; change = "Waiting for the firm to open"; break;
       case "lead.status_changed": title = `Status: ${label(STATUS_LABEL, d.from)} → ${label(STATUS_LABEL, d.to)}`; break;
