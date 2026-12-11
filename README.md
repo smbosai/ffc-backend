@@ -49,7 +49,7 @@ Staff routes need `Authorization: Bearer <token>`; no token means 401.
 - Dev stub tokens: `dev-token` acts as admin, `dev-agent-token` as agent (in-memory mode only).
 
 ## Staff management (admin only, needs the database)
-`GET/POST /api/v1/staff`, `PATCH /api/v1/staff/:id` `{role?, active?}`, and a **Staff** screen. A new user gets a random one-time password shown once in the response (never logged or stored); deactivating revokes all sessions and keeps the row for audit; the last active admin cannot be demoted or deactivated; you cannot deactivate yourself. Audit: `staff.created / role_changed / deactivated / reactivated` (ids and roles only). TODO: a change-password screen for new users. See `DEPLOY.md` for deployment.
+`GET/POST /api/v1/staff`, `PATCH /api/v1/staff/:id` `{role?, active?}`, and a **Staff** screen. A new user gets a random one-time password shown once in the response (never logged or stored); deactivating revokes all sessions and keeps the row for audit; the last active admin cannot be demoted or deactivated; you cannot deactivate yourself. Audit: `staff.created / role_changed / deactivated / reactivated` (ids and roles only). TODO: a change-password screen for new users. See `docs/DEPLOY.md` for deployment.
 
 ## Passwords and sign-in
 - New and reset users get a **one-time password** and `mustChangePassword` is set: every `/api/v1` route returns 403 `password_change_required` until they set their own (only `/me`, `POST /api/v1/me/password` and sign-out work). The UI redirects to `/account/password`.

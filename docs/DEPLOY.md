@@ -1,0 +1,175 @@
+# Leads app go-live runbook (Vercel + Neon)
+
+For Carlos and ffc-main, in order. **Nothing is deployed yet.** The app holds claimant PII. Only ffc-main deploys, and
+only when Carlos says "go". Names only in this file: never write a value here or in git.
+
+## 0. Read before booking a date
+
+**What works with a database today:** website intake, staff login and 2-role staff admin, the lead inbox and lead
+screens, firm records, sending a referral by hand, consent records, the click-id retention job.
+
+**What is OFF with a database** (sample mode only until its database slice is built and reviewed): the firm portal and
+firm sign-up, firm alerts, auto-assignment, billing and invoices, firm messaging, the chat, the sweeper. Nobody should
+expect them at launch.
+
+**Blockers (do not take a real lead until each is done or Carlos has accepted it in writing):**
+- [ ] With a database, sending a referral has **no state-license check, no duplicate-person check, and do-not-contact
+      only per lead** (`memory/coderc/db-step.md`). Either referrals are refused in database mode until slice 2, or
+      those checks are built.
+- [ ] Database code has not been tested against real Postgres (DB QA).
+- [ ] In-app deletion (`coderb/deletion-request`) is merged, and `docs/DELETION-PROCEDURE.md` is agreed.
+- [ ] Counsel has approved the consent text, the privacy page and the retention periods.
+
+## 1. Accounts
+- [ ] **GitHub:** a new private repository for the leads app (it has no remote today). Add it the same way as the
+      website: its own deploy key, its own `Host github-ffc-<name>` alias, its own `.env` block. Before the first push:
+      `git log --all --name-only | grep -i env` shows no env file.
+- [ ] **Vercel Pro** project linked to that repository (Pro: commercial use, and per-minute crons later). Production
+      branch `main`. Set the function region near the Neon region.
+- [ ] Turn on Vercel Deployment Protection for preview deployments.
+- [ ] **Neon:** a production database that starts **empty**: its own project, or an empty database. Never a child branch
+      of the development database (it would copy test data). Note the restore window the plan gives (see section 9).
+- [ ] 2FA on the GitHub, Vercel and Neon accounts.
+
+## 2. Environment variables
+Set in Vercel for **Production only**. Preview deployments get no production database and no production secret.
+Generate each secret separately with `openssl rand -base64 32`, straight into the Vercel field and the password manager.
+
+| Name | Purpose | How to get it |
+|---|---|---|
+| `FFC_LEADS_DATABASE_URL` | the app's database connection | Neon **pooled** URL for the restricted role `ffc_app` (section 4) |
+| `FFC_LEADS_AUTH_SECRET` | signs staff sessions; rotating it signs everyone out | generate |
+| `FFC_LEADS_AUTH_URL` | the app's public https URL | the production domain |
+| `FFC_LEADS_INTAKE_SECRET` | proves a lead comes from our website | generate; same value on the website |
+| `FFC_IP_HASH_SALT` | keys the consent records and do-not-contact hashes | generate **once**. **Never rotate or lose it**: old records stop matching |
+| `CRON_SECRET` | protects the cron routes | generate |
+| `FFC_LEADS_TRUSTED_ORIGINS` | optional extra origins (mobile shell, section 10) | leave unset for web only |
+
+Migrations only, on the trusted machine, **never in Vercel**: `FFC_LEADS_DATABASE_URL_UNPOOLED` (direct URL, owner role).
+
+Do **not** set: `FFC_DEV_NO_AUTH`, `FFC_DEV_ORIGINS`, `FFC_SAMPLE_DATA`, `FFC_AI_MOCK`, `FFC_FIRM_SMS`,
+`FFC_ALERT_LINK_SECRET`, `FFC_APP_URL`, `FFC_BILLING_WEBHOOK_SECRET` (features that are off; each is added by the slice
+that turns it on). Optional tuning, defaults are fine: `FFC_ROUTING_*`, `NEXT_PUBLIC_FFC_CALLBACK_MAX_WAIT_MIN`.
+
+**The build or start fails on purpose when:**
+- `FFC_DEV_NO_AUTH` is set in production or on Vercel;
+- `FFC_IP_HASH_SALT` is missing on a Vercel production build, or on any production build with a database.
+
+**The app answers 503 on every API route when:** the database URL, `FFC_LEADS_AUTH_SECRET` or `FFC_LEADS_AUTH_URL` is
+missing. Cron routes answer 401 without `CRON_SECRET`.
+
+## 3. Migrations
+- [ ] Before the first run, compare `src/db/auth-schema.ts` (hand written) with Better Auth's schema generator.
+- [ ] Security reviews the SQL of **every** migration not yet reviewed for production, from 0009 up.
+- [ ] On the trusted machine, put `FFC_LEADS_DATABASE_URL_UNPOOLED` for **production** in a temporary env file outside
+      the repository (not the workspace `.env`, which points at development), then:
+```bash
+node --env-file=<temp env file> node_modules/drizzle-kit/bin.cjs migrate
+```
+- [ ] Delete the temporary file. Never run `drizzle-kit push`.
+
+A new database applies everything from 0000, in order. Since 0009:
+
+| No. | Adds | State on 2026-12-10 |
+|---|---|---|
+| 0009 | qualifier columns (accident timing, other party) | on main |
+| 0010 | spam flag | on main |
+| 0011 | audit index by firm | on main |
+| 0012 | consent proofs, click ids | on main |
+| 0013 | erasure marker, audit index by action | `coderb/deletion-request` |
+| 0014 | two-factor (renumbered from 0013) | codera's branch |
+| 0015-0020 | database slices 1-6: firms, referrals, terms and ledger, invoices, messaging, chat and phone | planned, `db-step.md` |
+
+All are additive. Run migrations **before** deploying the code that needs them.
+
+## 4. Database roles (the audit log is insert-only)
+The consent seals are only tamper-evident if the app cannot change the audit table. Migrations run as the owner; the app
+runs as `ffc_app`. Create the role **in SQL** (psql or the SQL editor), not in the Neon console: console-made roles join
+`neon_superuser`, which can write everything. *Not yet run against Neon: check the result below.*
+```sql
+CREATE ROLE ffc_app LOGIN PASSWORD '<generated, from the password manager>';
+GRANT USAGE ON SCHEMA public TO ffc_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ffc_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ffc_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ffc_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ffc_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON audit_events FROM ffc_app;
+```
+Check (all four must be `f`):
+```sql
+SELECT has_table_privilege('ffc_app','audit_events','UPDATE'), has_table_privilege('ffc_app','audit_events','DELETE'),
+       has_table_privilege('ffc_app','audit_events','TRUNCATE'), pg_has_role('ffc_app','neon_superuser','member');
+```
+- [ ] Run **after** the first migration. After every later migration that adds an insert-only table, revoke on it too.
+
+## 5. First admin
+Sign-up is off. Once, from the trusted machine, with `FFC_LEADS_DATABASE_URL` for production in a temporary env file:
+```bash
+STAFF_ROLE=admin STAFF_EMAIL=<email> STAFF_NAME="<name>" \
+  node --env-file=<temp env file> node_modules/tsx/dist/cli.mjs scripts/create-staff.cts   # prompts for a hidden password
+```
+Delete the file. Add the others on the **Staff** screen (one-time password, shown once).
+
+## 6. Crons
+There is no `vercel.json` yet. Add this one in a reviewed commit before launch:
+```json
+{ "crons": [{ "path": "/api/v1/cron/retention", "schedule": "17 6 * * *" }] }
+```
+Vercel sends `Authorization: Bearer $CRON_SECRET` by itself when the variable is set.
+- **Retention (daily):** removes ad click ids older than 90 days.
+- **Sweeper (`/api/v1/cron/sweep`, every minute): do not schedule yet.** With a database it answers 404. Add
+  `{ "path": "/api/v1/cron/sweep", "schedule": "* * * * *" }` with the slice that turns it on (needs Pro).
+
+## 7. The website
+**Check first, today:** the website's pushed `origin/main` (as last fetched) has an `/api/lead` that **logs the whole
+submission** (name, phone, text) to the Vercel log and **saves it nowhere**. Confirm what is live; if it is this, anyone
+who used the form is only in those logs, which expire.
+
+**Also check:** local website `main` is 45 commits ahead of `origin/main`. A push publishes all of them.
+
+Order matters: a production website with these branches and **no** working intake URL answers every form with an error
+("call us"). So the leads app goes live and passes section 8 steps 1-3 **first**.
+1. In the website's Vercel project (Production):
+
+| Name | Purpose |
+|---|---|
+| `FFC_LEADS_INTAKE_URL` | `https://<leads domain>/api/v1/leads` (must be https) |
+| `FFC_LEADS_INTAKE_SECRET` | same value as in the leads app |
+| `RESEND_API_KEY`, `FFC_LEAD_ALERT_EMAIL`, `FFC_LEAD_ALERT_FROM` | email when a lead could not be saved (name, phone, state, type). Without them such a lead is only a log line with no contact details |
+| `FFC_IP_HASH_SALT` | optional on the website (rate limits); may differ from the app's |
+
+   Leave `NEXT_PUBLIC_FFC_CHAT` unset.
+2. Merge and publish in this order, each reviewed, each on Carlos's "go": `coderc/qualify-form` →
+   `codera/spam-guard` → `coderb/consent-source` (each contains the one before).
+3. `coderb/ai-chat` stays unmerged or flag off until the chat has a database and counsel approval.
+4. The website's `CONSENT_VERSION` must exist in the leads app's `src/lib/consent.ts`; an unknown version is rejected.
+
+## 8. Smoke test (fake person only: "TEST Smoke", a 555-01xx number, an address you control)
+1. `curl -s -o /dev/null -w '%{http_code}\n' https://<leads>/api/v1/leads` → **401** (503 = a variable is missing).
+2. The same for `/api/v1/cron/retention` → **401**.
+3. Sign in as the first admin. A wrong password five times in a minute → **429**. Response headers include the CSP.
+4. After the website is published: send the form (take more than 2 seconds). The thank-you shows; the lead appears once,
+   with the right state and language, a consent record, and no spam flag.
+5. Send step 2; the answers appear on the same lead.
+6. Vercel logs of both projects: no name, phone or description anywhere.
+7. Vercel → Crons → run retention once → `{"ok":true,...}`.
+8. Delete the test lead with the in-app deletion (admin) and confirm its details are gone.
+
+## 9. Rollback
+- **Code:** Vercel → Deployments → promote the last good one. This does not undo variables or migrations, and does not
+  change the cron schedule; check both.
+- **Migrations:** additive, so older code runs on the newer schema. Do not write down-migrations in a hurry.
+- **Bad or lost data:** Neon restore to a point in time, within the plan's restore window (write it here: ______).
+  Leads received after that point are lost, and **anything erased after it comes back**: repeat those deletions from the
+  audit log of the damaged copy before using the restored one.
+- **Website:** do **not** roll back to a deployment from before the intake branches: that form logs details and saves
+  nothing. If intake is broken, fix forward or fix the variables; the form meanwhile tells people to call.
+- **Leaked secret:** replace it (intake secret in both projects at once; auth secret signs everyone out). The hash salt
+  is the exception: ask security before touching it.
+
+## 10. Origins and the mobile shell
+- Website intake is server-to-server: no CORS, and the website is **not** a trusted origin.
+- The staff web app is same-origin with `FFC_LEADS_AUTH_URL`.
+- Capacitor shell loading the hosted app: add `capacitor://localhost` (iOS) and `https://localhost` (Android) to
+  `FFC_LEADS_TRUSTED_ORIGINS` only if sign-in rejects it. Bundled assets would also need CORS in `src/proxy.ts` (not
+  built; explicit allowlist, never `*`). Move the token to Keychain/Keystore before a store build.
