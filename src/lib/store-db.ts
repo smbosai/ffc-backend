@@ -256,6 +256,7 @@ export class DbStore implements LeadStore {
       return true;
     }));
   }
+  // A scan over the leads (the phone is stored as typed). Fine at today's size; add an index on the 10 digits if it grows.
   async leadsWithNumber(ten: string) {
     return this.markAll(await db().select().from(leads).where(sql`right(regexp_replace(${leads.phone}, '\\D', '', 'g'), 10) = ${ten}`));
   }

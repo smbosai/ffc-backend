@@ -8,8 +8,10 @@ process.env.FFC_SAMPLE_DATA = "1";
 
 import { POST as addRoute } from "../src/app/api/v1/dnc/route";
 import { dncHash } from "../src/lib/consent-proof";
-import { normalizeUs, reasonHasDetails } from "../src/lib/dnc-add";
-import { processLead, setProfile } from "../src/lib/routing/router";
+import { addNumberToStop, normalizeUs, reasonHasDetails } from "../src/lib/dnc-add";
+import { book } from "../src/lib/routing/book";
+import { processLead, setProfile, WAITING } from "../src/lib/routing/router";
+import { DEFAULT_SCHEDULE, localTime, setSchedule } from "../src/lib/routing/schedule";
 import { store } from "../src/lib/store";
 import { parseIntake } from "../src/lib/validate";
 import type { Referral } from "../src/lib/types";
@@ -27,7 +29,7 @@ async function lead(phone: string, over: Record<string, unknown> = {}) {
 
 test("a US number is read from the usual ways of writing it; anything else is refused", () => {
   for (const ok of ["(404) 555-0142", "404-555-0142", "404.555.0142", "+1 404 555 0142", "1-404-555-0142", "4045550142", " 404 555 0142 "]) assert.equal(normalizeUs(ok), "4045550142", ok);
-  for (const bad of ["", "abc", "404555014", "40455501422", "+44 20 7946 0958", "+4045550142", "0045550142", "1045550142", "4040550142", "4041550142", "404-555-0142 ext 2", "2".repeat(60), "(404) 555-0142; drop table"])
+  for (const bad of ["", "abc", "404555014", "40455501422", "+44 20 7946 0958", "+4045550142", "0045550142", "1045550142", "4040550142", "4041550142", "404-555-0142 ext 2", "2".repeat(60), "(404) 555-0142; drop table", `(404) 555-0142${" ".repeat(30)}`])
     assert.equal(normalizeUs(bad), null, bad);
 });
 
@@ -100,3 +102,83 @@ test("an erased lead's number can be stopped by typing it", async () => {
   assert.equal((await post({ number: "803-555-0171", confirm: true })).status, 200);
   assert.equal(await store.isDoNotContact("803-555-0171"), true);
 });
+
+const firmFor = async (name: string, state = "SC") => {
+  const f = acceptTerms(await store.createAttorney({ firm: name, contactName: "", phone: "", email: "", states: [state], cities: [], accidentTypes: [], languages: ["en"], active: true, notes: "" }, "t"));
+  setProfile(f.id, { capacity: 50, licenseVerified: true });
+  return f;
+};
+const told = async (leadId: string) => (await store.audit(leadId)).filter((e) => e.action === "firm.notified_stop").length;
+
+test("the firm that holds the lead is told, once, even if the number is added again", async () => {
+  const firm = await firmFor("FAKE Told Firm");
+  const l = await lead("8035550181");
+  await store.setStatus(l.id, "qualified", "t");
+  assert.equal(typeof (await store.refer(l.id, firm.id, "t", { fields: null, method: "portal", note: "" })), "object");
+  assert.equal(await told(l.id), 0);
+  assert.deepEqual(await addNumberToStop("803-555-0181", "admin-1", ""), { result: "added", leads: 1 });
+  assert.equal(await told(l.id), 1);
+  assert.deepEqual(await addNumberToStop("803-555-0181", "admin-1", ""), { result: "already", leads: 1 });
+  assert.equal(await told(l.id), 1, "the notice is posted once per referral");
+});
+
+test("if telling the firm fails after the stop is saved, adding the number again delivers the notice", async () => {
+  const firm = await firmFor("FAKE Retry Firm");
+  const l = await lead("8035550182");
+  await store.setStatus(l.id, "qualified", "t");
+  assert.equal(typeof (await store.refer(l.id, firm.id, "t", { fields: null, method: "portal", note: "" })), "object");
+  const real = store.referrals.bind(store);
+  let down = true;
+  store.referrals = async (id: string) => { if (down && id === l.id) throw new Error("down"); return real(id); };
+  try {
+    await assert.rejects(addNumberToStop("803-555-0182", "admin-1", ""), /down/);
+    assert.equal(await store.isDoNotContact("803-555-0182"), true, "the stop itself was saved");
+    assert.equal(await told(l.id), 0, "the firm was not told yet");
+    down = false;
+    assert.deepEqual(await addNumberToStop("803-555-0182", "admin-1", ""), { result: "already", leads: 1 });
+    assert.equal(await told(l.id), 1, "the second add delivered it");
+  } finally { store.referrals = real; }
+});
+
+test("a lead waiting for a firm to open stops waiting", async () => {
+  const f = await firmFor("FAKE Closed Firm", "MS"); // the only firm for its state, shut today
+  const d = localTime(Date.now(), "America/New_York").date;
+  setSchedule(f.id, { ...DEFAULT_SCHEDULE, vacations: [{ from: d, to: d }] });
+  const l = await lead("8035550183", { source: { state: "MS", lang: "en", url: "/" } });
+  assert.equal((await processLead(l.id))!.queue, WAITING);
+  assert.deepEqual(await addNumberToStop("803-555-0183", "admin-1", ""), { result: "added", leads: 1 });
+  assert.notEqual((await book().get(l.id))!.queue, WAITING);
+  assert.equal((await book().get(l.id))!.queue, "auto_assign_cancelled");
+});
+
+test("a lead marked erased is left alone even if it still shows the number", async () => {
+  const l = await lead("8035550184");
+  (await store.get(l.id))!.erasure = { requestedBy: "person", channel: "phone", verification: "called_back", neverContact: true, at: new Date().toISOString(), by: "t" };
+  assert.deepEqual(await addNumberToStop("803-555-0184", "admin-1", ""), { result: "added", leads: 0 });
+});
+
+test("the reason is checked in full before it is cut, and without the server key nothing is saved", async () => {
+  const sneaky = `${"x".repeat(195)} 4045550145`; // the number would sit past the 200-character cut
+  assert.equal(await addNumberToStop("(803) 555-0185", "admin-1", sneaky), "reason_has_details");
+  const env = process.env as Record<string, string | undefined>, salt = env.FFC_IP_HASH_SALT, mode = env.NODE_ENV;
+  delete env.FFC_IP_HASH_SALT; env.NODE_ENV = "production"; // no key and no development stub: the hash is ""
+  try {
+    assert.equal(await addNumberToStop("(803) 555-0185", "admin-1", ""), "no_key");
+  } finally {
+    if (salt !== undefined) env.FFC_IP_HASH_SALT = salt;
+    env.NODE_ENV = mode;
+  }
+  assert.equal(await store.isDoNotContact("803-555-0185"), false, "nothing was written");
+  const rows = (await stopsFor()).filter((e) => e.detail.phone === dncHash("8035550185"));
+  assert.equal(rows.length, 0);
+});
+
+test("a number that was lifted can be added again", async () => {
+  assert.equal((await addNumberToStop("803-555-0186", "admin-1", "")) !== "no_key", true);
+  assert.equal(await store.isDoNotContact("803-555-0186"), true);
+  await store.record({ leadId: null, actor: "t", action: "dnc.cleared", detail: { verification: "inbound_call", phone: dncHash("8035550186") } });
+  assert.equal(await store.isDoNotContact("803-555-0186"), false);
+  assert.deepEqual(await addNumberToStop("803-555-0186", "admin-1", ""), { result: "added", leads: 0 });
+  assert.equal(await store.isDoNotContact("803-555-0186"), true);
+});
+

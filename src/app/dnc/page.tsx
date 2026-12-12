@@ -28,7 +28,7 @@ export default function DoNotContact() {
     if (status === 200 && data.result === "added") {
       setOut({ ok: true, text: `Added. This number will not be contacted or sent to a firm.${data.leads ? ` ${data.leads} lead${data.leads === 1 ? "" : "s"} with this number ${data.leads === 1 ? "was" : "were"} stopped, and any firm holding ${data.leads === 1 ? "it was" : "them were"} told.` : ""}` });
       setF({ number: "", reason: "", confirm: false });
-    } else if (status === 200) { setOut({ ok: true, text: "That number was already on the list. Nothing changed." }); setF({ number: "", reason: "", confirm: false }); }
+    } else if (status === 200) { setOut({ ok: true, text: "That number was already on the list. Nothing new was saved; anything left undone for leads that hold it has been finished." }); setF({ number: "", reason: "", confirm: false }); }
     else setOut({ ok: false, text: WHY[data.error ?? ""] ?? "Could not save it. Try again." });
   }
 
