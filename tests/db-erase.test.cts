@@ -128,3 +128,35 @@ test("an erasure locks the case first: a step-2 proof or a firm sent in the mome
     assert.doesNotMatch(JSON.stringify(await row(ref)), /5550188102|FAKE Locked|FAKE story/);
   } finally { store.isDoNotContact = real; }
 });
+
+test("a repeated erasure is a no-op, an unknown lead is false, and the stop is built from the phone the locked row holds", async () => {
+  assert.ok(store instanceof DbStore);
+  const make = async (phone: string) => {
+    const p = parseIntake({ name: `FAKE Again ${phone}`, phone, consent: true, consentVersion: "2026-12-v1", lang: "en", accidentType: "Car Accidents", description: "FAKE story", source: { state: "FL", lang: "en", url: "/x" } });
+    assert.ok(p.ok);
+    return (await store.create(p.value, "website", { ip: "203.0.113.5", userAgent: "ua" })).id;
+  };
+  const count = async (lead: string, action: string) => (await store.audit(lead)).filter((e) => e.action === action).length;
+  const ask = { ...ASK, neverContact: false };
+
+  // Twice in a row: the second changes nothing (no second audit row, no second staff task) and gives the same answer.
+  const a = await make("5550188201");
+  assert.equal(await store.eraseLead(a, "admin-1", ASK, ["Deletion request note: once"]), true);
+  const before = [await count(a, "lead.erased"), await count(a, "consent.pii_erased"), (await store.notes(a)).length];
+  assert.equal(await store.eraseLead(a, "admin-1", ASK, ["Deletion request note: twice"]), true);
+  assert.deepEqual([await count(a, "lead.erased"), await count(a, "consent.pii_erased"), (await store.notes(a)).length], before);
+  assert.deepEqual(before.slice(0, 2), [1, 1]);
+
+  assert.equal(await store.eraseLead("00000000-0000-4000-8000-000000000000", "admin-1", ASK), false);
+
+  // The phone changes between the first read and the lock (staff fixed a typo): the number that is stopped is the one the lead holds then.
+  const b = await make("5550188202");
+  const real = store.isDoNotContact.bind(store);
+  try {
+    store.isDoNotContact = async () => { await env.db.update(schema.leads).set({ phone: "5550188299" }).where(eq(schema.leads.id, b)); return true; };
+    assert.equal(await store.eraseLead(b, "admin-1", ask), true);
+  } finally { store.isDoNotContact = real; }
+  assert.equal(await numberStopped(db, "5550188299"), true);
+  assert.equal(await numberStopped(db, "5550188202"), false);
+});
+

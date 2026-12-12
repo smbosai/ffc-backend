@@ -270,14 +270,16 @@ export class DbStore implements LeadStore {
   async eraseLead(leadId: string, actor: string, request: DeletionRequest, tasks: string[] = []) {
     const l = await this.get(leadId);
     if (!l) return false;
-    const hash = request.neverContact || (await this.isDoNotContact(l.phone)) ? dncHash(l.phone) : "";
+    const stopNumberToo = request.neverContact || (await this.isDoNotContact(l.phone)); // judged on what we read; hashed from the locked row below
     const { note: _note, ...codes } = request; // eslint-disable-line @typescript-eslint/no-unused-vars
-    await withTxDb((d) => d.transaction(async (tx) => {
+    return withTxDb((d) => d.transaction(async (tx) => {
       // Lock the case first, as sending a lead and step 2 do, and read everything the erasure rewrites from the locked row:
       // a consent proof added, or a firm sent the lead, a moment before is kept in step with what is erased, not dropped.
       const locked = await lockCase(tx as unknown as Db, leadId);
-      if (!locked) return;
+      if (!locked) return false;
       const row = locked.row;
+      if (row.erasure) return true; // a repeated request: already erased, so no second audit row, note or notice
+      const hash = stopNumberToo ? dncHash(row.phone) : "";
       const shared = await tx.select().from(referrals).where(eq(referrals.leadId, leadId));
       const { utm_term: _term, utm_content: _content, ...utm } = row.utm; // eslint-disable-line @typescript-eslint/no-unused-vars
       const log = (action: AuditAction, detail: Record<string, string>) => tx.insert(auditEvents).values({ leadId, actor, action, detail });
@@ -304,11 +306,11 @@ export class DbStore implements LeadStore {
         }).where(eq(leads.id, leadId)),
       ]) await step; // in order, one at a time: one connection
       await tx.delete(chatSessions).where(eq(chatSessions.leadId, leadId));
-      const caller = callerHash(l.phone);
+      const caller = callerHash(row.phone);
       if (caller) await tx.update(calls).set({ callerHash: "", last4: "" }).where(eq(calls.callerHash, caller));
       if (hash) await stopNumber(tx, hash, actor);
+      return true;
     }));
-    return true;
   }
   async caseOf(leadId: string) {
     const l = await this.get(leadId);
