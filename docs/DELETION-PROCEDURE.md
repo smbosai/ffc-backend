@@ -19,16 +19,21 @@ The erasure blanks the lead's phone, so nothing on the erased lead can be stoppe
 erased lead does nothing (it is a no-op by design). If the person asked for "never contact" in the first request, the
 number is already on the do-not-contact list as a keyed hash; check the lead's audit for `dnc.hashed`. If they ask **later**:
 - [ ] The number must be added to do-not-contact **by phone number, typed by a staff member** (the lead no longer holds it).
-- [ ] **There is no screen or action in the app yet that takes a typed number** (checked on leads main 86f588d). The app
-      stops a number only from a lead that still holds it, in one of these ways: staff record the outcome **Asked to stop**
-      on a lead (`sms.opt_out`, channel staff); the person types "stop" in the website chat, or the AI chat takes its stop
-      exit (both `sms.opt_out`); or a deletion with "never contact" on that lead (`dnc.hashed`). A second deletion of an
-      erased lead does nothing, so it cannot add the number.
-      - If the person has a **newer lead that is not erased**: open it and record the outcome **Asked to stop**. That adds
-        the number to do-not-contact and tells the firms; it **does not delete anything**. Run a deletion on that lead only
-        if the person also asks for that lead to be deleted.
-      - If there is **no newer lead**: an admin action that takes a typed number (branch `coderb/dnc-add`, coming) is the
-        way once it is merged. Until then this needs a developer. **Flagged to ffc-main.**
+- [ ] **Staff can add a typed number: sign in as an admin, open "Do not contact" in the menu** (`/dnc`), type the number,
+      add a short reason if useful (no names, numbers or emails: the reason is kept in the audit log, which cannot be
+      edited), tick the box and add it. Only a scrambled (keyed hash) form of the number is saved; the audit shows who
+      added it and when, never the number. Adding the same number again changes nothing. It then blocks the number like a
+      STOP: no routing, referral, call, text or email. Leads that hold it now are stopped (a held automatic assignment ends,
+      and a firm that has the lead is told); a new request from it later is saved and held for staff. It does not close
+      leads: do that yourself if you want to.
+- [ ] The other ways a number gets stopped all start from a lead that still holds it: staff record the outcome
+      **Asked to stop** on a lead (`sms.opt_out`, channel staff); the person types "stop" in the website chat, or the AI
+      chat takes its stop exit (both `sms.opt_out`); or a deletion with "never contact" on that lead (`dnc.hashed`). A
+      second deletion of an erased lead does nothing, so it cannot add the number.
+      - If the person has a **newer lead that is not erased**, **Asked to stop** on it also works: it adds the number to
+        do-not-contact and tells the firms; it **does not delete anything**, but it **also closes that lead** (closed lost)
+        and takes it back from firms holding it, unless it is already signed. Prefer the typed-number action when you only
+        want the number stopped. Run a deletion on that lead only if the person also asks for it to be deleted.
 - [ ] Meanwhile record the request in the request log (no personal details) and tell the person it is pending.
 
 ### Known limit: two requests at the same moment

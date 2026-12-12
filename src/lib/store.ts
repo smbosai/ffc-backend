@@ -59,6 +59,10 @@ export interface LeadStore {
   activity(of: { leadId: string } | { attorneyId: string }, limit: number): Promise<AuditEvent[]>;
   /** Has this phone number told us to stop? The one DNC check: referral and the screens both use it. */
   isDoNotContact(phone: string): Promise<boolean>;
+  /** Put a number (its keyed hash) on the stop list with no lead. false = it already stood as "stop": nothing is written. */
+  addStop(hash: string, actor: string, reason: string): Promise<boolean>;
+  /** The leads that hold this number (its 10 digits), for the screens that follow a stop. */
+  leadsWithNumber(ten: string): Promise<Lead[]>;
   /** Only for a lead with newAfterStop: lifts the number's stop and lets this request lead its case. */
   clearStop(leadId: string, actor: string, verification: string): Promise<boolean>;
   /** Every lead of the same case (the lead itself included), oldest first. */
@@ -281,6 +285,14 @@ class MemoryStore implements LeadStore {
   }
   async isDoNotContact(phone: string) {
     return stoppedAt(this.stops(), dncNumber(phone), dncHash(phone)) !== null;
+  }
+  async addStop(hash: string, actor: string, reason: string) {
+    if (stoppedAt(this.stops(), "", hash) !== null) return false;
+    await this.record({ leadId: null, actor, action: "dnc.hashed", detail: { phone: hash, channel: "staff_number", ...(reason ? { reason } : {}) } });
+    return true;
+  }
+  async leadsWithNumber(ten: string) {
+    return Promise.all([...this.leads.values()].filter((l) => dncNumber(l.phone) === ten).map((l) => this.mark(l)));
   }
   async clearStop(leadId: string, actor: string, verification: string) {
     const l = this.leads.get(leadId);

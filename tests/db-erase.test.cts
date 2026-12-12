@@ -18,6 +18,7 @@ const { termsRepo } = require("../src/lib/repo/terms") as typeof import("../src/
 const { store } = require("../src/lib/store") as typeof import("../src/lib/store");
 const { DbStore } = require("../src/lib/store-db") as typeof import("../src/lib/store-db");
 const { parseIntake, parseAnswers } = require("../src/lib/validate") as typeof import("../src/lib/validate");
+const { callerHash } = require("../src/lib/calls") as typeof import("../src/lib/calls");
 
 type Db = import("../src/lib/repo/firm").Db;
 let env: Awaited<ReturnType<typeof testDb>>, db: Db;
@@ -152,11 +153,14 @@ test("a repeated erasure is a no-op, an unknown lead is false, and the stop is b
   // The phone changes between the first read and the lock (staff fixed a typo): the number that is stopped is the one the lead holds then.
   const b = await make("5550188202");
   const real = store.isDoNotContact.bind(store);
+  // A call from the number the lead holds when the lock is taken: its caller hash must be cleared with the erasure.
+  await env.db.insert(schema.calls).values({ id: "call-erase-noop", at: new Date(), channel: "google_ads", answered: true, callerHash: callerHash("5550188299"), last4: "8299" });
   try {
     store.isDoNotContact = async () => { await env.db.update(schema.leads).set({ phone: "5550188299" }).where(eq(schema.leads.id, b)); return true; };
     assert.equal(await store.eraseLead(b, "admin-1", ask), true);
   } finally { store.isDoNotContact = real; }
   assert.equal(await numberStopped(db, "5550188299"), true);
   assert.equal(await numberStopped(db, "5550188202"), false);
+  assert.deepEqual((await env.db.select().from(schema.calls).where(eq(schema.calls.id, "call-erase-noop")))[0].callerHash, ""); // from the locked row's phone
 });
 
