@@ -6,6 +6,6 @@ import { fileURLToPath } from "node:url";
 const day = new Date().toISOString().slice(0, 10);
 for (const time of ["00:05:00", "23:58:00"]) {
   console.log(`\n=== suite with the clock at ${day} ${time} UTC ===`);
-  const r = spawnSync("npm", ["test"], { stdio: "inherit", env: { ...process.env, FFC_TEST_NOW: `${day}T${time}Z`, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require ${new URL("../tests/support/fake-clock.cjs", import.meta.url).pathname}`.trim() } });
+  const r = spawnSync("npm", ["test"], { stdio: "inherit", env: { ...process.env, FFC_TEST_NOW: `${day}T${time}Z`, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require ${fileURLToPath(new URL("../tests/support/fake-clock.cjs", import.meta.url))}`.trim() } });
   if (r.status !== 0) process.exit(r.status ?? 1);
 }
