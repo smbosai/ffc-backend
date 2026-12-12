@@ -38,14 +38,19 @@ before(async () => { env = await testDb(); db = env.db as unknown as Db; useTest
 after(() => useTestDb(null));
 
 const MIN = 60_000;
-const today = () => new Date().toISOString().slice(0, 10);
+// Terms and licences are dated by calendar day (UTC), and the tests send referrals up to 16 minutes in the past. A firm
+// whose terms start "today" has no terms in force 16 minutes ago when that was yesterday (00:00-00:16 UTC): so the firms
+// here signed up two days ago, and `npm run test:midnight` runs this file with the clock at 00:05 UTC.
+const SIGNED_UP = () => Date.now() - 2 * 24 * 60 * MIN;
+const day = (at: number) => new Date(at).toISOString().slice(0, 10);
 let phones = 5550190000;
 async function firm(name: string) {
   const [{ id }] = await env.db.insert(schema.attorneys).values({ firm: name, states: ["FL"], languages: ["en"] }).returning();
-  await firmRepo(db, id).saveLicence({ state: "FL", holder: "FAKE Lawyer", number: "1", verifiedOn: today(), via: "bar site", by: "admin", reverifyBy: "" });
+  await firmRepo(db, id).saveLicence({ state: "FL", holder: "FAKE Lawyer", number: "1", verifiedOn: day(SIGNED_UP()), via: "bar site", by: "admin", reverifyBy: "" });
   const t = termsRepo(db, id);
-  await t.publish({ effectiveOn: today(), leadFeeCents: 10000 }, "admin");
-  await t.accept(1, (await t.history())[0].textHash, { memberId: "owner-1", ip: "203.0.113.5", userAgent: "test" });
+  const at = SIGNED_UP();
+  await t.publish({ effectiveOn: day(at), leadFeeCents: 10000 }, "admin", at);
+  await t.accept(1, (await t.history())[0].textHash, { memberId: "owner-1", ip: "203.0.113.5", userAgent: "test" }, at);
   return id;
 }
 /** A fresh lead sent to a fresh firm `ago` minutes before `now`. */

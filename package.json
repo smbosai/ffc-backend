@@ -9,6 +9,7 @@
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "tsx --test tests/*.test.cts",
+    "test:midnight": "node scripts/test-midnight.mjs",
     "dev:env": "node scripts/dev.mjs",
     "cap:sync": "cap sync",
     "cap:add:ios": "cap add ios",
