@@ -8,12 +8,12 @@ export class DbError extends Error {
   code?: string;
   constraint?: string;
   table?: string;
-  constructor(code?: string, constraint?: string, table?: string, frames = "") {
+  constructor(code?: string, constraint?: string, table?: string) {
     super(code ? `database error ${code}` : "database error");
     this.name = "DbError";
     this.code = code; this.constraint = constraint; this.table = table;
-    // Stack frames are file paths only; the first lines of the original stack hold its message, so they are not copied.
-    if (frames) this.stack = `${this.name}: ${this.message}\n${frames}`;
+    // The original stack is NOT copied, not even its frames: it starts with drizzle's message (params included), and a
+    // multi-line field can fake an "    at …" line. This stack is where scrub() ran, which is enough to find the layer.
   }
 }
 
@@ -39,8 +39,7 @@ export function isDbFailure(e: unknown): boolean {
 export function scrub(e: unknown): DbError {
   if (e instanceof DbError) return e;
   const x = (e ?? {}) as Loose, inner = (x.cause && typeof x.cause === "object" ? x.cause : x) as Loose;
-  const frames = typeof x.stack === "string" ? x.stack.split("\n").filter((l) => /^\s+at /.test(l)).join("\n") : "";
-  return new DbError(pick(inner.code, SQLSTATE) ?? pick(x.code, SQLSTATE), pick(inner.constraint, IDENT) ?? pick(x.constraint, IDENT), pick(inner.table, IDENT) ?? pick(x.table, IDENT), frames);
+  return new DbError(pick(inner.code, SQLSTATE) ?? pick(x.code, SQLSTATE), pick(inner.constraint, IDENT) ?? pick(x.constraint, IDENT), pick(inner.table, IDENT) ?? pick(x.table, IDENT));
 }
 
 /** The one place an error is logged: a fixed event label plus name, code, constraint and table. Never a message, a cause or a stack. */

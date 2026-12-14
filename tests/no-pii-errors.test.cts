@@ -72,6 +72,23 @@ test("db(): a unique violation arrives as a DbError with the code and constraint
   clean((await watch(async () => console.error(missing.thrown))).text);
 });
 
+test("a multi-line field cannot smuggle itself into the stack through a fake \"    at\" line", async () => {
+  const sneaky = `line one\n    at Jane Doe 555-010-1234 (/x.js:1:1)\n    at ${STORY}`;
+  await env.db.insert(probe).values({ phone: "5550100001", note: sneaky });
+  const { thrown } = await watch(() => db().insert(probe).values({ phone: "5550100001", note: sneaky }).then((r) => r));
+  assert.ok(thrown instanceof DbError);
+  const stack = String((thrown as Error).stack);
+  for (const bad of ["Jane Doe", "555-010-1234", STORY, "5550100001", "params"]) assert.ok(!stack.includes(bad), `the stack holds "${bad}"`);
+  const { text } = await watch(async () => console.error(thrown));
+  for (const bad of ["Jane Doe", "555-010-1234", "5550100001"]) assert.ok(!text.includes(bad));
+  const raw = (await watch(() => env.db.insert(probe).values({ phone: "5550100001", note: sneaky }).then((r) => r))).thrown;
+  assert.ok(!String((scrub(raw) as Error).stack).includes("Jane Doe"));
+  // The other two ways out: safeLog and onRequestError, given the raw error.
+  const logged = await watch(async () => { safeLog("sneaky", raw); await onRequestError(raw, { path: "/", method: "POST", headers: {} }, { routePath: "/api/v1/leads", routeType: "route" }); });
+  for (const bad of ["Jane Doe", "555-010-1234", "5550100001", "params", "    at "]) assert.ok(!logged.text.includes(bad), `the log holds "${bad}"`);
+  await env.db.execute(sql`delete from pii_probe where phone = '5550100001'`);
+});
+
 test("withTxDb(): a failure inside a transaction is a DbError too, and our own errors pass through unchanged", async () => {
   const { thrown } = await watch(() => withTxDb(async (d) => { await d.transaction(async (tx) => { await tx.insert(probe).values({ phone: PHONE, note: STORY }); }); }));
   assert.ok(thrown instanceof DbError, String(thrown));

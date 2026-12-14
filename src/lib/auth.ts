@@ -40,6 +40,8 @@ export function makeAuth(opts: AuthOptions = {}) {
   return betterAuth({
     database: opts.test?.database ?? drizzleAdapter(db(), { provider: "pg", schema }),
     secret,
+    // Set, not left to the default: its info lines name the email address involved (e.g. "Sign-up attempt for existing email"). Warnings and errors only.
+    logger: { level: "warn" },
     // Explicit origin settings (see docs/DEPLOY.md): the app's public URL from FFC_LEADS_AUTH_URL / BETTER_AUTH_URL, plus
     // comma-separated FFC_LEADS_TRUSTED_ORIGINS (e.g. the Capacitor shell origins). Trust is never derived from the request.
     baseURL: authBaseUrl() || undefined,

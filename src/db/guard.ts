@@ -4,6 +4,8 @@ import { isDbFailure, scrub } from "@/lib/safe-error";
 // and so is everything it returns (builders, transactions): whatever the route, page, cron or after() callback, a database
 // failure leaves the db layer as a DbError (src/lib/safe-error.ts), never as drizzle's "Failed query … params: …".
 type Fn = (this: unknown, ...a: unknown[]) => unknown;
+// Notes: every function property is returned as a fresh arrow (so proxy.m !== proxy.m, and `new proxy.X()` or fn.call(other) do
+// not work: nothing in this app does either), and callback arguments (transaction(async (tx) => …)) arrive guarded.
 const seen = new WeakMap<object, unknown>();
 const fail = (e: unknown): never => { throw isDbFailure(e) ? scrub(e) : e; };
 
