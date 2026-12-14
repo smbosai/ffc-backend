@@ -1,7 +1,7 @@
 // No developer script takes a database from a .env file by itself, and none accepts a production host.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -103,4 +103,59 @@ test("Next itself leaves a blank variable blank, whatever a .env file in the app
   const code = `require(${JSON.stringify(require.resolve("@next/env", { paths: [dirname(require.resolve("next/package.json"))] }))}).loadEnvConfig(${JSON.stringify(app)}, true, { info() {}, error() {} }); process.stdout.write(JSON.stringify(process.env.FFC_LEADS_DATABASE_URL));`;
   assert.equal(spawnSync(process.execPath, ["-e", code], { encoding: "utf8", env: { PATH: process.env.PATH, FFC_LEADS_DATABASE_URL: "" } }).stdout, '""');
   rmSync(join(app, ".env.local"));
+});
+
+// The staging Neon project: its app database (neondb) and the QA database (ffc_qa) share one host.
+const stgApp = "postgresql://o:STGSECRET@ep-stg-pooler.neon.tech/neondb?sslmode=require";
+const stgDirect = "postgresql://o:STGSECRET@ep-stg.neon.tech/neondb";
+const stgQa = "postgresql://o:QASECRET@ep-stg.neon.tech/ffc_qa";
+const withStaging = (names: Record<string, string>) => {
+  const file = join(top, ".env");
+  const before = readFileSync(file, "utf8");
+  writeFileSync(file, before + Object.entries(names).map(([k, v]) => `${k}="${v}"\n`).join(""));
+  return () => writeFileSync(file, before);
+};
+const staging = { FFC_STAGING_DATABASE_URL: stgDirect, FFC_STAGING_DATABASE_URL_UNPOOLED: stgDirect, FFC_STAGING_APP_DATABASE_URL: stgApp };
+
+test("the staging app database is refused, pooled or direct, however the name is written; ffc_qa beside it is accepted", () => {
+  const undo = withStaging(staging);
+  try {
+    const bad = [stgApp, stgDirect, stgDirect + "/", "postgresql://o:STGSECRET@ep-stg.neon.tech/NeonDB", "postgresql://o:STGSECRET@ep-stg.neon.tech/neon%64b", "postgresql://o:STGSECRET@ep-stg.neon.tech/%6Eeondb/", "postgresql://o:STGSECRET@EP-STG.neon.tech./neondb",
+      "postgresql://o:STGSECRET@ep-stg.neon.tech", "postgresql://o:STGSECRET@ep-stg.neon.tech/", "postgresql://o:STGSECRET@ep-stg.neon.tech/%zz", "postgresql://o:STGSECRET@ep-stg.neon.tech/ffc_qa?dbname=neondb"];
+    for (const url of bad) for (const { status, said, given } of [dev({ FFC_DEV_DATABASE_URL: url }), dev({ FFC_LEADS_QA_DATABASE_URL: url }, "--db=qa")]) {
+      assert.equal(status, 1, url.replace(/:[^@]*@/, ":*@"));
+      assert.equal(given, undefined);
+      assert.doesNotMatch(said, /STGSECRET|neon\.tech|ep-stg|neondb/i);
+    }
+    for (const url of [stgQa, stgQa + "/", "postgresql://o:QASECRET@ep-stg-pooler.neon.tech/FFC_QA"]) {
+      assert.equal(dev({ FFC_DEV_DATABASE_URL: url }).status, 0, url);
+      assert.equal(dev({ FFC_LEADS_QA_DATABASE_URL: url }, "--db=qa").status, 0, url);
+    }
+    // Each staging name alone protects the database.
+    for (const [name, value] of Object.entries(staging)) {
+      writeFileSync(join(top, ".env"), `${name}="${value}"\n`);
+      const { status, said } = dev({ FFC_DEV_DATABASE_URL: stgDirect });
+      assert.equal(status, 1, name);
+      assert.ok(said.includes(`same database as ${name},`), said);
+    }
+  } finally { undo(); }
+});
+
+test("a staging name set in the shell protects it too, and production stays refused by host alone", () => {
+  const said = dev({ FFC_STAGING_APP_DATABASE_URL: stgApp, FFC_DEV_DATABASE_URL: stgDirect });
+  assert.equal(said.status, 1);
+  // Production: any database on the host, including ffc_qa and a missing name.
+  for (const url of ["postgres://a:b@ep-prod.neon.tech/ffc_qa", "postgres://a:b@ep-prod.neon.tech", "postgres://a:b@ep-back-pooler.neon.tech/anything"]) assert.equal(dev({ FFC_DEV_DATABASE_URL: url }).status, 1, url.replace(/:[^@]*@/, ":*@"));
+});
+
+test("the rehearsal refuses the staging app database (its name does not say QA) and still takes ffc_qa", () => {
+  const undo = withStaging(staging);
+  try {
+    const run = (url: string) => spawnSync(process.execPath, [join(app, "scripts/rehearse-deploy.mjs")], { encoding: "utf8", env: { PATH: process.env.PATH, FFC_LEADS_QA_DATABASE_URL: url } });
+    const no = run(stgDirect);
+    assert.equal(no.status, 1);
+    assert.match(no.stdout, /refused/);
+    assert.doesNotMatch(no.stdout + no.stderr, /STGSECRET|neon\.tech|ep-stg/);
+    assert.doesNotMatch(run(stgQa).stdout, /refused/);
+  } finally { undo(); }
 });
