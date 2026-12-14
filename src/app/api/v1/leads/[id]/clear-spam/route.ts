@@ -2,7 +2,7 @@ import { autoAssignOn, reprocess, startSweeper } from "@/lib/routing/router";
 import { forbidden, json, requireStaff, unauthorized, unavailable } from "@/lib/session";
 import { store } from "@/lib/store";
 import { SPAM_CLEAR_REASONS } from "@/lib/types";
-import { after } from "next/server";
+import { afterSafely } from "@/lib/safe-after";
 
 // Admin only: "this flagged lead is a real person". Audited with a reason code, then routed like any other lead.
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -14,6 +14,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (typeof reason !== "string" || !Object.hasOwn(SPAM_CLEAR_REASONS, reason)) return json({ ok: false, error: "reason_required" }, 422);
   const lead = await store.clearSpam((await params).id, actor.id, reason);
   if (!lead) return json({ ok: false, error: "not_flagged" }, 404);
-  if (autoAssignOn()) { startSweeper(); after(() => reprocess(lead.id)); }
+  if (autoAssignOn()) { startSweeper(); afterSafely("lead_reprocess_failed", () => reprocess(lead.id)); }
   return json({ ok: true, lead });
 }
