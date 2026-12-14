@@ -24,6 +24,9 @@ chat and the phone console are **never on in a production build**, previews incl
       is told about a lead.
 - [ ] `docs/DELETION-PROCEDURE.md` is agreed.
 - [ ] Counsel has approved the consent text, the privacy page, the firm terms and the retention periods.
+- [ ] Sections 5 (first admin) and 8 (smoke test) have run on **staging** and passed there, BEFORE they run on production at
+      launch. (Section 4's SQL and checks already ran for real on the `ffc-staging` Neon project on 2026-12-14: all `f`/0,
+      11 triggers.)
 
 **Rehearse first** (fake people only; PASS or FAIL per step): `node scripts/rehearse-deploy.mjs` runs sections 3, 4, 5
 and 8 on an in-memory database. For Neon, set `FFC_LEADS_QA_DATABASE_URL` (owner role, direct URL, database name with
