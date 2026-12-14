@@ -1,10 +1,11 @@
 import { rateKey } from "@/lib/consent-proof";
-import { after } from "next/server";
 import { store } from "@/lib/store";
 import { autoAssignOn, reprocess, startSweeper } from "@/lib/routing/router";
 import { clientMeta, requireStaff, idempotencyKey, isIntake, isSmoke, json, unauthorized, unavailable } from "@/lib/session";
 import { parseAnswers, parseStatus } from "@/lib/validate";
 import { intake } from "@/lib/intake";
+import { afterSafely } from "@/lib/safe-after";
+import { safeLog } from "@/lib/safe-error";
 import { noteIntakeError, noteUnauthenticated } from "@/lib/ops/health";
 import { LANGS, type Lang } from "@/lib/types";
 
@@ -63,7 +64,7 @@ export async function POST(req: Request) {
       const out = await store.completeIntake(key, parseAnswers(body as Record<string, unknown>));
       if (out === "not_found") return json({ ok: false, error: "not_found" }, 404);
       if (out === "closed") return json({ ok: false, error: "closed" }, 409);
-      if (autoAssignOn()) { startSweeper(); after(() => reprocess(out.id)); }
+      if (autoAssignOn()) { startSweeper(); afterSafely("lead_reprocess_failed", () => reprocess(out.id)); }
       return json({ ok: true, id: out.id }, 200);
     }
     // A test lead only when the website passes the smoke token BOTH ways; anything less is a real lead.
@@ -74,7 +75,9 @@ export async function POST(req: Request) {
     // A retried submission (same Idempotency-Key) returns the lead already saved: 200, not a second row.
     return lead.duplicate ? json({ ok: true, id: lead.id, duplicate: true }, 200) : json({ ok: true, id: lead.id }, 201);
   } catch (e) {
-    if (fromSite) await noteIntakeError();
-    throw e;
+    // Never rethrow (Next would print it, cause chain and all) and never wrap with { cause }: label, name and code only.
+    safeLog("lead_intake_failed", e);
+    if (fromSite) await noteIntakeError().catch(() => undefined);
+    return json({ ok: false, error: "server_error" }, 500);
   }
 }

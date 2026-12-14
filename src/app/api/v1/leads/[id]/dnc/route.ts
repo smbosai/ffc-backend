@@ -1,4 +1,4 @@
-import { after } from "next/server";
+import { afterSafely } from "@/lib/safe-after";
 import { autoAssignOn, reprocess } from "@/lib/routing/router";
 import { json, requireStaff, unauthorized, unavailable } from "@/lib/session";
 import { store } from "@/lib/store";
@@ -17,6 +17,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const id = (await params).id;
   if (!(await store.clearStop(id, actor.id, verification))) return json({ ok: false, error: "not_a_new_request" }, 409);
   if (note) await store.addNote(id, actor.id, `Stop lifted: ${note}`); // typed text stays in an erasable note
-  if (autoAssignOn()) after(() => reprocess(id));
+  if (autoAssignOn()) afterSafely("lead_reprocess_failed", () => reprocess(id));
   return json({ ok: true });
 }

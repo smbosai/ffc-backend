@@ -1,18 +1,19 @@
 import { neon, Pool } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-http";
 import { drizzle as drizzlePool, type NeonDatabase } from "drizzle-orm/neon-serverless";
+import { guardDb } from "./guard";
 import * as schema from "./schema";
 
 let _db: ReturnType<typeof makeDb> | null = null;
 function makeDb() {
   const url = process.env.FFC_LEADS_DATABASE_URL;
   if (!url) throw new Error("FFC_LEADS_DATABASE_URL is not set");
-  return drizzle(neon(url), { schema });
+  return guardDb(drizzle(neon(url), { schema }));
 }
 /** Tests only: run the real queries (and sign-in) against a stand-in database; null puts it back. Refused in production. */
 export function useTestDb(fake: unknown) {
   if (process.env.NODE_ENV === "production") throw new Error("useTestDb is for tests only");
-  _db = _test = fake as ReturnType<typeof makeDb> | null;
+  _db = _test = fake ? guardDb(fake as object) as ReturnType<typeof makeDb> : null;
 }
 let _test: ReturnType<typeof makeDb> | null = null;
 
@@ -39,7 +40,7 @@ export async function withTxDb<T>(run: (d: NeonDatabase<typeof schema>) => Promi
   if (!url) throw new Error("FFC_LEADS_DATABASE_URL is not set");
   const pool = new Pool({ connectionString: url });
   try {
-    return await retryDeadlock(() => run(drizzlePool(pool, { schema })));
+    return await retryDeadlock(() => run(guardDb(drizzlePool(pool, { schema }))));
   } finally {
     await pool.end();
   }
