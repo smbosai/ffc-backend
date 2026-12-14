@@ -164,6 +164,20 @@ test("the intake route, step 2: a database failure is a bare 500, logged clean, 
   } finally { await fail("update", false); }
 });
 
+test("the intake route: database failures from our website still count toward the intake-errors alert, and the alert holds nothing personal", async () => {
+  const { recentAlerts } = require("../src/lib/ops/health") as typeof import("../src/lib/ops/health");
+  assert.ok(!(await recentAlerts()).some((a) => a.condition === "intake_errors"), "an alert before the failures");
+  await fail("insert", true);
+  try {
+    // The limit is 5 in 10 minutes: five here make the test stand alone (earlier tests add two more, which is fine).
+    const { text } = await watch(async () => { for (let i = 0; i < 5; i++) assert.equal((await post(lead, `alert-key-000${i}`)).status, 500); });
+    clean(text);
+  } finally { await fail("insert", false); }
+  const alert = (await recentAlerts()).find((a) => a.condition === "intake_errors");
+  assert.ok(alert, "removing noteIntakeError() from the route catch must fail this test");
+  clean(JSON.stringify(alert));
+});
+
 // The guards above only hold if nothing goes round them.
 const files = (dir: string): string[] => readdirSync(dir).flatMap((n) => { const f = join(dir, n); return statSync(f).isDirectory() ? files(f) : /\.(ts|tsx)$/.test(n) ? [f] : []; });
 const src = join(__dirname, "..", "src");
