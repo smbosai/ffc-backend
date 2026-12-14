@@ -1,9 +1,9 @@
 "use client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { BackupCodes, CodeStep, SetupKey } from "@/components/CodeStep";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { AuthShell, FormError, PasswordField, Spinner, authBtn, authBtnQuiet } from "@/components/AuthShell";
 import { getToken, setToken } from "@/lib/client";
 
 // Staff set-up of two-step sign-in (required for everyone). Talks to Better Auth's twoFactor endpoints.
@@ -13,28 +13,26 @@ export default function TwoFactorSetup() {
   const [setup, setSetup] = useState<{ uri: string; codes: string[] } | null>(null);
   const [verified, setVerified] = useState(false);
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
   const post = (path: string, body: unknown) => fetch(`/api/auth/two-factor/${path}`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${getToken() ?? ""}` }, body: JSON.stringify(body) });
 
   async function start(e: React.FormEvent) {
-    e.preventDefault(); setErr("");
-    const res = await post("enable", { password });
-    const d = (await res.json().catch(() => ({}))) as { totpURI?: string; backupCodes?: string[] };
-    if (!res.ok || !d.totpURI) { setErr(res.status === 429 ? "Too many attempts. Wait a moment." : "Wrong password, or sign in again."); return; }
+    e.preventDefault(); if (busy) return; setErr(""); setBusy(true);
+    const res = await post("enable", { password }).catch(() => null);
+    setBusy(false);
+    const d = (await res?.json().catch(() => ({}))) as { totpURI?: string; backupCodes?: string[] } | undefined;
+    if (!res || !res.ok || !d?.totpURI) { setErr(!res ? "Could not reach the server. Try again." : res.status === 429 ? "Too many attempts. Wait a moment." : "Wrong password, or sign in again."); return; }
     setPassword(""); setSetup({ uri: d.totpURI, codes: d.backupCodes ?? [] });
   }
 
-  return (
-    <main className="pt-safe pb-safe mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-3 px-6">
-      <h1 className="text-2xl font-bold">Two-step sign-in</h1>
-      {!setup && (
-        <form onSubmit={start} className="flex flex-col gap-3">
-          <p className="text-sm text-muted-foreground">Required for all staff. Enter your password to start.</p>
-          <Input aria-label="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="min-h-11 text-base" />
-          {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
-          <Button type="submit" className="min-h-11" disabled={!password}>Start</Button>
-        </form>
-      )}
-      {setup && !verified && <>
+  if (setup && verified) return (
+    <AuthShell title="Your backup codes" lead="Step 3 of 3. Two-step sign-in is on.">
+      <BackupCodes codes={setup.codes} onDone={() => router.replace("/")} />
+    </AuthShell>
+  );
+  if (setup) return (
+    <AuthShell title="Add your authenticator app" lead="Step 2 of 3.">
+      <div className="flex flex-col gap-6">
         <SetupKey setupKey={new URL(setup.uri).searchParams.get("secret") ?? ""} uri={setup.uri} />
         <CodeStep backup={false} onSubmit={async ({ code }) => {
           const res = await post("verify-totp", { code });
@@ -44,8 +42,17 @@ export default function TwoFactorSetup() {
           setVerified(true);
           return "";
         }} />
-      </>}
-      {setup && verified && <BackupCodes codes={setup.codes} onDone={() => router.replace("/")} />}
-    </main>
+      </div>
+    </AuthShell>
+  );
+  return (
+    <AuthShell title="Set up two-step sign-in" lead="Step 1 of 3. Every staff account needs it: after your password you also type a code from an app on your phone.">
+      <form onSubmit={start} className="flex flex-col gap-4">
+        <PasswordField label="Your password" value={password} onChange={setPassword} autoComplete="current-password" invalidId={err ? "tf-err" : undefined} />
+        <FormError id="tf-err">{err}</FormError>
+        <button type="submit" className={authBtn} disabled={busy || !password}>{busy && <Spinner />}{busy ? "Starting…" : "Start"}</button>
+        <Link href="/" className={`${authBtnQuiet} self-center`}>Back to leads</Link>
+      </form>
+    </AuthShell>
   );
 }

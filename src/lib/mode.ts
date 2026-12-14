@@ -3,7 +3,9 @@
 // real auth is the only way in, whatever NODE_ENV says.
 export const databaseUrl = () => process.env.FFC_LEADS_DATABASE_URL || "";
 export const usingDatabase = () => Boolean(databaseUrl());
-export const devStubAllowed = () => !usingDatabase() && process.env.NODE_ENV !== "production";
+export const devStubAllowed = () => !usingDatabase() && process.env.NODE_ENV !== "production" && !process.env.VERCEL;
+/** True only when the app is really running on sample data: the sign-in page shows its developer note on this and nothing else. */
+export const sampleModeActive = () => devStubAllowed() && !backendProblem();
 /**
  * DEV ONLY "login off" (FFC_DEV_NO_AUTH=1): every visitor is an admin. Takes effect only on a development server
  * (NODE_ENV exactly "development", not Vercel) running on the in-memory fake data. Never with a database.
