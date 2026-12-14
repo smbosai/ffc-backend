@@ -16,7 +16,7 @@ export default function Reset() {
     setBusy(false);
     if (res?.ok) { if (location.search === "?firm") setSignIn("/practice"); setDone(true); history.replaceState(null, "", location.pathname); return; }
     const code = res ? ((await res.json().catch(() => null)) as { code?: string } | null)?.code : "";
-    setMsg(code === "INVALID_TOKEN" ? "This link has expired or was already used. Ask your admin for a new one." : code === "PASSWORD_TOO_SHORT" ? "Use at least 12 characters." : "That did not work. Try again in a minute.");
+    setMsg(code === "INVALID_TOKEN" ? "This link has expired or was already used. Ask for a new link." : code === "PASSWORD_TOO_SHORT" ? "Use at least 12 characters." : "That did not work. Try again in a minute.");
   }
   if (done) return (
     <AuthShell staffOnly={false} title="Password saved" lead="You can sign in with your new password now.">

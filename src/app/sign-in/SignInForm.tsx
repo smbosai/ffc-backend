@@ -24,7 +24,8 @@ export default function SignInForm({ sampleMode }: { sampleMode: boolean }) {
       if (res.status === 503) {
         // Only the server can say the app is in sample-data mode. Anywhere else a 503 is just an outage.
         if (!sampleMode) { setErr("Sign-in is not available right now. Try again in a minute."); return; }
-        const dev = await fetch("/api/v1/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password }) });
+        const dev = await fetch("/api/v1/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password }) }).catch(() => null);
+        if (!dev) { setErr("Could not reach the server. Check your connection and try again."); return; }
         const d = await dev.json().catch(() => ({}));
         if (dev.ok && d.token) { setToken(d.token); router.replace("/"); return; }
         setErr("That is not the development password."); return;

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BackupCodes, CodeStep, SetupKey } from "@/components/CodeStep";
 import { AuthShell, FormError, PasswordField, Spinner, authBtn, authBtnQuiet } from "@/components/AuthShell";
 import { getToken, setToken } from "@/lib/client";
@@ -14,6 +14,7 @@ export default function TwoFactorSetup() {
   const [verified, setVerified] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  useEffect(() => { if (!getToken()) router.replace("/sign-in"); }, [router]);
   const post = (path: string, body: unknown) => fetch(`/api/auth/two-factor/${path}`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${getToken() ?? ""}` }, body: JSON.stringify(body) });
 
   async function start(e: React.FormEvent) {
