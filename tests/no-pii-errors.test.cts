@@ -169,8 +169,8 @@ test("the intake route: database failures from our website still count toward th
   assert.ok(!(await recentAlerts()).some((a) => a.condition === "intake_errors"), "an alert before the failures");
   await fail("insert", true);
   try {
-    // Two failures were counted by the tests above; the limit is 5 in 10 minutes.
-    const { text } = await watch(async () => { for (let i = 0; i < 4; i++) assert.equal((await post(lead, `alert-key-000${i}`)).status, 500); });
+    // The limit is 5 in 10 minutes: five here make the test stand alone (earlier tests add two more, which is fine).
+    const { text } = await watch(async () => { for (let i = 0; i < 5; i++) assert.equal((await post(lead, `alert-key-000${i}`)).status, 500); });
     clean(text);
   } finally { await fail("insert", false); }
   const alert = (await recentAlerts()).find((a) => a.condition === "intake_errors");
