@@ -1,7 +1,7 @@
 // "New device" = a browser and system we have not recorded for this account. The first one ever recorded is the sign-in
 // they were invited to, so it is only noted. Never stops a sign-in.
 import { and, eq } from "drizzle-orm";
-import { after } from "next/server";
+import { afterSafely } from "@/lib/safe-after";
 import { db } from "@/db";
 import { auditEvents, user } from "@/db/schema";
 import { mailNewDevice } from "./account-mail";
@@ -19,7 +19,7 @@ export async function noteSignIn(userId: string, userAgent: string, path: string
     if (!seen.length) return;
     const tell = () => mailNewDevice(u.email, device);
     // Sent after the reply: signing in does not wait on the email service. Outside a request (tests, scripts), now.
-    try { after(tell); } catch { await tell(); }
+    try { afterSafely("new_device_notice_failed", tell); } catch { await tell(); }
   } catch (e) {
     console.error("!!! new-device notice failed", e instanceof Error ? e.name : "");
   }
