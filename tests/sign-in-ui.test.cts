@@ -38,3 +38,10 @@ test("copy makes no claims: staff only, not a law firm", () => {
   assert.match(shell, /not a law firm/);
   assert.match(shell, /Staff only/);
 });
+
+test("text fields keep a visible keyboard focus outline: no outline-none (in Tailwind 4 it cancels focus-visible:outline-2)", () => {
+  const shell = read("src/components/AuthShell.tsx");
+  const line = shell.split("\n").find((l: string) => l.startsWith("export const authInput")) ?? "";
+  assert.ok(line.includes("focus-visible:outline-2") && line.includes("focus-visible:outline-primary"));
+  assert.doesNotMatch(line, /outline-none/);
+});

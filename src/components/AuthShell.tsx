@@ -5,7 +5,7 @@ import { useId, useState } from "react";
 // Plain white card on a quiet canvas, one action colour (the app's green), nothing decorative.
 
 export const authLabel = "text-sm font-medium text-slate-900";
-export const authInput = "block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900 placeholder:text-slate-500 outline-none transition-colors hover:border-slate-400 focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary aria-[invalid=true]:border-red-700 disabled:bg-slate-100";
+export const authInput = "block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900 placeholder:text-slate-500 transition-colors hover:border-slate-400 focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary aria-[invalid=true]:border-red-700 disabled:bg-slate-100";
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
 export const authBtn = `inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-primary px-4 text-base font-semibold text-white transition-colors hover:bg-[#075744] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600 ${focusRing}`;
 export const authBtnQuiet = `inline-flex min-h-11 items-center justify-center rounded-lg px-2 text-sm font-medium text-slate-700 underline underline-offset-4 hover:text-slate-900 ${focusRing}`;
