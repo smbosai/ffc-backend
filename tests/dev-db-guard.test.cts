@@ -121,7 +121,7 @@ test("the staging app database is refused, pooled or direct, however the name is
   const undo = withStaging(staging);
   try {
     const bad = [stgApp, stgDirect, stgDirect + "/", "postgresql://o:STGSECRET@ep-stg.neon.tech/NeonDB", "postgresql://o:STGSECRET@ep-stg.neon.tech/neon%64b", "postgresql://o:STGSECRET@ep-stg.neon.tech/%6Eeondb/", "postgresql://o:STGSECRET@EP-STG.neon.tech./neondb",
-      "postgresql://o:STGSECRET@ep-stg.neon.tech", "postgresql://o:STGSECRET@ep-stg.neon.tech/", "postgresql://o:STGSECRET@ep-stg.neon.tech/%zz", "postgresql://o:STGSECRET@ep-stg.neon.tech/ffc_qa?dbname=neondb"];
+      "postgresql://o:STGSECRET@ep-stg.neon.tech", "postgresql://o:STGSECRET@ep-stg.neon.tech/", "postgresql://o:STGSECRET@ep-stg.neon.tech/%zz", "postgresql://o:STGSECRET@ep-stg.neon.tech/neon%2564b", "postgresql://o:STGSECRET@ep-stg.neon.tech/neon%252564b", "postgresql://neondb:STGSECRET@ep-stg.neon.tech/", "postgresql://o:STGSECRET@ep-stg.neon.tech/ffc_qa?dbname=neondb"];
     for (const url of bad) for (const { status, said, given } of [dev({ FFC_DEV_DATABASE_URL: url }), dev({ FFC_LEADS_QA_DATABASE_URL: url }, "--db=qa")]) {
       assert.equal(status, 1, url.replace(/:[^@]*@/, ":*@"));
       assert.equal(given, undefined);

@@ -19,13 +19,16 @@ export const endpoint = (url) => {
   try { return decodeURIComponent(new URL(url).hostname).toLowerCase().replace(/\.$/, "").replace(/^([^.]+)-pooler(?=\.|$)/, "$1"); } catch { return ""; }
 };
 
-/** The database names a URL may connect to, decoded, trailing "/" dropped, lower case. An empty path counts as "neondb" (and, as
- *  libpq would have it, the user name). [] if it cannot be read. */
-export const databases = (url) => {
+/** The database name a URL connects to: decoded once, trailing "/" dropped, lower case. [] if it cannot be read or is missing.
+ *  A name that still holds a "%" after one decode is refused: some drivers decode the path twice ("neon%2564b" is "neondb"). A
+ *  PROTECTED url with no name in its path counts as "neondb" or its user name (libpq's rule), so it protects both. */
+export const databases = (url, protectedUrl = false) => {
   try {
     const u = new URL(url);
     const name = decodeURIComponent(u.pathname.replace(/^\/+/, "").replace(/\/+$/, "")).toLowerCase();
-    return name ? [name] : ["neondb", decodeURIComponent(u.username).toLowerCase()].filter(Boolean);
+    if (name.includes("%")) return [];
+    if (name) return [name];
+    return protectedUrl ? ["neondb", decodeURIComponent(u.username).toLowerCase()].filter(Boolean) : [];
   } catch { return []; }
 };
 
@@ -60,11 +63,12 @@ export function urlRefusal(url, root, env = {}) {
   }
   for (const source of sources) for (const name of STAGING) {
     if (!source[name]) continue;
-    if (!endpoint(source[name]) || !databases(source[name]).length) return `${name} cannot be read as a URL, so it cannot be compared`;
+    if (!endpoint(source[name]) || !databases(source[name], true).length) return `${name} cannot be read as a URL, so it cannot be compared`;
     if (endpoint(source[name]) !== endpoint(url)) continue;
     const mine = databases(url);
-    if (!mine.length) return "its database name cannot be read";
-    if (mine.some((d) => databases(source[name]).includes(d))) return `it is the same database as ${name}, the staging app database`;
+    // On the staging host a missing or unreadable name is not guessed at: the driver may fall back to PGDATABASE.
+    if (!mine.length) return "its database name is missing or cannot be read, and it is on the staging host";
+    if (mine.some((d) => databases(source[name], true).includes(d))) return `it is the same database as ${name}, the staging app database`;
   }
   return "";
 }
