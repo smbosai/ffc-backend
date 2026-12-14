@@ -52,7 +52,7 @@ export function urlRefusal(url, root, env = {}) {
   try { u = new URL(url); } catch { return "it is not a database URL"; }
   if (!/^postgres(ql)?:$/.test(u.protocol) || !u.hostname) return "it is not a postgres URL";
   // Each of these can send the connection somewhere other than the host in the URL (options carries Neon's endpoint=).
-  if (["host", "hostaddr", "options", "dbname"].some((p) => u.searchParams.has(p))) return "it names a second destination (?host=, ?hostaddr=, ?options= or ?dbname=)";
+  if (["host", "hostaddr", "options", "dbname", "database", "db"].some((p) => u.searchParams.has(p))) return "it names a second destination (?host=, ?hostaddr=, ?options=, ?dbname=, ?database= or ?db=)";
   if (!endpoint(url)) return "its host cannot be read";
   let sources;
   try { sources = [env, ...[...envFilesAbove(root), env.FFC_ENV_FILE].filter(Boolean).map(readEnvFile)]; } catch { return "a .env file cannot be read, so the production host is unknown"; }
