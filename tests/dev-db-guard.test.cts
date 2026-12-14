@@ -159,3 +159,19 @@ test("the rehearsal refuses the staging app database (its name does not say QA) 
     assert.doesNotMatch(run(stgQa).stdout, /refused/);
   } finally { undo(); }
 });
+
+test("a staging value with no path protects the user-name database too; an unreadable staging value refuses everything; ?database= and ?db= are refused", () => {
+  const undo = withStaging({ FFC_STAGING_APP_DATABASE_URL: "postgresql://ffc_owner:STGSECRET@ep-stg.neon.tech" });
+  try {
+    assert.equal(dev({ FFC_DEV_DATABASE_URL: "postgresql://o:x@ep-stg.neon.tech/ffc_owner" }).status, 1);
+    assert.equal(dev({ FFC_DEV_DATABASE_URL: "postgresql://o:x@ep-stg.neon.tech/neondb" }).status, 1);
+    assert.equal(dev({ FFC_DEV_DATABASE_URL: stgQa }).status, 0);
+  } finally { undo(); }
+  const undoBad = withStaging({ FFC_STAGING_APP_DATABASE_URL: "not a url" });
+  try {
+    const run = dev({ FFC_DEV_DATABASE_URL: stgQa });
+    assert.equal(run.status, 1);
+    assert.match(run.said, /FFC_STAGING_APP_DATABASE_URL cannot be read/);
+  } finally { undoBad(); }
+  for (const p of ["database", "db", "dbname"]) assert.equal(dev({ FFC_DEV_DATABASE_URL: `${stgQa}?${p}=neondb` }).status, 1, p);
+});
