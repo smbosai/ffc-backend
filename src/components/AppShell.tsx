@@ -33,14 +33,14 @@ const TEAM: Item[] = [
   { label: "Firm portal (demo)", icon: Building2, href: "/practice" },
 ];
 
-/** Column 1: brand, navigation and who is signed in. Wraps every screen except sign-in. */
+/** Column 1: brand, navigation and who is signed in. Wraps every screen except sign-in, the account set-up screens (password, two-step, reset) and the firm portal. */
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
   const [me, setMe] = useState<{ role?: string; name?: string }>({});
   const [fresh, setFresh] = useState(0);
   const [unread, setUnread] = useState(0);
-  const bare = path === "/sign-in" || path === "/account/reset" || path.startsWith("/practice"); // firm users never see the staff shell
+  const bare = path === "/sign-in" || path === "/account/reset" || path === "/account/password" || path === "/account/two-factor" || path.startsWith("/practice"); // firm users never see the staff shell
 
   useEffect(() => {
     if (bare || !getToken()) return;

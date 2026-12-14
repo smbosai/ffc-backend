@@ -38,3 +38,23 @@ test("production without database: dev token rejected, stub off, API returns 503
   assert.equal((await leads.POST(new Request("http://x/api/v1/leads", { method: "POST", body: "{}" }))).status, 503);
   assert.equal((await leads.GET(devReq())).status, 503);
 }));
+
+test("Vercel: dev login stub refused even if NODE_ENV says development (404 with a database, 503 without)", () => withEnv({ NODE_ENV: "development", VERCEL: "1" }, async () => {
+  assert.equal((await login.POST(loginReq())).status, 404);
+  const { devStubAllowed, sampleModeActive } = require("../src/lib/mode");
+  assert.equal(devStubAllowed(), false);
+  assert.equal(sampleModeActive(), false);
+}));
+
+test("production on Vercel with a database: login stub refused", () => withEnv({ NODE_ENV: "production", VERCEL: "1", FFC_LEADS_DATABASE_URL: URL_, FFC_LEADS_AUTH_SECRET: "x".repeat(40), FFC_LEADS_AUTH_URL: "https://leads.example" }, async () => {
+  assert.equal((await login.POST(loginReq())).status, 404);
+  assert.equal(require("../src/lib/mode").sampleModeActive(), false);
+}));
+
+test("sample mode is true only on a local non-production run with no database", async () => {
+  const { sampleModeActive } = require("../src/lib/mode");
+  await withEnv({ NODE_ENV: "development" }, async () => assert.equal(sampleModeActive(), true));
+  await withEnv({ NODE_ENV: "production" }, async () => assert.equal(sampleModeActive(), false));
+  await withEnv({ NODE_ENV: "development", FFC_LEADS_DATABASE_URL: URL_ }, async () => assert.equal(sampleModeActive(), false));
+  await withEnv({ NODE_ENV: "development", VERCEL: "1" }, async () => assert.equal(sampleModeActive(), false));
+});
